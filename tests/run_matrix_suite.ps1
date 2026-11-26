@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$CompilerFilter = "",
     [string]$StandardFilter = "",
     [int]$MaxConcurrency = [Math]::Min(14, [Environment]::ProcessorCount)
@@ -211,6 +211,7 @@ $frameworkSources = @(
     "src\graphics\Brush.cpp",
     "src\graphics\Brushes.cpp",
     "src\graphics\GraphicsPath.cpp",
+    "src\graphics\GraphicsResourcePool.cpp",
     "src\graphics\Bitmap.cpp",
     "src\graphics\Graphics.cpp",
     "src\theme\Theme.cpp",

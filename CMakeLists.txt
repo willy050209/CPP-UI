@@ -44,6 +44,21 @@ else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
+# -----------------------------------------------------------------------------
+# 跨編譯單元最佳化 (LTO / Whole Program Optimization) - 僅於非 ASan Release 啟用
+# -----------------------------------------------------------------------------
+option(CPPUI_ENABLE_LTO "Enable Link-Time Optimization (MSVC /GL+/LTCG, Clang -flto=thin) for Release builds" ON)
+if(CPPUI_ENABLE_LTO AND NOT CPPUI_ENABLE_ASAN)
+    if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options($<$<CONFIG:Release>:/GL>)
+        add_link_options($<$<CONFIG:Release>:/LTCG>)
+        set(CMAKE_STATIC_LINKER_FLAGS_RELEASE "${CMAKE_STATIC_LINKER_FLAGS_RELEASE} /LTCG")
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options($<$<CONFIG:Release>:-flto=thin>)
+        add_link_options($<$<CONFIG:Release>:-flto=thin>)
+    endif()
+endif()
+
 # 針對 MinGW (Windows GCC/Clang) 啟用靜態運行庫鏈結，避免測試執行時缺失 MinGW DLL (0xc0000135)
 if(MINGW)
     add_link_options(-static -static-libgcc -static-libstdc++)
@@ -243,6 +258,7 @@ set(CPPUI_SOURCES
     src/graphics/Brush.cpp
     src/graphics/Brushes.cpp
     src/graphics/GraphicsPath.cpp
+    src/graphics/GraphicsResourcePool.cpp
     src/graphics/Bitmap.cpp
     src/graphics/Graphics.cpp
     src/graphics/Convolution.cpp

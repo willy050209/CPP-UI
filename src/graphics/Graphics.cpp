@@ -33,14 +33,8 @@ constexpr float PI = 3.14159265358979323846f;
 /// </summary>
 /// <param name="brush">Source brush reference. / 來源畫刷引用。</param>
 /// <returns>Representative Color value. / 代表性色彩值。</returns>
-auto GetBrushColor(const Brush& brush) -> core::Color {
-    if (brush.GetType() == BrushType::SolidColor) {
-        return static_cast<const SolidBrush&>(brush).GetColor();
-    }
-    if (brush.GetType() == BrushType::LinearGradient) {
-        return static_cast<const LinearGradientBrush&>(brush).GetStartColor();
-    }
-    return core::Color(0, 0, 0, 255);
+auto GetBrushColor(const Brush& brush) noexcept -> core::Color {
+    return brush.GetRepresentativeColor();
 }
 
 /// <summary>
@@ -131,15 +125,16 @@ struct InternalState {
 };
 
 /// <summary>
-/// Builds a closed pie-slice GraphicsPath from a bounding rectangle and arc angles.
-/// 依據外接矩形與起訖角度建構閉合扇形路徑。
+/// Populates a reusable pie-slice GraphicsPath from a bounding rectangle and arc angles.
+/// 依據外接矩形與起訖角度填充可複用之閉合扇形路徑。
 /// </summary>
+/// <param name="path">Target reusable GraphicsPath. / 目標可複用路徑。</param>
 /// <param name="rect">Bounding rectangle. / 外接矩形。</param>
 /// <param name="startAngle">Start angle in degrees. / 起始角度。</param>
 /// <param name="sweepAngle">Sweep angle in degrees. / 掃掠角度。</param>
-/// <returns>Closed pie-slice GraphicsPath. / 閉合扇形路徑。</returns>
-auto BuildPiePath(const core::Rect& rect, const float startAngle, const float sweepAngle) -> GraphicsPath {
-    GraphicsPath path;
+auto FillPiePath(GraphicsPath& path, const core::Rect& rect, const float startAngle, const float sweepAngle) -> void {
+    path.Reset();
+    path.SetFillMode(FillMode::Alternate);
     const float cx = rect.x + rect.width * 0.5f;
     const float cy = rect.y + rect.height * 0.5f;
     const float startRad = startAngle * PI / 180.0f;
@@ -149,22 +144,39 @@ auto BuildPiePath(const core::Rect& rect, const float startAngle, const float sw
     );
     path.AddArc(rect, startAngle, sweepAngle);
     path.CloseFigure();
-    return path;
 }
 
 /// <summary>
-/// Clones a GraphicsPath and applies the current scale/translation transform if non-identity.
-/// 複製路徑並在目前變換非單位矩陣時套用縮放與平移變換。
+/// Checks whether the active canvas transform requires cloning/transforming path coordinates.
+/// 檢查目前畫布變換是否為非單位變換。
 /// </summary>
-/// <param name="path">Source path. / 來源路徑。</param>
 /// <param name="state">Current canvas internal state. / 當前畫布內部狀態。</param>
-/// <returns>Transformed copy of the path. / 變換後的路徑副本。</returns>
-auto BuildTransformedPath(const GraphicsPath& path, const InternalState& state) -> GraphicsPath {
-    GraphicsPath transformedPath = path.Clone();
-    if (state.tx != 0.0f || state.ty != 0.0f || state.sx != 1.0f || state.sy != 1.0f) {
-        transformedPath.Transform(state.sx, 0.0f, 0.0f, state.sy, state.tx, state.ty);
+/// <returns>True when translation or non-unit scaling is active. / 若存在平移或非單位縮放則傳回 true。</returns>
+COMPAT_NODISCARD auto HasPathTransform(const InternalState& state) noexcept -> bool {
+    return state.tx != 0.0f || state.ty != 0.0f || state.sx != 1.0f || state.sy != 1.0f;
+}
+
+/// <summary>
+/// Copies source path primitives into a reusable scratch path and applies the active scale/translation transform.
+/// 將來源路徑圖元複製至可複用暫存路徑並套用縮放與平移變換。
+/// </summary>
+/// <param name="source">Source path. / 來源路徑。</param>
+/// <param name="scratch">Reusable destination path. / 可複用目標暫存路徑。</param>
+/// <param name="state">Current canvas internal state. / 當前畫布內部狀態。</param>
+/// <returns>Reference to the transformed path. / 變換後路徑參考。</returns>
+auto ResolveTransformedPath(
+    const GraphicsPath& source,
+    GraphicsPath& scratch,
+    const InternalState& state
+) -> const GraphicsPath& {
+    if (!HasPathTransform(state)) {
+        return source;
     }
-    return transformedPath;
+    scratch.Reset();
+    scratch.SetFillMode(source.GetFillMode());
+    scratch.AddPath(source, false);
+    scratch.Transform(state.sx, 0.0f, 0.0f, state.sy, state.tx, state.ty);
+    return scratch;
 }
 
 } // anonymous namespace
@@ -188,6 +200,14 @@ struct Graphics::Impl final {
     std::vector<std::pair<std::uint32_t, InternalState>> stateStack;
     // Monotonic state identifier counter / 單調遞增狀態識別計數器
     std::uint32_t nextStateId{ 1 };
+    // Reusable scratch paths avoiding per-call pool slot leaks / 可複用暫存路徑避免每次呼叫洩漏資源池槽位
+    GraphicsPath scratchPath;
+    GraphicsPath transformedPath;
+
+    ~Impl() noexcept {
+        scratchPath.Release();
+        transformedPath.Release();
+    }
 
     /// <summary>
     /// Transforms a 2D point by the current scale, rotation, and translation.
@@ -470,9 +490,13 @@ auto Graphics::FillRectangles(const Brush& brush, const compat::span<const core:
 }
 
 auto Graphics::DrawRoundedRectangle(const Pen& pen, const core::Rect& rect, const float radius) -> void {
-    GraphicsPath path;
-    path.AddRoundedRectangle(rect, radius);
-    DrawPath(pen, path);
+    if (!m_impl) {
+        return;
+    }
+    m_impl->scratchPath.Reset();
+    m_impl->scratchPath.SetFillMode(FillMode::Alternate);
+    m_impl->scratchPath.AddRoundedRectangle(rect, radius);
+    DrawPath(pen, m_impl->scratchPath);
 }
 
 auto Graphics::FillRoundedRectangle(const Brush& brush, const core::Rect& rect, const float radius) -> void {
@@ -505,29 +529,49 @@ auto Graphics::FillEllipse(const Brush& brush, const float x, const float y, con
 }
 
 auto Graphics::DrawArc(const Pen& pen, const core::Rect& rect, const float startAngle, const float sweepAngle) -> void {
-    GraphicsPath path;
-    path.AddArc(rect, startAngle, sweepAngle);
-    DrawPath(pen, path);
+    if (!m_impl) {
+        return;
+    }
+    m_impl->scratchPath.Reset();
+    m_impl->scratchPath.SetFillMode(FillMode::Alternate);
+    m_impl->scratchPath.AddArc(rect, startAngle, sweepAngle);
+    DrawPath(pen, m_impl->scratchPath);
 }
 
 auto Graphics::DrawPie(const Pen& pen, const core::Rect& rect, const float startAngle, const float sweepAngle) -> void {
-    DrawPath(pen, BuildPiePath(rect, startAngle, sweepAngle));
+    if (!m_impl) {
+        return;
+    }
+    FillPiePath(m_impl->scratchPath, rect, startAngle, sweepAngle);
+    DrawPath(pen, m_impl->scratchPath);
 }
 
 auto Graphics::FillPie(const Brush& brush, const core::Rect& rect, const float startAngle, const float sweepAngle) -> void {
-    FillPath(brush, BuildPiePath(rect, startAngle, sweepAngle));
+    if (!m_impl) {
+        return;
+    }
+    FillPiePath(m_impl->scratchPath, rect, startAngle, sweepAngle);
+    FillPath(brush, m_impl->scratchPath);
 }
 
 auto Graphics::DrawPolygon(const Pen& pen, const compat::span<const core::Point> points) -> void {
-    GraphicsPath path;
-    path.AddPolygon(points);
-    DrawPath(pen, path);
+    if (!m_impl) {
+        return;
+    }
+    m_impl->scratchPath.Reset();
+    m_impl->scratchPath.SetFillMode(FillMode::Alternate);
+    m_impl->scratchPath.AddPolygon(points);
+    DrawPath(pen, m_impl->scratchPath);
 }
 
 auto Graphics::FillPolygon(const Brush& brush, const compat::span<const core::Point> points, const FillMode fillMode) -> void {
-    GraphicsPath path(fillMode);
-    path.AddPolygon(points);
-    FillPath(brush, path);
+    if (!m_impl) {
+        return;
+    }
+    m_impl->scratchPath.Reset();
+    m_impl->scratchPath.SetFillMode(fillMode);
+    m_impl->scratchPath.AddPolygon(points);
+    FillPath(brush, m_impl->scratchPath);
 }
 
 auto Graphics::DrawBezier(
@@ -537,42 +581,51 @@ auto Graphics::DrawBezier(
     const core::Point pt3,
     const core::Point pt4
 ) -> void {
-    GraphicsPath path;
-    path.AddBezier(pt1, pt2, pt3, pt4);
-    DrawPath(pen, path);
+    if (!m_impl) {
+        return;
+    }
+    m_impl->scratchPath.Reset();
+    m_impl->scratchPath.SetFillMode(FillMode::Alternate);
+    m_impl->scratchPath.AddBezier(pt1, pt2, pt3, pt4);
+    DrawPath(pen, m_impl->scratchPath);
 }
 
 auto Graphics::DrawBeziers(const Pen& pen, const compat::span<const core::Point> points) -> void {
-    if (points.size() < 4) {
+    if (!m_impl || points.size() < 4) {
         return;
     }
-    GraphicsPath path;
+    m_impl->scratchPath.Reset();
+    m_impl->scratchPath.SetFillMode(FillMode::Alternate);
     for (std::size_t i = 0; i + 3 < points.size(); i += 3) {
-        path.AddBezier(points[i], points[i + 1], points[i + 2], points[i + 3]);
+        m_impl->scratchPath.AddBezier(points[i], points[i + 1], points[i + 2], points[i + 3]);
     }
-    DrawPath(pen, path);
+    DrawPath(pen, m_impl->scratchPath);
 }
 
 auto Graphics::DrawCurve(const Pen& pen, const compat::span<const core::Point> points) -> void {
-    GraphicsPath path;
-    path.AddCurve(points);
-    DrawPath(pen, path);
+    if (!m_impl) {
+        return;
+    }
+    m_impl->scratchPath.Reset();
+    m_impl->scratchPath.SetFillMode(FillMode::Alternate);
+    m_impl->scratchPath.AddCurve(points);
+    DrawPath(pen, m_impl->scratchPath);
 }
 
 auto Graphics::DrawPath(const Pen& pen, const GraphicsPath& path) -> void {
     if (!m_impl || !m_impl->dc) {
         return;
     }
-    const GraphicsPath transformedPath = BuildTransformedPath(path, m_impl->currentState);
-    m_impl->dc->DrawPath(&transformedPath, pen.GetColor(), pen.GetWidth());
+    const GraphicsPath& activePath = ResolveTransformedPath(path, m_impl->transformedPath, m_impl->currentState);
+    m_impl->dc->DrawPath(&activePath, pen.GetColor(), pen.GetWidth());
 }
 
 auto Graphics::FillPath(const Brush& brush, const GraphicsPath& path) -> void {
     if (!m_impl || !m_impl->dc) {
         return;
     }
-    const GraphicsPath transformedPath = BuildTransformedPath(path, m_impl->currentState);
-    m_impl->dc->FillPath(&transformedPath, &brush, GetBrushColor(brush), static_cast<std::uint8_t>(path.GetFillMode()));
+    const GraphicsPath& activePath = ResolveTransformedPath(path, m_impl->transformedPath, m_impl->currentState);
+    m_impl->dc->FillPath(&activePath, &brush, GetBrushColor(brush), static_cast<std::uint8_t>(path.GetFillMode()));
 }
 
 auto Graphics::DrawImage(std::shared_ptr<Bitmap> image, const core::Rect& destRect) -> void {

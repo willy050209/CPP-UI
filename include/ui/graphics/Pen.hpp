@@ -1,13 +1,15 @@
 // filepath: include/ui/graphics/Pen.hpp
 /**
  * @file Pen.hpp
- * @brief GDI+-style geometric stroke pen class with Pimpl compilation firewall and thread-safe synchronization.
- *        GDI+ 風格幾何畫筆類別，具備 Pimpl 編譯防火牆與執行緒安全自動同步。
+ * @brief Compact trivially-copyable POD geometric stroke pen value type for zero-allocation hot-path rendering.
+ *        緊湊可平凡複製 (POD) 幾何描邊畫筆值型別，專為零堆積配置渲染熱路徑設計。
  */
 
 #pragma once
 
-#include <memory>
+#include <cstdint>
+#include <stdexcept>
+#include <type_traits>
 #include "compat/Compat.hpp"
 #include "ui/core/Geometry.hpp"
 #include "ui/graphics/GraphicsTypes.hpp"
@@ -18,13 +20,19 @@ namespace graphics {
 class Brush;
 
 /// <summary>
-/// Geometric stroke pen class (Pen).
-/// Encapsulates line color, width, dash style, cap, and join styles with internal reader-writer lock synchronization.
-/// 幾何圖形輪廓描邊畫筆類別 (Pen)。
-/// 封裝線條色彩、粗細、端點與連接處樣式，內建讀寫鎖支援多執行緒並發存取。
+/// Compact POD geometric stroke pen (Pen).
+/// Stores color, width, dash style, cap, and join directly on the stack/registers with zero heap allocation.
+/// 緊湊 POD 幾何輪廓描邊畫筆值型別 (Pen)。
+/// 將色彩、線寬、虛線樣式、端點與轉角樣式直接封裝於 12 位元組結構中，徹底消除動態配置與間接解參考。
 /// </summary>
-class Pen {
+class alignas(4) Pen final {
 public:
+    /// <summary>
+    /// Default constructs a 1.0f black solid pen.
+    /// 預設建構 1.0f 黑色實線畫筆。
+    /// </summary>
+    COMPAT_CONSTEXPR Pen() noexcept = default;
+
     /// <summary>
     /// Constructs a pen with the specified color and line width.
     /// 以指定色彩與線寬建構畫筆。
@@ -32,7 +40,13 @@ public:
     /// <param name="color">Stroke color. / 線條色彩。</param>
     /// <param name="width">Line width (must be >= 0.0f). / 線條寬度，必須大於或等於 0.0f。</param>
     /// <exception cref="std::invalid_argument">Thrown when width is less than 0.0f. / 若 width 小於 0.0f 擲出例外。</exception>
-    explicit Pen(core::Color color, float width = 1.0f);
+    COMPAT_CONSTEXPR explicit Pen(const core::Color color, const float width = 1.0f)
+        : m_color(color)
+        , m_width(width) {
+        if (width < 0.0f) {
+            throw std::invalid_argument("Pen width cannot be negative.");
+        }
+    }
 
     /// <summary>
     /// Constructs a pen from the specified brush and line width.
@@ -43,62 +57,38 @@ public:
     /// <exception cref="std::invalid_argument">Thrown when width is less than 0.0f. / 若 width 小於 0.0f 擲出例外。</exception>
     explicit Pen(const Brush& brush, float width = 1.0f);
 
-    /// <summary>
-    /// Thread-safe copy constructor.
-    /// 執行緒安全拷貝建構子。
-    /// </summary>
-    /// <param name="other">Source pen instance. / 來源畫筆。</param>
-    Pen(const Pen& other);
-
-    /// <summary>
-    /// Move constructor.
-    /// 移動建構子。
-    /// </summary>
-    /// <param name="other">Source rvalue pen instance. / 來源右值畫筆。</param>
-    Pen(Pen&& other) noexcept;
-
-    /// <summary>
-    /// Thread-safe copy assignment operator using deadlock-free dual-lock ordering.
-    /// 執行緒安全拷貝賦值運算子，採用雙物件鎖定避免死鎖。
-    /// </summary>
-    /// <param name="other">Source pen instance. / 來源畫筆。</param>
-    /// <returns>Reference to this pen. / 自我引用。</returns>
-    auto operator=(const Pen& other) -> Pen&;
-
-    /// <summary>
-    /// Move assignment operator.
-    /// 移動賦值運算子。
-    /// </summary>
-    /// <param name="other">Source rvalue pen instance. / 來源右值畫筆。</param>
-    /// <returns>Reference to this pen. / 自我引用。</returns>
-    auto operator=(Pen&& other) noexcept -> Pen&;
-
-    /// <summary>
-    /// Destructor (defined in source file for complete Impl type).
-    /// 解構子 (於實作檔中定義以確保完整 Impl 型別)。
-    /// </summary>
-    ~Pen();
+    Pen(const Pen&) noexcept = default;
+    Pen(Pen&&) noexcept = default;
+    auto operator=(const Pen&) noexcept -> Pen& = default;
+    auto operator=(Pen&&) noexcept -> Pen& = default;
+    ~Pen() noexcept = default;
 
     /// <summary>
     /// Gets the current stroke color.
     /// 取得畫筆色彩。
     /// </summary>
     /// <returns>Current stroke color. / 目前線條色彩。</returns>
-    COMPAT_NODISCARD auto GetColor() const -> core::Color;
+    COMPAT_NODISCARD COMPAT_CONSTEXPR auto GetColor() const noexcept -> core::Color {
+        return m_color;
+    }
 
     /// <summary>
     /// Sets the stroke color.
     /// 設定畫筆色彩。
     /// </summary>
     /// <param name="color">New stroke color. / 新線條色彩。</param>
-    auto SetColor(core::Color color) -> void;
+    COMPAT_CONSTEXPR_14 auto SetColor(const core::Color color) noexcept -> void {
+        m_color = color;
+    }
 
     /// <summary>
     /// Gets the stroke width in pixels.
     /// 取得畫筆寬度。
     /// </summary>
     /// <returns>Line width in pixels. / 線條寬度像素值。</returns>
-    COMPAT_NODISCARD auto GetWidth() const -> float;
+    COMPAT_NODISCARD COMPAT_CONSTEXPR auto GetWidth() const noexcept -> float {
+        return m_width;
+    }
 
     /// <summary>
     /// Sets the stroke width.
@@ -106,63 +96,107 @@ public:
     /// </summary>
     /// <param name="width">New line width (must be >= 0.0f). / 新線條寬度，必須大於或等於 0.0f。</param>
     /// <exception cref="std::invalid_argument">Thrown when width is less than 0.0f. / 若 width 小於 0.0f 擲出例外。</exception>
-    auto SetWidth(float width) -> void;
+    COMPAT_CONSTEXPR_14 auto SetWidth(const float width) -> void {
+        if (width < 0.0f) {
+            throw std::invalid_argument("Pen width cannot be negative.");
+        }
+        m_width = width;
+    }
 
     /// <summary>
     /// Gets the dash style.
     /// 取得虛線樣式。
     /// </summary>
     /// <returns>Current dash style. / 目前虛線樣式。</returns>
-    COMPAT_NODISCARD auto GetDashStyle() const -> DashStyle;
+    COMPAT_NODISCARD COMPAT_CONSTEXPR auto GetDashStyle() const noexcept -> DashStyle {
+        return m_dashStyle;
+    }
 
     /// <summary>
     /// Sets the dash style.
     /// 設定虛線樣式。
     /// </summary>
     /// <param name="style">New dash style. / 新虛線樣式。</param>
-    auto SetDashStyle(DashStyle style) -> void;
+    COMPAT_CONSTEXPR_14 auto SetDashStyle(const DashStyle style) noexcept -> void {
+        m_dashStyle = style;
+    }
 
     /// <summary>
     /// Gets the line cap style.
     /// 取得線段端點樣式。
     /// </summary>
     /// <returns>Current line cap style. / 目前端點樣式。</returns>
-    COMPAT_NODISCARD auto GetLineCap() const -> LineCap;
+    COMPAT_NODISCARD COMPAT_CONSTEXPR auto GetLineCap() const noexcept -> LineCap {
+        return m_lineCap;
+    }
 
     /// <summary>
     /// Sets the line cap style.
     /// 設定線段端點樣式。
     /// </summary>
     /// <param name="cap">New line cap style. / 新端點樣式。</param>
-    auto SetLineCap(LineCap cap) -> void;
+    COMPAT_CONSTEXPR_14 auto SetLineCap(const LineCap cap) noexcept -> void {
+        m_lineCap = cap;
+    }
 
     /// <summary>
     /// Gets the line join style.
     /// 取得線段轉角連接樣式。
     /// </summary>
     /// <returns>Current line join style. / 目前連接樣式。</returns>
-    COMPAT_NODISCARD auto GetLineJoin() const -> LineJoin;
+    COMPAT_NODISCARD COMPAT_CONSTEXPR auto GetLineJoin() const noexcept -> LineJoin {
+        return m_lineJoin;
+    }
 
     /// <summary>
     /// Sets the line join style.
     /// 設定線段轉角連接樣式。
     /// </summary>
     /// <param name="join">New line join style. / 新連接樣式。</param>
-    auto SetLineJoin(LineJoin join) -> void;
+    COMPAT_CONSTEXPR_14 auto SetLineJoin(const LineJoin join) noexcept -> void {
+        m_lineJoin = join;
+    }
 
     /// <summary>
-    /// Creates an independent clone of this pen.
+    /// Creates an independent value copy of this pen.
     /// 複製當前畫筆為獨立副本。
     /// </summary>
-    /// <returns>New Pen instance. / 新的 Pen 物件。</returns>
-    COMPAT_NODISCARD auto Clone() const -> Pen;
+    /// <returns>Copied Pen value. / 複製的 Pen 值。</returns>
+    COMPAT_NODISCARD COMPAT_CONSTEXPR auto Clone() const noexcept -> Pen {
+        return *this;
+    }
+
+    COMPAT_NODISCARD COMPAT_CONSTEXPR auto operator==(const Pen& other) const noexcept -> bool {
+        return m_color == other.m_color &&
+               m_width == other.m_width &&
+               m_dashStyle == other.m_dashStyle &&
+               m_lineCap == other.m_lineCap &&
+               m_lineJoin == other.m_lineJoin;
+    }
+
+    COMPAT_NODISCARD COMPAT_CONSTEXPR auto operator!=(const Pen& other) const noexcept -> bool {
+        return !(*this == other);
+    }
 
 private:
-    // Forward declaration for Pimpl compilation firewall / Pimpl 編譯防火牆前置宣告
-    struct Impl;
-    // Deep const-propagating pointer to private implementation / 具備深層常數傳播之私有實作指標
-    compat::propagate_const<std::unique_ptr<Impl>> m_impl;
+    // Stroke color (4 bytes) / 線條色彩
+    core::Color  m_color{ 0, 0, 0, 255 };
+    // Stroke width in pixels (4 bytes) / 線條寬度像素值
+    float        m_width{ 1.0f };
+    // Line dash pattern (1 byte) / 線條虛線樣式
+    DashStyle    m_dashStyle{ DashStyle::Solid };
+    // Endpoint cap style (1 byte) / 線段端點樣式
+    LineCap      m_lineCap{ LineCap::Flat };
+    // Corner join style (1 byte) / 線段轉角連接樣式
+    LineJoin     m_lineJoin{ LineJoin::Miter };
+    // Explicit alignment padding byte / 顯式對齊填充位元組
+    std::uint8_t m_reserved{ 0 };
 };
+
+static_assert(std::is_trivially_copyable<Pen>::value, "Pen must be trivially_copyable");
+static_assert(std::is_trivially_destructible<Pen>::value, "Pen must be trivially_destructible");
+static_assert(sizeof(Pen) == 12, "Pen must remain a compact 12-byte POD");
+static_assert(alignof(Pen) == 4, "Pen must be 4-byte aligned");
 
 } // namespace graphics
 } // namespace cppui

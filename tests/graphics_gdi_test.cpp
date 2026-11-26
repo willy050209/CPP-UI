@@ -186,15 +186,26 @@ static auto TestBrushAndBrushes() -> void {
     namespace graphics = cppui::graphics;
     compat::println("[Test] Testing Brush and Brushes stock collection...");
 
-    // SolidBrush
+    // SolidBrush (4-byte trivially_copyable POD)
+    static_assert(std::is_trivially_copyable<graphics::SolidBrush>::value, "SolidBrush must be trivially_copyable");
+    static_assert(sizeof(graphics::SolidBrush) == 4, "SolidBrush must be 4 bytes");
+    static_assert(std::is_trivially_copyable<graphics::Pen>::value, "Pen must be trivially_copyable");
+    static_assert(sizeof(graphics::Pen) == 12, "Pen must be 12 bytes");
+    static_assert(std::is_trivially_copyable<graphics::LinearGradientBrush>::value, "LinearGradientBrush must be trivially_copyable");
+    static_assert(sizeof(graphics::LinearGradientBrush) == 8, "LinearGradientBrush must be 8 bytes");
+    static_assert(std::is_trivially_copyable<graphics::TextureBrush>::value, "TextureBrush must be trivially_copyable");
+    static_assert(sizeof(graphics::TextureBrush) == 8, "TextureBrush must be 8 bytes");
+    static_assert(std::is_trivially_copyable<graphics::GraphicsPath>::value, "GraphicsPath must be trivially_copyable");
+    static_assert(sizeof(graphics::GraphicsPath) == 8, "GraphicsPath must be 8 bytes");
+
     graphics::SolidBrush sb(graphics::Colors::SteelBlue);
     assert(sb.GetType() == graphics::BrushType::SolidColor);
     assert(sb.GetColor() == graphics::Colors::SteelBlue);
     sb.SetColor(graphics::Colors::Cyan);
     assert(sb.GetColor() == graphics::Colors::Cyan);
-    [[maybe_unused]] const auto clonedSb = sb.Clone();
-    assert(clonedSb->GetType() == graphics::BrushType::SolidColor);
-    assert(static_cast<graphics::SolidBrush*>(clonedSb.get())->GetColor() == graphics::Colors::Cyan);
+    [[maybe_unused]] const graphics::SolidBrush clonedSb = sb.Clone();
+    assert(clonedSb.GetType() == graphics::BrushType::SolidColor);
+    assert(clonedSb.GetColor() == graphics::Colors::Cyan);
 
     // LinearGradientBrush (start/end points)
     // LinearGradientBrush (起訖點)
@@ -215,19 +226,27 @@ static auto TestBrushAndBrushes() -> void {
 
     // LinearGradientBrush (rect and angle)
     // LinearGradientBrush (矩形與角度)
-    const graphics::LinearGradientBrush lgbAngle(
+    graphics::LinearGradientBrush lgbAngle(
         core::Rect(0, 0, 200, 100), graphics::Colors::White, graphics::Colors::Black, 45.0f);
     assert(lgbAngle.GetType() == graphics::BrushType::LinearGradient);
-    [[maybe_unused]] const auto clonedLgb = lgbAngle.Clone();
-    assert(clonedLgb->GetType() == graphics::BrushType::LinearGradient);
+    graphics::LinearGradientBrush clonedLgb = lgbAngle.Clone();
+    assert(clonedLgb.GetType() == graphics::BrushType::LinearGradient);
+    assert(clonedLgb.GetHandle() != lgbAngle.GetHandle());
+    clonedLgb.Release();
+    lgbAngle.Release();
+    lgb.Release();
 
     // TextureBrush
     const auto bmp = std::make_shared<graphics::Bitmap>(32, 32);
-    const graphics::TextureBrush tb(bmp);
+    graphics::TextureBrush tb(bmp);
     assert(tb.GetType() == graphics::BrushType::Texture);
     assert(tb.GetImage() == bmp);
-    [[maybe_unused]] const auto clonedTb = tb.Clone();
-    assert(clonedTb->GetType() == graphics::BrushType::Texture);
+    graphics::TextureBrush clonedTb = tb.Clone();
+    assert(clonedTb.GetType() == graphics::BrushType::Texture);
+    assert(clonedTb.GetImage() == bmp);
+    clonedTb.Release();
+    assert(clonedTb.GetImage() == nullptr);
+    tb.Release();
 
     // Brushes static stock collection tests
     // Brushes 靜態集合測試
