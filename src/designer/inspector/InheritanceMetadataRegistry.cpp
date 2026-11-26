@@ -1,12 +1,18 @@
+// filepath: src/designer/inspector/InheritanceMetadataRegistry.cpp
 /**
  * @file InheritanceMetadataRegistry.cpp
- * @brief 靜態繼承鏈屬性與事件元資料註冊表實作
+ * @brief Implementation of the static inheritance-chain property and event metadata registry.
+ *        靜態繼承鏈屬性與事件元資料註冊表實作。
  */
 
 #include "ui/designer/inspector/InheritanceMetadataRegistry.hpp"
-#include <unordered_map>
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <ranges>
+#include <unordered_map>
 
 namespace cppui {
 namespace designer {
@@ -14,15 +20,16 @@ namespace inspector {
 
 namespace {
 
-// 繼承層級之屬性定義
-std::vector<PropertyDescriptor> CreateVisualProperties() {
+// Inheritance tier property builders
+// 繼承層級之屬性定義建構函式
+auto CreateVisualProperties() -> std::vector<PropertyDescriptor> {
     return {
         { "Opacity", PropertyValue(1.0), PropertyCategory::Appearance, false }
     };
 }
 
-std::vector<PropertyDescriptor> CreateUIElementProperties() {
-    std::vector<PropertyDescriptor> list = CreateVisualProperties();
+auto CreateUIElementProperties() -> std::vector<PropertyDescriptor> {
+    auto list = CreateVisualProperties();
     list.push_back({ "Width", PropertyValue(0.0), PropertyCategory::Layout, false });
     list.push_back({ "Height", PropertyValue(0.0), PropertyCategory::Layout, false });
     list.push_back({ "MinWidth", PropertyValue(0.0), PropertyCategory::Layout, false });
@@ -37,27 +44,27 @@ std::vector<PropertyDescriptor> CreateUIElementProperties() {
     return list;
 }
 
-std::vector<PropertyDescriptor> CreateControlProperties() {
-    std::vector<PropertyDescriptor> list = CreateUIElementProperties();
+auto CreateControlProperties() -> std::vector<PropertyDescriptor> {
+    auto list = CreateUIElementProperties();
     list.push_back({ "Background", PropertyValue(core::Color{ 0, 0, 0, 0 }), PropertyCategory::Appearance, false });
     list.push_back({ "Foreground", PropertyValue(core::Color{ 0, 0, 0, 255 }), PropertyCategory::Appearance, false });
     list.push_back({ "Padding", PropertyValue(core::Thickness(0.0f, 0.0f, 0.0f, 0.0f)), PropertyCategory::Layout, false });
     list.push_back({ "FontFamily", PropertyValue(std::string("Segoe UI")), PropertyCategory::Text, false });
     list.push_back({ "FontSize", PropertyValue(14.0), PropertyCategory::Text, false });
-    list.push_back({ "FontWeight", PropertyValue(int32_t(400)), PropertyCategory::Text, false });
+    list.push_back({ "FontWeight", PropertyValue(std::int32_t(400)), PropertyCategory::Text, false });
     list.push_back({ "BorderBrush", PropertyValue(core::Color{ 0, 0, 0, 255 }), PropertyCategory::Appearance, false });
     list.push_back({ "BorderThickness", PropertyValue(core::Thickness(1.0f, 1.0f, 1.0f, 1.0f)), PropertyCategory::Appearance, false });
     list.push_back({ "AutoSize", PropertyValue(false), PropertyCategory::Layout, false });
     return list;
 }
 
-std::vector<PropertyDescriptor> CreateContentControlProperties() {
-    std::vector<PropertyDescriptor> list = CreateControlProperties();
+auto CreateContentControlProperties() -> std::vector<PropertyDescriptor> {
+    auto list = CreateControlProperties();
     list.push_back({ "Content", PropertyValue(std::string("")), PropertyCategory::Common, false });
     return list;
 }
 
-std::vector<PropertyDescriptor> BuildDescriptors(NodeType type) {
+auto BuildDescriptors(const NodeType type) -> std::vector<PropertyDescriptor> {
     switch (type) {
         case NodeType::Button: {
             return CreateContentControlProperties();
@@ -78,7 +85,7 @@ std::vector<PropertyDescriptor> BuildDescriptors(NodeType type) {
             list.push_back({ "Text", PropertyValue(std::string("")), PropertyCategory::Text, false });
             list.push_back({ "Placeholder", PropertyValue(std::string("")), PropertyCategory::Text, false });
             list.push_back({ "IsReadOnly", PropertyValue(false), PropertyCategory::Behavior, false });
-            list.push_back({ "MaxLength", PropertyValue(int32_t(0)), PropertyCategory::Behavior, false });
+            list.push_back({ "MaxLength", PropertyValue(std::int32_t(0)), PropertyCategory::Behavior, false });
             return list;
         }
         case NodeType::TextBlock: {
@@ -86,7 +93,7 @@ std::vector<PropertyDescriptor> BuildDescriptors(NodeType type) {
             list.push_back({ "Text", PropertyValue(std::string("")), PropertyCategory::Text, false });
             list.push_back({ "FontFamily", PropertyValue(std::string("Segoe UI")), PropertyCategory::Text, false });
             list.push_back({ "FontSize", PropertyValue(14.0), PropertyCategory::Text, false });
-            list.push_back({ "FontWeight", PropertyValue(int32_t(400)), PropertyCategory::Text, false });
+            list.push_back({ "FontWeight", PropertyValue(std::int32_t(400)), PropertyCategory::Text, false });
             list.push_back({ "Foreground", PropertyValue(core::Color{ 0, 0, 0, 255 }), PropertyCategory::Appearance, false });
             list.push_back({ "TextWrapping", PropertyValue(false), PropertyCategory::Text, false });
             return list;
@@ -116,12 +123,7 @@ std::vector<PropertyDescriptor> BuildDescriptors(NodeType type) {
             list.push_back({ "Padding", PropertyValue(core::Thickness(0.0f, 0.0f, 0.0f, 0.0f)), PropertyCategory::Layout, false });
             return list;
         }
-        case NodeType::StackPanel: {
-            auto list = CreateUIElementProperties();
-            list.push_back({ "Orientation", PropertyValue(layout::Orientation::Vertical), PropertyCategory::Layout, false });
-            list.push_back({ "Spacing", PropertyValue(0.0), PropertyCategory::Layout, false });
-            return list;
-        }
+        case NodeType::StackPanel:
         case NodeType::VirtualizingStackPanel: {
             auto list = CreateUIElementProperties();
             list.push_back({ "Orientation", PropertyValue(layout::Orientation::Vertical), PropertyCategory::Layout, false });
@@ -150,7 +152,7 @@ std::vector<PropertyDescriptor> BuildDescriptors(NodeType type) {
         case NodeType::ComboBox:
         case NodeType::ListBox: {
             auto list = CreateControlProperties();
-            list.push_back({ "SelectedIndex", PropertyValue(int32_t(-1)), PropertyCategory::Behavior, false });
+            list.push_back({ "SelectedIndex", PropertyValue(std::int32_t(-1)), PropertyCategory::Behavior, false });
             return list;
         }
         case NodeType::DataGrid: {
@@ -175,7 +177,7 @@ std::vector<PropertyDescriptor> BuildDescriptors(NodeType type) {
         }
         case NodeType::Timer: {
             return {
-                { "IntervalMs", PropertyValue(int32_t(1000)), PropertyCategory::Behavior, false },
+                { "IntervalMs", PropertyValue(std::int32_t(1000)), PropertyCategory::Behavior, false },
                 { "IsEnabled", PropertyValue(true), PropertyCategory::Behavior, false }
             };
         }
@@ -218,7 +220,7 @@ std::vector<PropertyDescriptor> BuildDescriptors(NodeType type) {
     return CreateUIElementProperties();
 }
 
-std::vector<EventDescriptor> CreateUIElementEvents() {
+auto CreateUIElementEvents() -> std::vector<EventDescriptor> {
     return {
         { "PointerPressed", "PointerPressed (指標按下)", "Mouse", "void(PointerEventArgs&)", "OnPointerPressed", false },
         { "PointerReleased", "PointerReleased (指標釋放)", "Mouse", "void(PointerEventArgs&)", "OnPointerReleased", false },
@@ -230,7 +232,7 @@ std::vector<EventDescriptor> CreateUIElementEvents() {
     };
 }
 
-std::vector<EventDescriptor> BuildEvents(NodeType type) {
+auto BuildEvents(const NodeType type) -> std::vector<EventDescriptor> {
     if (type == NodeType::FormDocument) {
         return {
             { "Load", "Load (表單載入初始化)", "Action", "void(EventArgs&)", "OnLoad", false },
@@ -258,7 +260,7 @@ std::vector<EventDescriptor> BuildEvents(NodeType type) {
         return {};
     }
 
-    std::vector<EventDescriptor> list = CreateUIElementEvents();
+    auto list = CreateUIElementEvents();
 
     switch (type) {
         case NodeType::Button:
@@ -296,18 +298,19 @@ std::vector<EventDescriptor> BuildEvents(NodeType type) {
     return list;
 }
 
-const std::unordered_map<NodeType, std::vector<PropertyDescriptor>>& GetPropertyMap() {
-    static const auto s_map = []() {
+constexpr std::array<NodeType, 29> kAllNodeTypes = {
+    NodeType::FormDocument, NodeType::Canvas, NodeType::StackPanel, NodeType::VirtualizingStackPanel,
+    NodeType::Grid, NodeType::Border, NodeType::ContentControl, NodeType::ScrollViewer, NodeType::Popup,
+    NodeType::TreeView, NodeType::ContextMenu, NodeType::MenuItem, NodeType::Button, NodeType::CheckBox,
+    NodeType::ComboBox, NodeType::DataGrid, NodeType::Label, NodeType::ListBox, NodeType::PictureBox,
+    NodeType::ProgressBar, NodeType::RadioButton, NodeType::Separator, NodeType::Slider, NodeType::TextBlock,
+    NodeType::TextBox, NodeType::Timer, NodeType::OpenFileDialog, NodeType::SaveFileDialog, NodeType::MessageBox
+};
+
+auto GetPropertyMap() -> const std::unordered_map<NodeType, std::vector<PropertyDescriptor>>& {
+    static const auto s_map = []() -> std::unordered_map<NodeType, std::vector<PropertyDescriptor>> {
         std::unordered_map<NodeType, std::vector<PropertyDescriptor>> map;
-        const NodeType types[] = {
-            NodeType::FormDocument, NodeType::Canvas, NodeType::StackPanel, NodeType::VirtualizingStackPanel,
-            NodeType::Grid, NodeType::Border, NodeType::ContentControl, NodeType::ScrollViewer, NodeType::Popup,
-            NodeType::TreeView, NodeType::ContextMenu, NodeType::MenuItem, NodeType::Button, NodeType::CheckBox,
-            NodeType::ComboBox, NodeType::DataGrid, NodeType::Label, NodeType::ListBox, NodeType::PictureBox,
-            NodeType::ProgressBar, NodeType::RadioButton, NodeType::Separator, NodeType::Slider, NodeType::TextBlock,
-            NodeType::TextBox, NodeType::Timer, NodeType::OpenFileDialog, NodeType::SaveFileDialog, NodeType::MessageBox
-        };
-        for (NodeType t : types) {
+        for (const NodeType t : kAllNodeTypes) {
             map[t] = BuildDescriptors(t);
         }
         return map;
@@ -315,18 +318,10 @@ const std::unordered_map<NodeType, std::vector<PropertyDescriptor>>& GetProperty
     return s_map;
 }
 
-const std::unordered_map<NodeType, std::vector<EventDescriptor>>& GetEventMap() {
-    static const auto s_map = []() {
+auto GetEventMap() -> const std::unordered_map<NodeType, std::vector<EventDescriptor>>& {
+    static const auto s_map = []() -> std::unordered_map<NodeType, std::vector<EventDescriptor>> {
         std::unordered_map<NodeType, std::vector<EventDescriptor>> map;
-        const NodeType types[] = {
-            NodeType::FormDocument, NodeType::Canvas, NodeType::StackPanel, NodeType::VirtualizingStackPanel,
-            NodeType::Grid, NodeType::Border, NodeType::ContentControl, NodeType::ScrollViewer, NodeType::Popup,
-            NodeType::TreeView, NodeType::ContextMenu, NodeType::MenuItem, NodeType::Button, NodeType::CheckBox,
-            NodeType::ComboBox, NodeType::DataGrid, NodeType::Label, NodeType::ListBox, NodeType::PictureBox,
-            NodeType::ProgressBar, NodeType::RadioButton, NodeType::Separator, NodeType::Slider, NodeType::TextBlock,
-            NodeType::TextBox, NodeType::Timer, NodeType::OpenFileDialog, NodeType::SaveFileDialog, NodeType::MessageBox
-        };
-        for (NodeType t : types) {
+        for (const NodeType t : kAllNodeTypes) {
             map[t] = BuildEvents(t);
         }
         return map;
@@ -334,99 +329,90 @@ const std::unordered_map<NodeType, std::vector<EventDescriptor>>& GetEventMap() 
     return s_map;
 }
 
+// Generic declarative intersection helper using fold_left and ranges::any_of
+// 通用宣告式交集計算輔助函式，採用 fold_left 與 ranges::any_of
+template <typename Item, typename GetListFn, typename GetKeyFn>
+auto ComputeIntersectionByKey(
+    const std::vector<NodeType>& types,
+    GetListFn getList,
+    GetKeyFn getKey
+) -> std::vector<Item> {
+    if (types.empty()) {
+        return {};
+    }
+
+    return std::ranges::fold_left(
+        types | compat::views::drop(1),
+        getList(types[0]),
+        [&](const std::vector<Item>& acc, const NodeType t) -> std::vector<Item> {
+            if (acc.empty()) {
+                return {};
+            }
+            const auto& currentList = getList(t);
+            std::vector<Item> next;
+            for (const auto& item : acc | compat::views::filter([&](const Item& candidate) -> bool {
+                     return std::ranges::any_of(currentList, [&](const Item& cur) -> bool {
+                         return getKey(cur) == getKey(candidate);
+                     });
+                 })) {
+                next.push_back(item);
+            }
+            return next;
+        }
+    );
+}
+
 } // anonymous namespace
 
-const std::vector<PropertyDescriptor>& InheritanceMetadataRegistry::GetDescriptorsForType(NodeType type) {
+auto InheritanceMetadataRegistry::GetDescriptorsForType(const NodeType type) -> const std::vector<PropertyDescriptor>& {
     const auto& map = GetPropertyMap();
-    auto it = map.find(type);
-    if (it != map.end()) {
+    if (const auto it = map.find(type); it != map.end()) {
         return it->second;
     }
     static const std::vector<PropertyDescriptor> s_empty;
     return s_empty;
 }
 
-const std::vector<EventDescriptor>& InheritanceMetadataRegistry::GetEventDescriptorsForType(NodeType type) {
+auto InheritanceMetadataRegistry::GetEventDescriptorsForType(const NodeType type) -> const std::vector<EventDescriptor>& {
     const auto& map = GetEventMap();
-    auto it = map.find(type);
-    if (it != map.end()) {
+    if (const auto it = map.find(type); it != map.end()) {
         return it->second;
     }
     static const std::vector<EventDescriptor> s_empty;
     return s_empty;
 }
 
-std::vector<PropertyDescriptor> InheritanceMetadataRegistry::ComputePropertyIntersection(
+auto InheritanceMetadataRegistry::ComputePropertyIntersection(
     const std::vector<NodeType>& types
-) {
-    if (types.empty()) {
-        return {};
-    }
-
-    std::vector<PropertyDescriptor> intersection = GetDescriptorsForType(types[0]);
-
-    for (size_t i = 1; i < types.size(); ++i) {
-        const auto& currentList = GetDescriptorsForType(types[i]);
-        std::vector<PropertyDescriptor> nextIntersection;
-
-        for (const auto& item : intersection) {
-            bool found = false;
-            for (const auto& cur : currentList) {
-                if (cur.name == item.name) {
-                    found = true;
-                    break;
-                }
-            }
-            if (found) {
-                nextIntersection.push_back(item);
-            }
+) -> std::vector<PropertyDescriptor> {
+    return ComputeIntersectionByKey<PropertyDescriptor>(
+        types,
+        [](const NodeType t) -> const std::vector<PropertyDescriptor>& {
+            return GetDescriptorsForType(t);
+        },
+        [](const PropertyDescriptor& d) noexcept -> const std::string& {
+            return d.name;
         }
-        intersection = std::move(nextIntersection);
-        if (intersection.empty()) {
-            break;
-        }
-    }
-
-    return intersection;
+    );
 }
 
-std::vector<EventDescriptor> InheritanceMetadataRegistry::ComputeEventIntersection(
+auto InheritanceMetadataRegistry::ComputeEventIntersection(
     const std::vector<NodeType>& types
-) {
-    if (types.empty()) {
-        return {};
-    }
-
-    std::vector<EventDescriptor> intersection = GetEventDescriptorsForType(types[0]);
-
-    for (size_t i = 1; i < types.size(); ++i) {
-        const auto& currentList = GetEventDescriptorsForType(types[i]);
-        std::vector<EventDescriptor> nextIntersection;
-
-        for (const auto& item : intersection) {
-            bool found = false;
-            for (const auto& cur : currentList) {
-                if (cur.eventName == item.eventName) {
-                    found = true;
-                    break;
-                }
-            }
-            if (found) {
-                nextIntersection.push_back(item);
-            }
+) -> std::vector<EventDescriptor> {
+    return ComputeIntersectionByKey<EventDescriptor>(
+        types,
+        [](const NodeType t) -> const std::vector<EventDescriptor>& {
+            return GetEventDescriptorsForType(t);
+        },
+        [](const EventDescriptor& d) noexcept -> const std::string& {
+            return d.eventName;
         }
-        intersection = std::move(nextIntersection);
-        if (intersection.empty()) {
-            break;
-        }
-    }
-
-    return intersection;
+    );
 }
 
-std::vector<PropertyDescriptor> InheritanceMetadataRegistry::GetAttachedPropertiesForParent(
-    compat::optional<NodeType> parentType
-) {
+auto InheritanceMetadataRegistry::GetAttachedPropertiesForParent(
+    const compat::optional<NodeType> parentType
+) -> std::vector<PropertyDescriptor> {
     std::vector<PropertyDescriptor> list;
 
     if (parentType.has_value()) {
@@ -434,10 +420,10 @@ std::vector<PropertyDescriptor> InheritanceMetadataRegistry::GetAttachedProperti
             list.push_back({ "Canvas.Left", PropertyValue(0.0), PropertyCategory::Layout, false });
             list.push_back({ "Canvas.Top", PropertyValue(0.0), PropertyCategory::Layout, false });
         } else if (*parentType == NodeType::Grid) {
-            list.push_back({ "Grid.Row", PropertyValue(int32_t(0)), PropertyCategory::Layout, false });
-            list.push_back({ "Grid.Column", PropertyValue(int32_t(0)), PropertyCategory::Layout, false });
-            list.push_back({ "Grid.RowSpan", PropertyValue(int32_t(1)), PropertyCategory::Layout, false });
-            list.push_back({ "Grid.ColumnSpan", PropertyValue(int32_t(1)), PropertyCategory::Layout, false });
+            list.push_back({ "Grid.Row", PropertyValue(std::int32_t(0)), PropertyCategory::Layout, false });
+            list.push_back({ "Grid.Column", PropertyValue(std::int32_t(0)), PropertyCategory::Layout, false });
+            list.push_back({ "Grid.RowSpan", PropertyValue(std::int32_t(1)), PropertyCategory::Layout, false });
+            list.push_back({ "Grid.ColumnSpan", PropertyValue(std::int32_t(1)), PropertyCategory::Layout, false });
         }
     }
 
@@ -445,15 +431,15 @@ std::vector<PropertyDescriptor> InheritanceMetadataRegistry::GetAttachedProperti
     return list;
 }
 
-std::string InheritanceMetadataRegistry::GenerateDefaultHandlerName(
-    compat::string_view nodeName,
-    compat::string_view eventName
-) {
+auto InheritanceMetadataRegistry::GenerateDefaultHandlerName(
+    const compat::string_view nodeName,
+    const compat::string_view eventName
+) -> std::string {
     std::string baseName;
     if (!nodeName.empty()) {
         baseName = std::string(nodeName);
-        if (std::islower(static_cast<unsigned char>(baseName[0]))) {
-            baseName[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(baseName[0])));
+        if (std::islower(static_cast<std::uint8_t>(baseName[0]))) {
+            baseName[0] = static_cast<char>(std::toupper(static_cast<std::uint8_t>(baseName[0])));
         }
     }
 
@@ -464,9 +450,9 @@ std::string InheritanceMetadataRegistry::GenerateDefaultHandlerName(
     return "On" + baseName + std::string(eventName);
 }
 
-std::string InheritanceMetadataRegistry::GetFriendlyTypeName(const PropertyValue& val) {
+auto InheritanceMetadataRegistry::GetFriendlyTypeName(const PropertyValue& val) -> std::string {
     if (val.Is<bool>()) return "bool";
-    if (val.Is<int32_t>() || val.Is<int64_t>()) return "integer";
+    if (val.Is<std::int32_t>() || val.Is<std::int64_t>()) return "integer";
     if (val.Is<double>()) return "double";
     if (val.Is<std::string>()) return "string";
     if (val.Is<core::Thickness>()) return "Thickness";
@@ -480,7 +466,7 @@ std::string InheritanceMetadataRegistry::GetFriendlyTypeName(const PropertyValue
     return std::string(val.GetTypeName());
 }
 
-std::vector<std::string> InheritanceMetadataRegistry::GetEnumOptions(compat::string_view propName) {
+auto InheritanceMetadataRegistry::GetEnumOptions(const compat::string_view propName) -> std::vector<std::string> {
     if (propName == "FontWeight") {
         return { "Normal", "Bold", "SemiBold", "Light", "Thin", "ExtraBold", "Black" };
     }
@@ -514,7 +500,7 @@ std::vector<std::string> InheritanceMetadataRegistry::GetEnumOptions(compat::str
     return {};
 }
 
-std::vector<std::string> InheritanceMetadataRegistry::GetThemeTokenSuggestions(compat::string_view propName) {
+auto InheritanceMetadataRegistry::GetThemeTokenSuggestions(const compat::string_view propName) -> std::vector<std::string> {
     if (propName == "Background" || propName == "Foreground" || propName == "BorderBrush") {
         return {
             "accentPrimary",

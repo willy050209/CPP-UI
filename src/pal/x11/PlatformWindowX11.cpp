@@ -1,6 +1,8 @@
-/*
- * File: PlatformWindowX11.cpp
- * Purpose: Implements the Linux X11 native platform window with event loop and framebuffer blitting.
+// filepath: src/pal/x11/PlatformWindowX11.cpp
+/**
+ * @file PlatformWindowX11.cpp
+ * @brief Implements the Linux X11 native platform window with event loop, DPI probing, and framebuffer blitting.
+ *        實作 Linux X11 原生平台視窗，包含事件迴圈、DPI 探測與幀緩衝區繪製。
  */
 
 #include "PlatformWindowX11.hpp"
@@ -8,13 +10,15 @@
 
 #if defined(CPPUI_HAS_X11) && CPPUI_HAS_X11
 
-#include <stdexcept>
-#include <cstring>
 #include <algorithm>
 #include <chrono>
-#include <poll.h>
-#include <unistd.h>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <fcntl.h>
+#include <poll.h>
+#include <stdexcept>
+#include <unistd.h>
 
 namespace cppui {
 namespace pal {
@@ -38,7 +42,7 @@ PlatformWindowX11::PlatformWindowX11(const WindowDesc& desc)
     }
 
     m_screen = DefaultScreen(m_display);
-    Window root = RootWindow(m_display, m_screen);
+    const Window root = RootWindow(m_display, m_screen);
     m_visual = DefaultVisual(m_display, m_screen);
     m_depth = DefaultDepth(m_display, m_screen);
 
@@ -78,7 +82,7 @@ PlatformWindowX11::PlatformWindowX11(const WindowDesc& desc)
     m_netWmName = XInternAtom(m_display, "_NET_WM_NAME", False);
     m_utf8String = XInternAtom(m_display, "UTF8_STRING", False);
 
-    // 初始化跨執行緒喚醒 Self-Pipe
+    // Initialize cross-thread wake-up self-pipe / 初始化跨執行緒喚醒 Self-Pipe
     if (pipe(m_wakePipe) == 0) {
         fcntl(m_wakePipe[0], F_SETFL, O_NONBLOCK);
         fcntl(m_wakePipe[1], F_SETFL, O_NONBLOCK);
@@ -87,8 +91,9 @@ PlatformWindowX11::PlatformWindowX11(const WindowDesc& desc)
     QueryDpiScale();
     SetTitle(desc.title);
 
+    // Share X11 Display and Window connection with ClipboardX11
     // 共享 X11 Display 與 Window 連線至 ClipboardX11
-    if (auto* clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
+    if (auto* const clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
         clipboard->SetConnection(m_display, m_window);
     }
 
@@ -98,7 +103,7 @@ PlatformWindowX11::PlatformWindowX11(const WindowDesc& desc)
 }
 
 PlatformWindowX11::~PlatformWindowX11() {
-    if (auto* clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
+    if (auto* const clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
         clipboard->ResetConnection(m_display);
     }
 
@@ -125,27 +130,33 @@ PlatformWindowX11::~PlatformWindowX11() {
     }
 }
 
-IClipboard* PlatformWindowX11::GetClipboard() const noexcept {
+auto PlatformWindowX11::GetClipboard() const noexcept -> IClipboard* {
     return Clipboard::GetCurrent();
 }
 
-void PlatformWindowX11::Show() {
-    if (!m_display || m_isClosed) return;
+auto PlatformWindowX11::Show() -> void {
+    if (!m_display || m_isClosed) {
+        return;
+    }
     m_isVisible = true;
     XMapRaised(m_display, m_window);
     XFlush(m_display);
     RequestRedraw();
 }
 
-void PlatformWindowX11::Hide() {
-    if (!m_display || m_isClosed) return;
+auto PlatformWindowX11::Hide() -> void {
+    if (!m_display || m_isClosed) {
+        return;
+    }
     m_isVisible = false;
     XUnmapWindow(m_display, m_window);
     XFlush(m_display);
 }
 
-void PlatformWindowX11::Close() {
-    if (m_isClosed) return;
+auto PlatformWindowX11::Close() -> void {
+    if (m_isClosed) {
+        return;
+    }
     m_isClosed = true;
     m_isVisible = false;
     if (m_display && m_window) {
@@ -155,12 +166,14 @@ void PlatformWindowX11::Close() {
     DispatchEvent(RawInputEvent::MakeClose(GetCurrentTimestampMs()));
 }
 
-core::Size PlatformWindowX11::GetSize() const noexcept {
+auto PlatformWindowX11::GetSize() const noexcept -> core::Size {
     return core::Size(static_cast<float>(m_width), static_cast<float>(m_height));
 }
 
-void PlatformWindowX11::SetSize(uint32_t width, uint32_t height) {
-    if (width == 0 || height == 0) return;
+auto PlatformWindowX11::SetSize(const std::uint32_t width, const std::uint32_t height) -> void {
+    if (width == 0 || height == 0) {
+        return;
+    }
     m_width = width;
     m_height = height;
     if (m_display && m_window) {
@@ -171,29 +184,33 @@ void PlatformWindowX11::SetSize(uint32_t width, uint32_t height) {
     RequestRedraw();
 }
 
-core::Size PlatformWindowX11::GetFramebufferSize() const noexcept {
+auto PlatformWindowX11::GetFramebufferSize() const noexcept -> core::Size {
     return core::Size(static_cast<float>(m_width) * m_dpiScale, static_cast<float>(m_height) * m_dpiScale);
 }
 
-void PlatformWindowX11::SetTitle(compat::string_view title) {
+auto PlatformWindowX11::SetTitle(const compat::string_view title) -> void {
     m_title.assign(title.data(), title.size());
-    if (!m_display || !m_window) return;
+    if (!m_display || !m_window) {
+        return;
+    }
 
     XStoreName(m_display, m_window, m_title.c_str());
     if (m_netWmName && m_utf8String) {
         XChangeProperty(
             m_display, m_window, m_netWmName, m_utf8String, 8,
             PropModeReplace, reinterpret_cast<const unsigned char*>(m_title.c_str()),
-            static_cast<int32_t>(m_title.size())
+            static_cast<int>(m_title.size())
         );
     }
     XFlush(m_display);
 }
 
-void PlatformWindowX11::PollEvents() {
-    if (!m_display || m_isClosed) return;
+auto PlatformWindowX11::PollEvents() -> void {
+    if (!m_display || m_isClosed) {
+        return;
+    }
 
-    // 清空自喚醒 pipe 緩衝區
+    // Drain self-wake pipe buffer / 清空自喚醒 pipe 緩衝區
     if (m_wakePipe[0] != -1) {
         char buf[64];
         while (read(m_wakePipe[0], buf, sizeof(buf)) > 0) {}
@@ -203,7 +220,9 @@ void PlatformWindowX11::PollEvents() {
         XEvent ev;
         XNextEvent(m_display, &ev);
         HandleXEvent(ev);
-        if (m_isClosed) break;
+        if (m_isClosed) {
+            break;
+        }
     }
 
     if (m_pendingRedraw && m_paintCallback && !m_isClosed) {
@@ -212,8 +231,10 @@ void PlatformWindowX11::PollEvents() {
     }
 }
 
-bool PlatformWindowX11::WaitEvents(int32_t timeoutMs) {
-    if (!m_display || m_isClosed) return false;
+auto PlatformWindowX11::WaitEvents(const std::int32_t timeoutMs) -> bool {
+    if (!m_display || m_isClosed) {
+        return false;
+    }
 
     if (XPending(m_display) > 0 || m_pendingRedraw) {
         PollEvents();
@@ -225,7 +246,7 @@ bool PlatformWindowX11::WaitEvents(int32_t timeoutMs) {
     fds[0].events = POLLIN;
     fds[0].revents = 0;
 
-    int32_t nfds = 1;
+    nfds_t nfds = 1;
     if (m_wakePipe[0] != -1) {
         fds[1].fd = m_wakePipe[0];
         fds[1].events = POLLIN;
@@ -233,7 +254,7 @@ bool PlatformWindowX11::WaitEvents(int32_t timeoutMs) {
         nfds = 2;
     }
 
-    int32_t ret = poll(fds, nfds, timeoutMs);
+    const int ret = poll(fds, nfds, static_cast<int>(timeoutMs));
     if (ret > 0) {
         PollEvents();
         return true;
@@ -241,26 +262,31 @@ bool PlatformWindowX11::WaitEvents(int32_t timeoutMs) {
     return false;
 }
 
-void PlatformWindowX11::WakeUp() {
+auto PlatformWindowX11::WakeUp() -> void {
     if (m_wakePipe[1] != -1) {
-        char sig = 1;
-        ssize_t written = write(m_wakePipe[1], &sig, 1);
-        (void)written;
+        const char sig = 1;
+        [[maybe_unused]] const ssize_t written = write(m_wakePipe[1], &sig, 1);
     }
 }
 
-void PlatformWindowX11::RequestRedraw() {
+auto PlatformWindowX11::RequestRedraw() -> void {
     m_pendingRedraw = true;
     WakeUp();
 }
 
-void PlatformWindowX11::PresentFramebuffer(compat::span<const uint32_t> pixelBuffer, uint32_t width, uint32_t height) {
-    if (!m_display || !m_window || !m_gc || pixelBuffer.empty() || width == 0 || height == 0) return;
+auto PlatformWindowX11::PresentFramebuffer(
+    const compat::span<const std::uint32_t> pixelBuffer,
+    const std::uint32_t width,
+    const std::uint32_t height
+) -> void {
+    if (!m_display || !m_window || !m_gc || pixelBuffer.empty() || width == 0 || height == 0) {
+        return;
+    }
 
-    XImage* img = XCreateImage(
+    XImage* const img = XCreateImage(
         m_display,
         m_visual,
-        static_cast<uint32_t>(m_depth),
+        static_cast<unsigned int>(m_depth),
         ZPixmap,
         0,
         const_cast<char*>(reinterpret_cast<const char*>(pixelBuffer.data())),
@@ -272,7 +298,9 @@ void PlatformWindowX11::PresentFramebuffer(compat::span<const uint32_t> pixelBuf
 
     if (img) {
         XPutImage(m_display, m_window, m_gc, img, 0, 0, 0, 0, width, height);
-        img->data = nullptr; // 避免 XDestroyImage 釋放非其分配之外部緩衝區
+        // Prevent XDestroyImage from freeing caller-owned external pixel buffer
+        // 避免 XDestroyImage 釋放非其分配之外部緩衝區
+        img->data = nullptr;
         XDestroyImage(img);
         XFlush(m_display);
     }
@@ -280,16 +308,16 @@ void PlatformWindowX11::PresentFramebuffer(compat::span<const uint32_t> pixelBuf
     m_pendingRedraw = false;
 }
 
-void PlatformWindowX11::HandleXEvent(const XEvent& event) {
-    uint64_t ts = GetCurrentTimestampMs();
+auto PlatformWindowX11::HandleXEvent(const XEvent& event) -> void {
+    const std::uint64_t ts = GetCurrentTimestampMs();
 
     switch (event.type) {
         case ConfigureNotify: {
             if (event.xconfigure.width > 0 && event.xconfigure.height > 0) {
-                if (event.xconfigure.width != static_cast<int32_t>(m_width) ||
-                    event.xconfigure.height != static_cast<int32_t>(m_height)) {
-                    m_width = static_cast<uint32_t>(event.xconfigure.width);
-                    m_height = static_cast<uint32_t>(event.xconfigure.height);
+                if (event.xconfigure.width != static_cast<int>(m_width) ||
+                    event.xconfigure.height != static_cast<int>(m_height)) {
+                    m_width = static_cast<std::uint32_t>(event.xconfigure.width);
+                    m_height = static_cast<std::uint32_t>(event.xconfigure.height);
                     DispatchEvent(RawInputEvent::MakeResize(m_width, m_height, m_dpiScale, ts));
                     RequestRedraw();
                 }
@@ -305,17 +333,17 @@ void PlatformWindowX11::HandleXEvent(const XEvent& event) {
         }
 
         case MotionNotify: {
-            core::Point physPt(static_cast<float>(event.xmotion.x), static_cast<float>(event.xmotion.y));
-            core::Point logPt = m_coordTransform.ToLogical(physPt);
-            KeyModifiers mods = ConvertModifiers(event.xmotion.state);
+            const core::Point physPt(static_cast<float>(event.xmotion.x), static_cast<float>(event.xmotion.y));
+            const core::Point logPt = m_coordTransform.ToLogical(physPt);
+            const KeyModifiers mods = ConvertModifiers(event.xmotion.state);
             DispatchEvent(RawInputEvent::MakeMouseMove(physPt, physPt, logPt, mods, ts));
             break;
         }
 
         case ButtonPress: {
-            core::Point physPt(static_cast<float>(event.xbutton.x), static_cast<float>(event.xbutton.y));
-            core::Point logPt = m_coordTransform.ToLogical(physPt);
-            KeyModifiers mods = ConvertModifiers(event.xbutton.state);
+            const core::Point physPt(static_cast<float>(event.xbutton.x), static_cast<float>(event.xbutton.y));
+            const core::Point logPt = m_coordTransform.ToLogical(physPt);
+            const KeyModifiers mods = ConvertModifiers(event.xbutton.state);
 
             if (event.xbutton.button == 1) {
                 DispatchEvent(RawInputEvent::MakeMouseDown(physPt, physPt, logPt, RawMouseButton::Left, 1, mods, ts));
@@ -332,9 +360,9 @@ void PlatformWindowX11::HandleXEvent(const XEvent& event) {
         }
 
         case ButtonRelease: {
-            core::Point physPt(static_cast<float>(event.xbutton.x), static_cast<float>(event.xbutton.y));
-            core::Point logPt = m_coordTransform.ToLogical(physPt);
-            KeyModifiers mods = ConvertModifiers(event.xbutton.state);
+            const core::Point physPt(static_cast<float>(event.xbutton.x), static_cast<float>(event.xbutton.y));
+            const core::Point logPt = m_coordTransform.ToLogical(physPt);
+            const KeyModifiers mods = ConvertModifiers(event.xbutton.state);
 
             if (event.xbutton.button == 1) {
                 DispatchEvent(RawInputEvent::MakeMouseUp(physPt, physPt, logPt, RawMouseButton::Left, mods, ts));
@@ -351,15 +379,15 @@ void PlatformWindowX11::HandleXEvent(const XEvent& event) {
             KeySym keysym = 0;
             XComposeStatus compose = {};
             XLookupString(const_cast<XKeyEvent*>(&event.xkey), textBuf, sizeof(textBuf) - 1, &keysym, &compose);
-            uint32_t vk = static_cast<uint32_t>(keysym);
-            KeyModifiers mods = ConvertModifiers(event.xkey.state);
+            const std::uint32_t vk = static_cast<std::uint32_t>(keysym);
+            const KeyModifiers mods = ConvertModifiers(event.xkey.state);
 
             RawInputEvent downEvt;
             downEvt.type = RawEventType::KeyDown;
             downEvt.timestampMs = ts;
             downEvt.modifiers = mods;
             downEvt.key.virtualKey = vk;
-            downEvt.key.scanCode = static_cast<uint32_t>(event.xkey.keycode);
+            downEvt.key.scanCode = static_cast<std::uint32_t>(event.xkey.keycode);
             downEvt.key.isRepeat = false;
             DispatchEvent(downEvt);
 
@@ -367,23 +395,23 @@ void PlatformWindowX11::HandleXEvent(const XEvent& event) {
                 RawInputEvent textEvt;
                 textEvt.type = RawEventType::TextInput;
                 textEvt.timestampMs = ts;
-                textEvt.text.codepoint = static_cast<uint8_t>(textBuf[0]);
+                textEvt.text.codepoint = static_cast<std::uint8_t>(textBuf[0]);
                 DispatchEvent(textEvt);
             }
             break;
         }
 
         case KeyRelease: {
-            KeySym keysym = XLookupKeysym(const_cast<XKeyEvent*>(&event.xkey), 0);
-            uint32_t vk = static_cast<uint32_t>(keysym);
-            KeyModifiers mods = ConvertModifiers(event.xkey.state);
+            const KeySym keysym = XLookupKeysym(const_cast<XKeyEvent*>(&event.xkey), 0);
+            const std::uint32_t vk = static_cast<std::uint32_t>(keysym);
+            const KeyModifiers mods = ConvertModifiers(event.xkey.state);
 
             RawInputEvent upEvt;
             upEvt.type = RawEventType::KeyUp;
             upEvt.timestampMs = ts;
             upEvt.modifiers = mods;
             upEvt.key.virtualKey = vk;
-            upEvt.key.scanCode = static_cast<uint32_t>(event.xkey.keycode);
+            upEvt.key.scanCode = static_cast<std::uint32_t>(event.xkey.keycode);
             DispatchEvent(upEvt);
             break;
         }
@@ -412,21 +440,21 @@ void PlatformWindowX11::HandleXEvent(const XEvent& event) {
         }
 
         case SelectionRequest: {
-            if (auto* clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
+            if (auto* const clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
                 clipboard->HandleSelectionRequest(event.xselectionrequest);
             }
             break;
         }
 
         case SelectionClear: {
-            if (auto* clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
+            if (auto* const clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
                 clipboard->HandleSelectionClear(event.xselectionclear);
             }
             break;
         }
 
         case SelectionNotify: {
-            if (auto* clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
+            if (auto* const clipboard = dynamic_cast<ClipboardX11*>(GetClipboard())) {
                 clipboard->HandleSelectionNotify(event.xselection);
             }
             break;
@@ -437,13 +465,13 @@ void PlatformWindowX11::HandleXEvent(const XEvent& event) {
     }
 }
 
-void PlatformWindowX11::DispatchEvent(const RawInputEvent& event) {
+auto PlatformWindowX11::DispatchEvent(const RawInputEvent& event) -> void {
     if (m_eventCallback) {
         m_eventCallback(event);
     }
 }
 
-void PlatformWindowX11::QueryDpiScale() {
+auto PlatformWindowX11::QueryDpiScale() -> void {
     if (!m_display) {
         m_dpiScale = 1.0f;
         m_coordTransform.SetDpiScale(1.0f);
@@ -451,7 +479,7 @@ void PlatformWindowX11::QueryDpiScale() {
     }
 
     float dpi = 96.0f;
-    char* resourceString = XResourceManagerString(m_display);
+    char* const resourceString = XResourceManagerString(m_display);
     if (resourceString) {
         XrmDatabase db = XrmGetStringDatabase(resourceString);
         if (db) {
@@ -472,19 +500,29 @@ void PlatformWindowX11::QueryDpiScale() {
     m_coordTransform.SetDpiScale(m_dpiScale);
 }
 
-KeyModifiers PlatformWindowX11::ConvertModifiers(uint32_t state) const noexcept {
+auto PlatformWindowX11::ConvertModifiers(const std::uint32_t state) const noexcept -> KeyModifiers {
     KeyModifiers mods = KeyModifiers::None;
-    if (state & ControlMask) mods = mods | KeyModifiers::Control;
-    if (state & ShiftMask)   mods = mods | KeyModifiers::Shift;
-    if (state & Mod1Mask)    mods = mods | KeyModifiers::Alt;
-    if (state & Mod4Mask)    mods = mods | KeyModifiers::Meta;
-    if (state & LockMask)    mods = mods | KeyModifiers::CapsLock;
+    if (state & ControlMask) {
+        mods = mods | KeyModifiers::Control;
+    }
+    if (state & ShiftMask) {
+        mods = mods | KeyModifiers::Shift;
+    }
+    if (state & Mod1Mask) {
+        mods = mods | KeyModifiers::Alt;
+    }
+    if (state & Mod4Mask) {
+        mods = mods | KeyModifiers::Meta;
+    }
+    if (state & LockMask) {
+        mods = mods | KeyModifiers::CapsLock;
+    }
     return mods;
 }
 
-uint64_t PlatformWindowX11::GetCurrentTimestampMs() const noexcept {
-    auto now = std::chrono::steady_clock::now();
-    return static_cast<uint64_t>(
+auto PlatformWindowX11::GetCurrentTimestampMs() const noexcept -> std::uint64_t {
+    const auto now = std::chrono::steady_clock::now();
+    return static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count()
     );
 }

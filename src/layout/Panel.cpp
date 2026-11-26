@@ -1,16 +1,21 @@
-/*
- * File: Panel.cpp
- * Purpose: Implements Panel child management, visual hierarchy sync, and fail-fast validation.
+// filepath: src/layout/Panel.cpp
+/**
+ * @file Panel.cpp
+ * @brief Implements Panel child management, visual hierarchy synchronization,
+ *        and fail-fast null/self-reference validation.
+ *        實作 Panel 子元件集合管理、視覺樹階層同步與 Fail-Fast 參數驗證。
  */
 
 #include "ui/layout/Panel.hpp"
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
 namespace cppui {
 namespace layout {
 
-void Panel::AddChild(std::shared_ptr<core::UIElement> child) {
+auto Panel::AddChild(std::shared_ptr<core::UIElement> child) -> void {
+    // Fail-fast validation against null or self-nesting / 參數非空與自我嵌套檢查
     if (!child) {
         throw std::invalid_argument("Panel::AddChild: child cannot be null.");
     }
@@ -23,35 +28,38 @@ void Panel::AddChild(std::shared_ptr<core::UIElement> child) {
     InvalidateMeasure();
 }
 
-void Panel::RemoveChild(const std::shared_ptr<core::UIElement>& child) {
+auto Panel::RemoveChild(const std::shared_ptr<core::UIElement>& child) -> void {
     if (!child) {
         throw std::invalid_argument("Panel::RemoveChild: child cannot be null.");
     }
     RemoveChild(child.get());
 }
 
-void Panel::RemoveChild(core::UIElement* child) {
+auto Panel::RemoveChild(core::UIElement* const child) -> void {
     if (!child) {
         throw std::invalid_argument("Panel::RemoveChild: child cannot be null.");
     }
 
     RemoveVisualChild(child);
-    for (auto it = m_children.begin(); it != m_children.end(); ++it) {
-        if (it->get() == child) {
-            m_children.erase(it);
-            InvalidateMeasure();
-            return;
+    const auto it = compat::ranges::find_if(
+        m_children,
+        [child](const std::shared_ptr<core::UIElement>& entry) noexcept -> bool {
+            return entry.get() == child;
         }
+    );
+    if (it != m_children.end()) {
+        m_children.erase(it);
+        InvalidateMeasure();
     }
 }
 
-void Panel::ClearChildren() {
+auto Panel::ClearChildren() -> void {
     ClearVisualChildren();
     m_children.clear();
     InvalidateMeasure();
 }
 
-core::UIElement* Panel::GetChild(size_t index) const {
+auto Panel::GetChild(const std::size_t index) const noexcept -> core::UIElement* {
     if (index >= m_children.size()) {
         return nullptr;
     }

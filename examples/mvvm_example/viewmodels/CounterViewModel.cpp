@@ -1,53 +1,57 @@
+// filepath: examples/mvvm_example/viewmodels/CounterViewModel.cpp
+/**
+ * @file CounterViewModel.cpp
+ * @brief Implements CounterViewModel command wiring and property change notifications.
+ *        實作 CounterViewModel 命令掛載與屬性變更通知邏輯。
+ */
+
 #include "CounterViewModel.hpp"
+#include <string>
 
 CounterViewModel::CounterViewModel()
     : m_model(0, 0, 10) {
-
     IncrementCommand = cppui::mvvm::MakeCommand(
-        [this]() {
+        [this]() -> void {
             if (m_model.Increment()) {
                 UpdatePropertiesAndCommands();
             }
         },
         [this]() -> bool {
             return m_model.CanIncrement();
-        }
-    );
+        });
 
     DecrementCommand = cppui::mvvm::MakeCommand(
-        [this]() {
+        [this]() -> void {
             if (m_model.Decrement()) {
                 UpdatePropertiesAndCommands();
             }
         },
         [this]() -> bool {
             return m_model.CanDecrement();
-        }
-    );
+        });
 
     ResetCommand = cppui::mvvm::MakeCommand(
-        [this]() {
+        [this]() -> void {
             m_model.Reset();
-                UpdatePropertiesAndCommands();
+            UpdatePropertiesAndCommands();
         },
         [this]() -> bool {
             return m_model.GetValue() != m_model.GetMinValue();
-        }
-    );
+        });
 
     UpdatePropertiesAndCommands();
 }
 
-compat::string_view CounterViewModel::GetCountText() const noexcept {
+auto CounterViewModel::GetCountText() const noexcept -> compat::string_view {
     return m_countText;
 }
 
-compat::string_view CounterViewModel::GetStatusMessage() const noexcept {
+auto CounterViewModel::GetStatusMessage() const noexcept -> compat::string_view {
     return m_statusMessage;
 }
 
-void CounterViewModel::UpdatePropertiesAndCommands() {
-    std::string newCount = "計數數值: " + compat::to_string(m_model.GetValue());
+auto CounterViewModel::UpdatePropertiesAndCommands() -> void {
+    const std::string newCount = "計數數值: " + compat::to_string(m_model.GetValue());
     SetProperty(m_countText, newCount, "CountText");
 
     std::string newStatus;
@@ -60,7 +64,13 @@ void CounterViewModel::UpdatePropertiesAndCommands() {
     }
     SetProperty(m_statusMessage, newStatus, "StatusMessage");
 
-    if (IncrementCommand) IncrementCommand->NotifyCanExecuteChanged();
-    if (DecrementCommand) DecrementCommand->NotifyCanExecuteChanged();
-    if (ResetCommand) ResetCommand->NotifyCanExecuteChanged();
+    if (IncrementCommand) {
+        IncrementCommand->NotifyCanExecuteChanged();
+    }
+    if (DecrementCommand) {
+        DecrementCommand->NotifyCanExecuteChanged();
+    }
+    if (ResetCommand) {
+        ResetCommand->NotifyCanExecuteChanged();
+    }
 }

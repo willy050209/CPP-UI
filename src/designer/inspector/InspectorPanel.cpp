@@ -1,6 +1,8 @@
+// filepath: src/designer/inspector/InspectorPanel.cpp
 /**
  * @file InspectorPanel.cpp
- * @brief CPPUI Designer 屬性與事件檢查器主控制項實作
+ * @brief Implementation of the property and event InspectorPanel control.
+ *        CPPUI Designer 屬性與事件檢查器主控制項實作。
  */
 
 #include "ui/designer/inspector/InspectorPanel.hpp"
@@ -15,9 +17,14 @@
 #include "ui/controls/TextBox.hpp"
 #include "ui/input/FocusManager.hpp"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <ranges>
+#include <utility>
 
 namespace cppui {
 namespace designer {
@@ -25,23 +32,129 @@ namespace inspector {
 
 namespace {
 
-std::string ToLower(std::string s) {
-    for (char& c : s) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
+struct CategoryGroupDef final {
+    PropertyCategory cat;
+    const char* title;
+};
+
+constexpr std::array<CategoryGroupDef, 5> kCategoryGroups = {{
+    { PropertyCategory::Common,     "一般屬性 (Common)" },
+    { PropertyCategory::Layout,     "版面與尺寸 (Layout)" },
+    { PropertyCategory::Appearance, "外觀與色彩 (Appearance)" },
+    { PropertyCategory::Text,       "文字排版 (Text)" },
+    { PropertyCategory::Behavior,   "行為狀態 (Behavior)" }
+}};
+
+auto ToLower(std::string s) -> std::string {
+    std::ranges::transform(s, s.begin(), [](const char c) noexcept -> char {
+        return static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
+    });
     return s;
 }
 
-bool ContainsIgnoreCase(compat::string_view haystack, compat::string_view needle) {
+auto ContainsIgnoreCase(const compat::string_view haystack, const compat::string_view needle) -> bool {
     if (needle.empty()) return true;
-    std::string h = ToLower(std::string(haystack));
-    std::string n = ToLower(std::string(needle));
+    const std::string h = ToLower(std::string(haystack));
+    const std::string n = ToLower(std::string(needle));
     return h.find(n) != std::string::npos;
+}
+
+auto FormatValueString(const PropertyValue& val, const compat::string_view propName = "") -> std::string {
+    if (val.IsEmpty()) return "";
+    if (const auto v = val.Get<layout::Visibility>()) {
+        switch (*v) {
+            case layout::Visibility::Visible:   return "Visible";
+            case layout::Visibility::Hidden:    return "Hidden";
+            case layout::Visibility::Collapsed: return "Collapsed";
+        }
+    }
+    if (const auto h = val.Get<layout::HorizontalAlignment>()) {
+        switch (*h) {
+            case layout::HorizontalAlignment::Left:    return "Left";
+            case layout::HorizontalAlignment::Center:  return "Center";
+            case layout::HorizontalAlignment::Right:   return "Right";
+            case layout::HorizontalAlignment::Stretch: return "Stretch";
+        }
+    }
+    if (const auto va = val.Get<layout::VerticalAlignment>()) {
+        switch (*va) {
+            case layout::VerticalAlignment::Top:     return "Top";
+            case layout::VerticalAlignment::Center:  return "Center";
+            case layout::VerticalAlignment::Bottom:  return "Bottom";
+            case layout::VerticalAlignment::Stretch: return "Stretch";
+        }
+    }
+    if (const auto o = val.Get<layout::Orientation>()) {
+        switch (*o) {
+            case layout::Orientation::Horizontal: return "Horizontal";
+            case layout::Orientation::Vertical:   return "Vertical";
+        }
+    }
+    if (const auto b = val.Get<bool>()) return *b ? "True" : "False";
+    if (const auto i = val.Get<std::int32_t>()) {
+        if (propName == "FontWeight") {
+            switch (*i) {
+                case 100: return "Thin";
+                case 200: return "ExtraLight";
+                case 300: return "Light";
+                case 400: return "Normal";
+                case 500: return "Medium";
+                case 600: return "SemiBold";
+                case 700: return "Bold";
+                case 800: return "ExtraBold";
+                case 900: return "Black";
+                default: break;
+            }
+        }
+        return std::to_string(*i);
+    }
+    if (const auto d = val.Get<double>()) {
+        std::array<char, 32> buf{};
+        std::snprintf(buf.data(), buf.size(), "%.1f", *d);
+        return std::string(buf.data());
+    }
+    if (const auto s = val.Get<std::string>()) return *s;
+    if (const auto c = val.Get<core::Color>()) {
+        std::array<char, 32> buf{};
+        std::snprintf(buf.data(), buf.size(), "#%02X%02X%02X", c->r, c->g, c->b);
+        return std::string(buf.data());
+    }
+    if (const auto t = val.Get<core::Thickness>()) {
+        std::array<char, 64> buf{};
+        std::snprintf(buf.data(), buf.size(), "%.0f, %.0f, %.0f, %.0f", t->left, t->top, t->right, t->bottom);
+        return std::string(buf.data());
+    }
+    return "...";
+}
+
+auto DrawRectOutline(
+    rendering::DrawingContext& dc,
+    const core::Rect& rect,
+    const core::Color color,
+    const float stroke = 1.0f
+) -> void {
+    dc.DrawLine(core::Point(rect.x, rect.y), core::Point(rect.x + rect.width, rect.y), color, stroke);
+    dc.DrawLine(core::Point(rect.x + rect.width, rect.y), core::Point(rect.x + rect.width, rect.y + rect.height), color, stroke);
+    dc.DrawLine(core::Point(rect.x + rect.width, rect.y + rect.height), core::Point(rect.x, rect.y + rect.height), color, stroke);
+    dc.DrawLine(core::Point(rect.x, rect.y + rect.height), core::Point(rect.x, rect.y), color, stroke);
+}
+
+auto CollectCategoryProps(
+    const std::vector<InspectedProperty>& props,
+    const PropertyCategory cat
+) -> std::vector<const InspectedProperty*> {
+    std::vector<const InspectedProperty*> result;
+    for (const auto& p : props | compat::views::filter([cat](const InspectedProperty& item) noexcept -> bool {
+             return item.category == cat;
+         })) {
+        result.push_back(&p);
+    }
+    return result;
 }
 
 } // anonymous namespace
 
-struct InspectorPanel::Impl {
+struct InspectorPanel::Impl final {
     InspectorPanel* owner = nullptr;
     FormDocumentNode* document = nullptr;
     CommandHistoryManager* historyManager = nullptr;
@@ -52,6 +165,7 @@ struct InspectorPanel::Impl {
     float scrollY = 0.0f;
     float fontScale = 1.0f;
 
+    // Filter search box and inline editor control instances
     // 搜尋與行內文字編輯器控制項實例
     std::shared_ptr<controls::TextBox> searchTextBox;
     std::shared_ptr<controls::TextBox> inlineEditor;
@@ -60,8 +174,9 @@ struct InspectorPanel::Impl {
     bool isEditingAttached = false;
     core::Rect editingRect;
 
+    // Floating enum dropdown popup state
     // 列舉浮動下拉選單狀態
-    struct ActiveDropdown {
+    struct ActiveDropdown final {
         std::string propName;
         bool isAttached = false;
         core::Rect popupRect;
@@ -69,9 +184,15 @@ struct InspectorPanel::Impl {
     };
     compat::optional<ActiveDropdown> activeDropdown;
 
-    void StartInlineEdit(const std::string& name, bool isAttached, const std::string& initialText, const core::Rect& rect);
-    void CommitInlineEdit();
-    void CancelInlineEdit() {
+    auto StartInlineEdit(
+        const std::string& name,
+        bool isAttached,
+        const std::string& initialText,
+        const core::Rect& rect
+    ) -> void;
+    auto CommitInlineEdit() -> void;
+
+    auto CancelInlineEdit() -> void {
         editingPropName.clear();
         if (inlineEditor) {
             inlineEditor->SetVisible(false);
@@ -87,44 +208,63 @@ struct InspectorPanel::Impl {
     DesignerEvent<InspectorTab> tabChangedSignal;
     reactive::ScopedConnection selectionConn;
 
-    std::vector<WidgetNode*> GetSelectedNodes() const {
+    COMPAT_NODISCARD auto GetSelectedNodes() const -> std::vector<WidgetNode*> {
         if (!document || !selectionModel) {
             return {};
         }
         std::vector<WidgetNode*> nodes;
         for (const auto& uuid : selectionModel->GetSelectedUuids()) {
-            if (auto* node = document->FindByUuid(uuid)) {
+            if (auto* const node = document->FindByUuid(uuid)) {
                 nodes.push_back(node);
             }
         }
         return nodes;
     }
+
+    auto ApplyEditedValue(
+        const compat::string_view name,
+        const bool attached,
+        const PropertyValue& val
+    ) const -> void {
+        if (!owner) {
+            return;
+        }
+        if (attached) {
+            [[maybe_unused]] const bool ok = owner->ChangeAttachedProperty(name, val);
+        } else {
+            [[maybe_unused]] const bool ok = owner->ChangeProperty(name, val);
+        }
+    }
 };
 
 InspectorPanel::InspectorPanel(
-    FormDocumentNode* document,
-    CommandHistoryManager* historyManager,
-    surface::SelectionModel* selectionModel
+    FormDocumentNode* const document,
+    CommandHistoryManager* const historyManager,
+    surface::SelectionModel* const selectionModel
 ) : m_impl(std::make_unique<Impl>()) {
     m_impl->owner = this;
     m_impl->document = document;
     m_impl->historyManager = historyManager;
     m_impl->selectionModel = selectionModel;
     if (m_impl->selectionModel) {
-        m_impl->selectionConn = m_impl->selectionModel->SelectionChangedSignal().Connect(GetLifetimeToken(), [this](const std::vector<std::string>&) {
-            m_impl->scrollY = 0.0f;
-            m_impl->CancelInlineEdit();
-            InvalidateVisual();
-        });
+        m_impl->selectionConn = m_impl->selectionModel->SelectionChangedSignal().Connect(
+            GetLifetimeToken(),
+            [this](const std::vector<std::string>&) -> void {
+                m_impl->scrollY = 0.0f;
+                m_impl->CancelInlineEdit();
+                InvalidateVisual();
+            }
+        );
     }
 
+    // Create real search filter TextBox
     // 建立搜尋篩選文字框 (Real TextBox)
     m_impl->searchTextBox = std::make_shared<controls::TextBox>();
     m_impl->searchTextBox->SetPlaceholder("🔍 搜尋屬性或事件 (Filter)...");
     m_impl->searchTextBox->SetFontSize(12.0f);
     m_impl->searchTextBox->SetCornerRadius(3.0f);
     m_impl->searchTextBox->SetPadding(core::Thickness(6.0f, 3.0f, 6.0f, 3.0f));
-    m_impl->searchTextBox->OnTextChanged([this](compat::string_view text) {
+    m_impl->searchTextBox->OnTextChanged([this](const compat::string_view text) -> void {
         if (m_impl->filterText != text) {
             m_impl->filterText = std::string(text);
             m_impl->scrollY = 0.0f;
@@ -133,14 +273,15 @@ InspectorPanel::InspectorPanel(
     });
     AddVisualChild(m_impl->searchTextBox);
 
+    // Create real inline property editor TextBox with selection, caret & clipboard support
     // 建立行內屬性設定文字框 (Real TextBox with Selection, Caret & Clipboard support)
     m_impl->inlineEditor = std::make_shared<controls::TextBox>();
     m_impl->inlineEditor->SetVisible(false);
     m_impl->inlineEditor->SetFontSize(11.5f);
     m_impl->inlineEditor->SetCornerRadius(3.0f);
     m_impl->inlineEditor->SetPadding(core::Thickness(4.0f, 2.0f, 4.0f, 2.0f));
-    m_impl->inlineEditor->OnKeyDown([this](input::KeyEventArgs& e) {
-        auto k = e.GetKey();
+    m_impl->inlineEditor->OnKeyDown([this](input::KeyEventArgs& e) -> void {
+        const auto k = e.GetKey();
         if (k == input::Key::Enter || k == input::Key::Return) {
             m_impl->CommitInlineEdit();
             e.SetHandled(true);
@@ -149,7 +290,7 @@ InspectorPanel::InspectorPanel(
             e.SetHandled(true);
         }
     });
-    m_impl->inlineEditor->OnLostFocus([this](input::FocusEventArgs& /*e*/) {
+    m_impl->inlineEditor->OnLostFocus([this]([[maybe_unused]] input::FocusEventArgs& e) -> void {
         m_impl->CommitInlineEdit();
     });
     AddVisualChild(m_impl->inlineEditor);
@@ -164,38 +305,41 @@ InspectorPanel::InspectorPanel(
 
 InspectorPanel::~InspectorPanel() = default;
 
-void InspectorPanel::SetDocument(FormDocumentNode* document) {
+auto InspectorPanel::SetDocument(FormDocumentNode* const document) -> void {
     m_impl->document = document;
 }
 
-FormDocumentNode* InspectorPanel::GetDocument() const noexcept {
+auto InspectorPanel::GetDocument() const noexcept -> FormDocumentNode* {
     return m_impl->document;
 }
 
-void InspectorPanel::SetHistoryManager(CommandHistoryManager* historyManager) {
+auto InspectorPanel::SetHistoryManager(CommandHistoryManager* const historyManager) -> void {
     m_impl->historyManager = historyManager;
 }
 
-CommandHistoryManager* InspectorPanel::GetHistoryManager() const noexcept {
+auto InspectorPanel::GetHistoryManager() const noexcept -> CommandHistoryManager* {
     return m_impl->historyManager;
 }
 
-void InspectorPanel::SetSelectionModel(surface::SelectionModel* selectionModel) {
+auto InspectorPanel::SetSelectionModel(surface::SelectionModel* const selectionModel) -> void {
     m_impl->selectionModel = selectionModel;
     if (m_impl->selectionModel) {
-        m_impl->selectionConn = m_impl->selectionModel->SelectionChangedSignal().Connect(GetLifetimeToken(), [this](const std::vector<std::string>&) {
-            m_impl->scrollY = 0.0f;
-            m_impl->CancelInlineEdit();
-            InvalidateVisual();
-        });
+        m_impl->selectionConn = m_impl->selectionModel->SelectionChangedSignal().Connect(
+            GetLifetimeToken(),
+            [this](const std::vector<std::string>&) -> void {
+                m_impl->scrollY = 0.0f;
+                m_impl->CancelInlineEdit();
+                InvalidateVisual();
+            }
+        );
     }
 }
 
-surface::SelectionModel* InspectorPanel::GetSelectionModel() const noexcept {
+auto InspectorPanel::GetSelectionModel() const noexcept -> surface::SelectionModel* {
     return m_impl->selectionModel;
 }
 
-void InspectorPanel::SetCurrentTab(InspectorTab tab) {
+auto InspectorPanel::SetCurrentTab(const InspectorTab tab) -> void {
     if (m_impl->currentTab != tab) {
         m_impl->CommitInlineEdit();
         m_impl->currentTab = tab;
@@ -204,11 +348,11 @@ void InspectorPanel::SetCurrentTab(InspectorTab tab) {
     }
 }
 
-InspectorTab InspectorPanel::GetCurrentTab() const noexcept {
+auto InspectorPanel::GetCurrentTab() const noexcept -> InspectorTab {
     return m_impl->currentTab;
 }
 
-void InspectorPanel::SetFilterText(compat::string_view filter) {
+auto InspectorPanel::SetFilterText(const compat::string_view filter) -> void {
     m_impl->filterText = std::string(filter);
     if (m_impl->searchTextBox && m_impl->searchTextBox->GetText() != filter) {
         m_impl->searchTextBox->SetText(std::string(filter));
@@ -217,11 +361,11 @@ void InspectorPanel::SetFilterText(compat::string_view filter) {
     InvalidateVisual();
 }
 
-const std::string& InspectorPanel::GetFilterText() const noexcept {
+auto InspectorPanel::GetFilterText() const noexcept -> const std::string& {
     return m_impl->filterText;
 }
 
-void InspectorPanel::SetFontScale(float scale) {
+auto InspectorPanel::SetFontScale(const float scale) -> void {
     m_impl->fontScale = compat::clamp(scale, 0.5f, 5.0f);
     if (m_impl->searchTextBox) {
         m_impl->searchTextBox->SetFontSize(12.0f * m_impl->fontScale);
@@ -232,11 +376,11 @@ void InspectorPanel::SetFontScale(float scale) {
     InvalidateVisual();
 }
 
-float InspectorPanel::GetFontScale() const noexcept {
+auto InspectorPanel::GetFontScale() const noexcept -> float {
     return m_impl->fontScale;
 }
 
-core::Size InspectorPanel::MeasureOverride(core::Size availableSize) {
+auto InspectorPanel::MeasureOverride(const core::Size availableSize) -> core::Size {
     float w = availableSize.width;
     if (std::isinf(w) || w <= 0.0f) {
         w = (GetWidth() > 0.0f) ? GetWidth() : 310.0f;
@@ -250,7 +394,7 @@ core::Size InspectorPanel::MeasureOverride(core::Size availableSize) {
     return availableSize;
 }
 
-void InspectorPanel::ArrangeOverride(core::Size finalSize) {
+auto InspectorPanel::ArrangeOverride(const core::Size finalSize) -> void {
     if (m_impl->searchTextBox) {
         m_impl->searchTextBox->Arrange(core::Rect(8.0f, 74.0f, (std::max)(0.0f, finalSize.width - 16.0f), 26.0f));
     }
@@ -259,7 +403,7 @@ void InspectorPanel::ArrangeOverride(core::Size finalSize) {
     }
 }
 
-void InspectorPanel::ApplyTheme(const theme::Theme& theme) {
+auto InspectorPanel::ApplyTheme(const theme::Theme& theme) -> void {
     Control::ApplyTheme(theme);
     if (m_impl->searchTextBox) {
         m_impl->searchTextBox->ApplyTheme(theme);
@@ -269,12 +413,12 @@ void InspectorPanel::ApplyTheme(const theme::Theme& theme) {
     }
 }
 
-void InspectorPanel::Impl::StartInlineEdit(
+auto InspectorPanel::Impl::StartInlineEdit(
     const std::string& name,
-    bool isAttached,
+    const bool isAttached,
     const std::string& initialText,
     const core::Rect& rect
-) {
+) -> void {
     CommitInlineEdit();
     editingPropName = name;
     isEditingAttached = isAttached;
@@ -292,12 +436,12 @@ void InspectorPanel::Impl::StartInlineEdit(
     }
 }
 
-void InspectorPanel::Impl::CommitInlineEdit() {
+auto InspectorPanel::Impl::CommitInlineEdit() -> void {
     if (editingPropName.empty() || !owner) {
         return;
     }
-    std::string name = editingPropName;
-    bool attached = isEditingAttached;
+    const std::string name = editingPropName;
+    const bool attached = isEditingAttached;
     std::string buf;
     if (inlineEditor) {
         buf = inlineEditor->GetText();
@@ -305,99 +449,62 @@ void InspectorPanel::Impl::CommitInlineEdit() {
     }
     editingPropName.clear();
 
-    auto p = owner->FindProperty(name);
+    const auto p = owner->FindProperty(name);
     if (!p) {
-        if (owner) owner->InvalidateVisual();
+        owner->InvalidateVisual();
         return;
     }
 
     if (p->currentValue.Is<double>()) {
-        try {
-            double val = std::stod(buf);
-            if (attached) {
-                (void)owner->ChangeAttachedProperty(name, PropertyValue(val));
-            } else {
-                (void)owner->ChangeProperty(name, PropertyValue(val));
-            }
-        } catch (...) {}
-    } else if (p->currentValue.Is<int32_t>()) {
-        try {
-            int32_t val = std::stoi(buf);
-            if (attached) {
-                (void)owner->ChangeAttachedProperty(name, PropertyValue(val));
-            } else {
-                (void)owner->ChangeProperty(name, PropertyValue(val));
-            }
-        } catch (...) {}
+        if (const auto res = PropertyEditorModel::ParseNumber(buf, false); res.has_value()) {
+            ApplyEditedValue(name, attached, res.value());
+        }
+    } else if (p->currentValue.Is<std::int32_t>()) {
+        if (const auto res = PropertyEditorModel::ParseNumber(buf, true); res.has_value()) {
+            ApplyEditedValue(name, attached, res.value());
+        }
     } else if (p->currentValue.Is<bool>()) {
-        auto res = PropertyEditorModel::ParseBool(buf);
-        if (res.has_value()) {
-            if (attached) {
-                (void)owner->ChangeAttachedProperty(name, res.value());
-            } else {
-                (void)owner->ChangeProperty(name, res.value());
-            }
+        if (const auto res = PropertyEditorModel::ParseBool(buf); res.has_value()) {
+            ApplyEditedValue(name, attached, res.value());
         }
     } else if (p->currentValue.Is<core::Thickness>()) {
-        auto res = PropertyEditorModel::ParseThickness(buf);
-        if (res.has_value()) {
-            if (attached) {
-                (void)owner->ChangeAttachedProperty(name, res.value());
-            } else {
-                (void)owner->ChangeProperty(name, res.value());
-            }
+        if (const auto res = PropertyEditorModel::ParseThickness(buf); res.has_value()) {
+            ApplyEditedValue(name, attached, res.value());
         }
     } else if (p->currentValue.Is<core::Color>()) {
-        auto res = PropertyEditorModel::ParseColor(buf);
-        if (res.has_value()) {
-            if (attached) {
-                (void)owner->ChangeAttachedProperty(name, res.value());
-            } else {
-                (void)owner->ChangeProperty(name, res.value());
-            }
+        if (const auto res = PropertyEditorModel::ParseColor(buf); res.has_value()) {
+            ApplyEditedValue(name, attached, res.value());
         }
     } else if (!p->enumOptions.empty()) {
-        auto res = PropertyEditorModel::ParseEnum(name, buf);
-        if (res.has_value()) {
-            if (attached) {
-                (void)owner->ChangeAttachedProperty(name, res.value());
-            } else {
-                (void)owner->ChangeProperty(name, res.value());
-            }
+        if (const auto res = PropertyEditorModel::ParseEnum(name, buf); res.has_value()) {
+            ApplyEditedValue(name, attached, res.value());
         } else {
-            if (attached) {
-                (void)owner->ChangeAttachedProperty(name, PropertyValue(buf));
-            } else {
-                (void)owner->ChangeProperty(name, PropertyValue(buf));
-            }
+            ApplyEditedValue(name, attached, PropertyValue(buf));
         }
     } else {
-        if (attached) {
-            (void)owner->ChangeAttachedProperty(name, PropertyValue(buf));
-        } else {
-            (void)owner->ChangeProperty(name, PropertyValue(buf));
-        }
+        ApplyEditedValue(name, attached, PropertyValue(buf));
     }
-    if (owner) {
-        owner->InvalidateVisual();
-    }
+
+    owner->InvalidateVisual();
 }
 
-std::vector<InspectedProperty> InspectorPanel::GetInspectedProperties() const {
+auto InspectorPanel::GetInspectedProperties() const -> std::vector<InspectedProperty> {
     if (!m_impl->document) {
         return {};
     }
 
-    auto selectedNodes = m_impl->GetSelectedNodes();
+    const auto selectedNodes = m_impl->GetSelectedNodes();
     std::vector<InspectedProperty> results;
 
+    // 1. When nothing is selected, inspect FormDocument root window properties
     // 1. 若尚未選取任何節點，呈現 FormDocument 根視窗屬性
     if (selectedNodes.empty()) {
         const auto& docDescriptors = InheritanceMetadataRegistry::GetDescriptorsForType(NodeType::FormDocument);
-        for (const auto& desc : docDescriptors) {
-            if (!m_impl->filterText.empty() && !ContainsIgnoreCase(desc.name, m_impl->filterText)) {
-                continue;
-            }
+        const auto& s = m_impl->document->GetSettings();
+
+        for (const auto& desc : docDescriptors | compat::views::filter([&](const PropertyDescriptor& d) -> bool {
+                 return m_impl->filterText.empty() || ContainsIgnoreCase(d.name, m_impl->filterText);
+             })) {
             InspectedProperty p;
             p.name = desc.name;
             p.displayName = desc.name;
@@ -409,7 +516,6 @@ std::vector<InspectedProperty> InspectorPanel::GetInspectedProperties() const {
             p.valueState = MultiValueState::SingleValue;
             p.enumOptions = InheritanceMetadataRegistry::GetEnumOptions(desc.name);
 
-            const auto& s = m_impl->document->GetSettings();
             if (desc.name == "ClassName") {
                 p.currentValue = PropertyValue(s.className);
             } else if (desc.name == "TargetNamespace") {
@@ -427,17 +533,13 @@ std::vector<InspectedProperty> InspectorPanel::GetInspectedProperties() const {
             } else if (desc.name == "UseIoC") {
                 p.currentValue = PropertyValue(s.useIoC);
             } else if (desc.name == "Background") {
-                if (m_impl->document->GetRoot()) {
-                    p.currentValue = m_impl->document->GetRoot()->GetProperty("Background").value_or(desc.defaultValue);
-                } else {
-                    p.currentValue = desc.defaultValue;
-                }
+                p.currentValue = m_impl->document->GetRoot()
+                    ? m_impl->document->GetRoot()->GetProperty("Background").value_or(desc.defaultValue)
+                    : desc.defaultValue;
             } else if (desc.name == "Padding") {
-                if (m_impl->document->GetRoot()) {
-                    p.currentValue = m_impl->document->GetRoot()->GetProperty("Padding").value_or(desc.defaultValue);
-                } else {
-                    p.currentValue = desc.defaultValue;
-                }
+                p.currentValue = m_impl->document->GetRoot()
+                    ? m_impl->document->GetRoot()->GetProperty("Padding").value_or(desc.defaultValue)
+                    : desc.defaultValue;
             } else if (desc.name == "StartPosition") {
                 p.currentValue = PropertyValue(s.startPosition);
             } else if (desc.name == "WindowState") {
@@ -459,22 +561,25 @@ std::vector<InspectedProperty> InspectorPanel::GetInspectedProperties() const {
         return results;
     }
 
+    // 2. Collect node types across selection
     // 2. 收集所有選取節點之型別
     std::vector<NodeType> nodeTypes;
     nodeTypes.reserve(selectedNodes.size());
-    for (const auto* n : selectedNodes) {
+    for (const auto* const n : selectedNodes) {
         nodeTypes.push_back(n->GetType());
     }
 
+    // 3. Compute shared property intersection
     // 3. 計算交集屬性
-    std::vector<PropertyDescriptor> commonProps = InheritanceMetadataRegistry::ComputePropertyIntersection(nodeTypes);
+    auto commonProps = InheritanceMetadataRegistry::ComputePropertyIntersection(nodeTypes);
 
+    // 4. Context-aware parent attached properties
     // 4. 動態感知父容器附加屬性 (Context-Aware Attached Properties)
     compat::optional<NodeType> commonParentType;
     bool allSameParentType = true;
-    for (size_t i = 0; i < selectedNodes.size(); ++i) {
-        const WidgetNode* parent = selectedNodes[i]->GetParent();
-        compat::optional<NodeType> pType = parent ? compat::make_optional(parent->GetType()) : compat::nullopt;
+    for (std::size_t i = 0; i < selectedNodes.size(); ++i) {
+        const WidgetNode* const parent = selectedNodes[i]->GetParent();
+        const compat::optional<NodeType> pType = parent ? compat::make_optional(parent->GetType()) : compat::nullopt;
         if (i == 0) {
             commonParentType = pType;
         } else if (commonParentType != pType) {
@@ -483,27 +588,24 @@ std::vector<InspectedProperty> InspectorPanel::GetInspectedProperties() const {
         }
     }
 
-    std::vector<PropertyDescriptor> attachedProps;
-    if (allSameParentType) {
-        attachedProps = InheritanceMetadataRegistry::GetAttachedPropertiesForParent(commonParentType);
-    } else {
-        attachedProps = InheritanceMetadataRegistry::GetAttachedPropertiesForParent(compat::nullopt);
-    }
+    auto attachedProps = allSameParentType
+        ? InheritanceMetadataRegistry::GetAttachedPropertiesForParent(commonParentType)
+        : InheritanceMetadataRegistry::GetAttachedPropertiesForParent(compat::nullopt);
 
-    // 5. 組合附加屬性 (置頂) 與固有屬性
+    // 5. Combine attached properties (top) and intrinsic properties
+    // 5. 組合附加屬性（置頂）與固有屬性
     std::vector<std::pair<PropertyDescriptor, bool>> allDescriptors;
+    allDescriptors.reserve(attachedProps.size() + commonProps.size());
     for (auto&& ap : attachedProps) {
-        allDescriptors.push_back({ std::move(ap), true });
+        allDescriptors.emplace_back(std::move(ap), true);
     }
     for (auto&& cp : commonProps) {
-        allDescriptors.push_back({ std::move(cp), false });
+        allDescriptors.emplace_back(std::move(cp), false);
     }
 
+    // 6. Determine multi-selection value consistency (SingleValue vs Mixed)
     // 6. 遍歷並判斷多選數值一致性 (SingleValue vs Mixed)
-    for (const auto& pair : allDescriptors) {
-        const auto& desc = pair.first;
-        bool isAttached = pair.second;
-
+    for (const auto& [desc, isAttached] : allDescriptors) {
         if (!m_impl->filterText.empty() && !ContainsIgnoreCase(desc.name, m_impl->filterText)) {
             continue;
         }
@@ -519,27 +621,19 @@ std::vector<InspectedProperty> InspectorPanel::GetInspectedProperties() const {
         ip.enumOptions = InheritanceMetadataRegistry::GetEnumOptions(desc.name);
         ip.themeTokenSuggestions = InheritanceMetadataRegistry::GetThemeTokenSuggestions(desc.name);
 
-        // 取得第一個節點的數值
-        PropertyValue firstVal;
-        if (isAttached) {
-            firstVal = selectedNodes[0]->GetAttachedProperty(desc.name).value_or(desc.defaultValue);
-        } else {
-            firstVal = selectedNodes[0]->GetProperty(desc.name).value_or(desc.defaultValue);
-        }
+        const auto readNodeValue = [&](const WidgetNode* const n) -> PropertyValue {
+            return isAttached
+                ? n->GetAttachedProperty(desc.name).value_or(desc.defaultValue)
+                : n->GetProperty(desc.name).value_or(desc.defaultValue);
+        };
 
-        bool isMixed = false;
-        for (size_t i = 1; i < selectedNodes.size(); ++i) {
-            PropertyValue val;
-            if (isAttached) {
-                val = selectedNodes[i]->GetAttachedProperty(desc.name).value_or(desc.defaultValue);
-            } else {
-                val = selectedNodes[i]->GetProperty(desc.name).value_or(desc.defaultValue);
+        const PropertyValue firstVal = readNodeValue(selectedNodes[0]);
+        const bool isMixed = std::ranges::any_of(
+            selectedNodes | compat::views::drop(1),
+            [&](const WidgetNode* const n) -> bool {
+                return readNodeValue(n) != firstVal;
             }
-            if (val != firstVal) {
-                isMixed = true;
-                break;
-            }
-        }
+        );
 
         ip.currentValue = firstVal;
         ip.valueState = isMixed ? MultiValueState::Mixed : MultiValueState::SingleValue;
@@ -550,32 +644,29 @@ std::vector<InspectedProperty> InspectorPanel::GetInspectedProperties() const {
     return results;
 }
 
-std::vector<EventBindingState> InspectorPanel::GetInspectedEvents() const {
+auto InspectorPanel::GetInspectedEvents() const -> std::vector<EventBindingState> {
     if (!m_impl->document) {
         return {};
     }
 
-    auto selectedNodes = m_impl->GetSelectedNodes();
+    const auto selectedNodes = m_impl->GetSelectedNodes();
     if (selectedNodes.empty()) {
         const auto& formEvents = InheritanceMetadataRegistry::GetEventDescriptorsForType(NodeType::FormDocument);
         std::vector<EventBindingState> results;
-        for (const auto& evDesc : formEvents) {
-            if (!m_impl->filterText.empty() && !ContainsIgnoreCase(evDesc.eventName, m_impl->filterText)) {
-                continue;
-            }
-
+        for (const auto& evDesc : formEvents | compat::views::filter([&](const EventDescriptor& ev) -> bool {
+                 return m_impl->filterText.empty() || ContainsIgnoreCase(ev.eventName, m_impl->filterText);
+             })) {
             EventBindingState state;
             state.descriptor = evDesc;
             state.isMvvmCommand = false;
 
             if (m_impl->document->GetRoot()) {
                 const auto& bindings = m_impl->document->GetRoot()->GetEventBindings();
-                for (const auto& b : bindings) {
-                    if (b.eventName == evDesc.eventName) {
-                        state.boundHandlerOrCommand = b.handlerName;
-                        state.isBound = true;
-                        break;
-                    }
+                if (const auto it = std::ranges::find_if(bindings, [&](const auto& b) -> bool {
+                        return b.eventName == evDesc.eventName;
+                    }); it != bindings.end()) {
+                    state.boundHandlerOrCommand = it->handlerName;
+                    state.isBound = true;
                 }
             }
 
@@ -585,41 +676,37 @@ std::vector<EventBindingState> InspectorPanel::GetInspectedEvents() const {
     }
 
     std::vector<NodeType> nodeTypes;
-    for (const auto* n : selectedNodes) {
+    nodeTypes.reserve(selectedNodes.size());
+    for (const auto* const n : selectedNodes) {
         nodeTypes.push_back(n->GetType());
     }
 
-    auto commonEvents = InheritanceMetadataRegistry::ComputeEventIntersection(nodeTypes);
+    const auto commonEvents = InheritanceMetadataRegistry::ComputeEventIntersection(nodeTypes);
     std::vector<EventBindingState> results;
 
-    for (const auto& evDesc : commonEvents) {
-        if (!m_impl->filterText.empty() && !ContainsIgnoreCase(evDesc.eventName, m_impl->filterText)) {
-            continue;
-        }
-
+    for (const auto& evDesc : commonEvents | compat::views::filter([&](const EventDescriptor& ev) -> bool {
+             return m_impl->filterText.empty() || ContainsIgnoreCase(ev.eventName, m_impl->filterText);
+         })) {
         EventBindingState state;
         state.descriptor = evDesc;
         state.isMvvmCommand = evDesc.isCommand;
 
-        // 檢查第一個節點是否有綁定
         const auto& bindings = selectedNodes[0]->GetEventBindings();
-        for (const auto& b : bindings) {
-            if (b.eventName == evDesc.eventName) {
-                state.boundHandlerOrCommand = b.handlerName;
-                state.isBound = true;
-                break;
-            }
+        if (const auto it = std::ranges::find_if(bindings, [&](const auto& b) -> bool {
+                return b.eventName == evDesc.eventName;
+            }); it != bindings.end()) {
+            state.boundHandlerOrCommand = it->handlerName;
+            state.isBound = true;
         }
 
         if (!state.isBound && evDesc.isCommand) {
             const auto& dataBindings = selectedNodes[0]->GetDataBindings();
-            for (const auto& db : dataBindings) {
-                if (db.propertyName == evDesc.eventName) {
-                    state.boundHandlerOrCommand = db.sourcePath;
-                    state.isBound = true;
-                    state.isMvvmCommand = true;
-                    break;
-                }
+            if (const auto it = std::ranges::find_if(dataBindings, [&](const auto& db) -> bool {
+                    return db.propertyName == evDesc.eventName;
+                }); it != dataBindings.end()) {
+                state.boundHandlerOrCommand = it->sourcePath;
+                state.isBound = true;
+                state.isMvvmCommand = true;
             }
         }
 
@@ -629,23 +716,25 @@ std::vector<EventBindingState> InspectorPanel::GetInspectedEvents() const {
     return results;
 }
 
-compat::optional<InspectedProperty> InspectorPanel::FindProperty(compat::string_view name) const {
-    auto props = GetInspectedProperties();
-    for (const auto& p : props) {
-        if (p.name == name) {
-            return p;
-        }
+auto InspectorPanel::FindProperty(const compat::string_view name) const -> compat::optional<InspectedProperty> {
+    const auto props = GetInspectedProperties();
+    const auto it = std::ranges::find_if(props, [name](const InspectedProperty& p) -> bool {
+        return p.name == name;
+    });
+    if (it != props.end()) {
+        return *it;
     }
     return compat::nullopt;
 }
 
-bool InspectorPanel::ChangeProperty(compat::string_view propName, const PropertyValue& newValue) {
+auto InspectorPanel::ChangeProperty(const compat::string_view propName, const PropertyValue& newValue) -> bool {
     if (!m_impl->document) {
         return false;
     }
 
-    auto selectedNodes = m_impl->GetSelectedNodes();
+    const auto selectedNodes = m_impl->GetSelectedNodes();
 
+    // 1. When nothing is selected, edit FormDocument root settings
     // 1. 若無選取節點，修改 FormDocument 根視窗屬性
     if (selectedNodes.empty()) {
         auto s = m_impl->document->GetSettings();
@@ -662,7 +751,7 @@ bool InspectorPanel::ChangeProperty(compat::string_view propName, const Property
         } else if (propName == "Width") {
             double w = 0.0;
             if (newValue.Is<double>()) w = newValue.Get<double>().value();
-            else if (newValue.Is<int32_t>()) w = newValue.Get<int32_t>().value();
+            else if (newValue.Is<std::int32_t>()) w = static_cast<double>(newValue.Get<std::int32_t>().value());
             else return false;
 
             if (w < 0.0) return false;
@@ -671,7 +760,7 @@ bool InspectorPanel::ChangeProperty(compat::string_view propName, const Property
         } else if (propName == "Height") {
             double h = 0.0;
             if (newValue.Is<double>()) h = newValue.Get<double>().value();
-            else if (newValue.Is<int32_t>()) h = newValue.Get<int32_t>().value();
+            else if (newValue.Is<std::int32_t>()) h = static_cast<double>(newValue.Get<std::int32_t>().value());
             else return false;
 
             if (h < 0.0) return false;
@@ -720,6 +809,7 @@ bool InspectorPanel::ChangeProperty(compat::string_view propName, const Property
         return false;
     }
 
+    // 2. Single-node edit mode
     // 2. 單選節點模式
     if (selectedNodes.size() == 1) {
         auto cmd = std::make_unique<SetPropertyCommand>(
@@ -728,7 +818,7 @@ bool InspectorPanel::ChangeProperty(compat::string_view propName, const Property
             newValue
         );
         if (m_impl->historyManager) {
-            auto res = m_impl->historyManager->Execute(*m_impl->document, std::move(cmd));
+            const auto res = m_impl->historyManager->Execute(*m_impl->document, std::move(cmd));
             if (!res.has_value()) {
                 return false;
             }
@@ -739,9 +829,10 @@ bool InspectorPanel::ChangeProperty(compat::string_view propName, const Property
         return true;
     }
 
-    // 3. 多選節點批次模式 (打包為單一 MacroCommand)
+    // 3. Multi-selection batch mode (wrapped in a single MacroCommand)
+    // 3. 多選節點批次模式（打包為單一 MacroCommand）
     auto macro = std::make_unique<MacroCommand>("Change Property " + std::string(propName));
-    for (auto* node : selectedNodes) {
+    for (auto* const node : selectedNodes) {
         macro->AddCommand(std::make_unique<SetPropertyCommand>(
             node->GetUuid(),
             std::string(propName),
@@ -750,12 +841,12 @@ bool InspectorPanel::ChangeProperty(compat::string_view propName, const Property
     }
 
     if (m_impl->historyManager) {
-        auto res = m_impl->historyManager->Execute(*m_impl->document, std::move(macro));
+        const auto res = m_impl->historyManager->Execute(*m_impl->document, std::move(macro));
         if (!res.has_value()) {
             return false;
         }
     } else {
-        for (auto* node : selectedNodes) {
+        for (auto* const node : selectedNodes) {
             node->SetProperty(std::string(propName), newValue);
         }
     }
@@ -764,12 +855,12 @@ bool InspectorPanel::ChangeProperty(compat::string_view propName, const Property
     return true;
 }
 
-bool InspectorPanel::ChangeAttachedProperty(compat::string_view propName, const PropertyValue& newValue) {
+auto InspectorPanel::ChangeAttachedProperty(const compat::string_view propName, const PropertyValue& newValue) -> bool {
     if (!m_impl->document) {
         return false;
     }
 
-    auto selectedNodes = m_impl->GetSelectedNodes();
+    const auto selectedNodes = m_impl->GetSelectedNodes();
     if (selectedNodes.empty()) {
         return false;
     }
@@ -781,7 +872,7 @@ bool InspectorPanel::ChangeAttachedProperty(compat::string_view propName, const 
             newValue
         );
         if (m_impl->historyManager) {
-            auto res = m_impl->historyManager->Execute(*m_impl->document, std::move(cmd));
+            const auto res = m_impl->historyManager->Execute(*m_impl->document, std::move(cmd));
             if (!res.has_value()) {
                 return false;
             }
@@ -793,7 +884,7 @@ bool InspectorPanel::ChangeAttachedProperty(compat::string_view propName, const 
     }
 
     auto macro = std::make_unique<MacroCommand>("Change Attached Property " + std::string(propName));
-    for (auto* node : selectedNodes) {
+    for (auto* const node : selectedNodes) {
         macro->AddCommand(std::make_unique<SetAttachedPropertyCommand>(
             node->GetUuid(),
             std::string(propName),
@@ -802,12 +893,12 @@ bool InspectorPanel::ChangeAttachedProperty(compat::string_view propName, const 
     }
 
     if (m_impl->historyManager) {
-        auto res = m_impl->historyManager->Execute(*m_impl->document, std::move(macro));
+        const auto res = m_impl->historyManager->Execute(*m_impl->document, std::move(macro));
         if (!res.has_value()) {
             return false;
         }
     } else {
-        for (auto* node : selectedNodes) {
+        for (auto* const node : selectedNodes) {
             node->SetAttachedProperty(std::string(propName), newValue);
         }
     }
@@ -816,8 +907,8 @@ bool InspectorPanel::ChangeAttachedProperty(compat::string_view propName, const 
     return true;
 }
 
-bool InspectorPanel::ResetPropertyToDefault(compat::string_view propName) {
-    auto propOpt = FindProperty(propName);
+auto InspectorPanel::ResetPropertyToDefault(const compat::string_view propName) -> bool {
+    const auto propOpt = FindProperty(propName);
     if (!propOpt.has_value()) {
         return false;
     }
@@ -828,12 +919,12 @@ bool InspectorPanel::ResetPropertyToDefault(compat::string_view propName) {
     return ChangeProperty(propName, propOpt->defaultValue);
 }
 
-bool InspectorPanel::BindEvent(compat::string_view eventName, compat::string_view handlerName) {
+auto InspectorPanel::BindEvent(const compat::string_view eventName, const compat::string_view handlerName) -> bool {
     if (!m_impl->document) {
         return false;
     }
 
-    auto selectedNodes = m_impl->GetSelectedNodes();
+    const auto selectedNodes = m_impl->GetSelectedNodes();
     if (selectedNodes.empty()) {
         if (m_impl->document->GetRoot()) {
             m_impl->document->GetRoot()->RemoveEventBinding(eventName);
@@ -847,7 +938,7 @@ bool InspectorPanel::BindEvent(compat::string_view eventName, compat::string_vie
         return false;
     }
 
-    for (auto* node : selectedNodes) {
+    for (auto* const node : selectedNodes) {
         node->RemoveEventBinding(eventName);
         node->AddEventBinding(EventBindingDescriptor{
             std::string(eventName),
@@ -859,12 +950,12 @@ bool InspectorPanel::BindEvent(compat::string_view eventName, compat::string_vie
     return true;
 }
 
-bool InspectorPanel::UnbindEvent(compat::string_view eventName) {
+auto InspectorPanel::UnbindEvent(const compat::string_view eventName) -> bool {
     if (!m_impl->document) {
         return false;
     }
 
-    auto selectedNodes = m_impl->GetSelectedNodes();
+    const auto selectedNodes = m_impl->GetSelectedNodes();
     if (selectedNodes.empty()) {
         if (m_impl->document->GetRoot()) {
             m_impl->document->GetRoot()->RemoveEventBinding(eventName);
@@ -874,7 +965,7 @@ bool InspectorPanel::UnbindEvent(compat::string_view eventName) {
         return false;
     }
 
-    for (auto* node : selectedNodes) {
+    for (auto* const node : selectedNodes) {
         node->RemoveEventBinding(eventName);
     }
 
@@ -882,10 +973,10 @@ bool InspectorPanel::UnbindEvent(compat::string_view eventName) {
     return true;
 }
 
-std::string InspectorPanel::AutoBindEvent(compat::string_view eventName) {
-    auto selectedNodes = m_impl->GetSelectedNodes();
+auto InspectorPanel::AutoBindEvent(const compat::string_view eventName) -> std::string {
+    const auto selectedNodes = m_impl->GetSelectedNodes();
     if (selectedNodes.empty()) {
-        std::string handlerName = "On" + m_impl->document->GetSettings().className + std::string(eventName);
+        const std::string handlerName = "On" + m_impl->document->GetSettings().className + std::string(eventName);
         if (m_impl->document->GetRoot()) {
             m_impl->document->GetRoot()->RemoveEventBinding(eventName);
             m_impl->document->GetRoot()->AddEventBinding(EventBindingDescriptor{
@@ -897,163 +988,71 @@ std::string InspectorPanel::AutoBindEvent(compat::string_view eventName) {
         return handlerName;
     }
 
-    std::string handlerName = InheritanceMetadataRegistry::GenerateDefaultHandlerName(
+    const std::string handlerName = InheritanceMetadataRegistry::GenerateDefaultHandlerName(
         selectedNodes[0]->GetName(),
         eventName
     );
 
-    BindEvent(eventName, handlerName);
+    [[maybe_unused]] const bool bound = BindEvent(eventName, handlerName);
     return handlerName;
 }
 
-DesignerEvent<PropertyChangePayload>& InspectorPanel::PropertyChangedSignal() noexcept {
+auto InspectorPanel::PropertyChangedSignal() noexcept -> DesignerEvent<PropertyChangePayload>& {
     return m_impl->propertyChangedSignal;
 }
 
-DesignerEvent<EventChangePayload>& InspectorPanel::EventChangedSignal() noexcept {
+auto InspectorPanel::EventChangedSignal() noexcept -> DesignerEvent<EventChangePayload>& {
     return m_impl->eventChangedSignal;
 }
 
-DesignerEvent<InspectorTab>& InspectorPanel::TabChangedSignal() noexcept {
+auto InspectorPanel::TabChangedSignal() noexcept -> DesignerEvent<InspectorTab>& {
     return m_impl->tabChangedSignal;
 }
 
-static std::string FormatValueString(const PropertyValue& val, compat::string_view propName = "") {
-    if (val.IsEmpty()) return "";
-    if (auto v = val.Get<layout::Visibility>()) {
-        switch (*v) {
-            case layout::Visibility::Visible:   return "Visible";
-            case layout::Visibility::Hidden:    return "Hidden";
-            case layout::Visibility::Collapsed: return "Collapsed";
-        }
-    }
-    if (auto h = val.Get<layout::HorizontalAlignment>()) {
-        switch (*h) {
-            case layout::HorizontalAlignment::Left:    return "Left";
-            case layout::HorizontalAlignment::Center:  return "Center";
-            case layout::HorizontalAlignment::Right:   return "Right";
-            case layout::HorizontalAlignment::Stretch: return "Stretch";
-        }
-    }
-    if (auto va = val.Get<layout::VerticalAlignment>()) {
-        switch (*va) {
-            case layout::VerticalAlignment::Top:     return "Top";
-            case layout::VerticalAlignment::Center:  return "Center";
-            case layout::VerticalAlignment::Bottom:  return "Bottom";
-            case layout::VerticalAlignment::Stretch: return "Stretch";
-        }
-    }
-    if (auto o = val.Get<layout::Orientation>()) {
-        switch (*o) {
-            case layout::Orientation::Horizontal: return "Horizontal";
-            case layout::Orientation::Vertical:   return "Vertical";
-        }
-    }
-    if (auto b = val.Get<bool>()) return *b ? "True" : "False";
-    if (auto i = val.Get<int32_t>()) {
-        if (propName == "FontWeight") {
-            switch (*i) {
-                case 100: return "Thin";
-                case 200: return "ExtraLight";
-                case 300: return "Light";
-                case 400: return "Normal";
-                case 500: return "Medium";
-                case 600: return "SemiBold";
-                case 700: return "Bold";
-                case 800: return "ExtraBold";
-                case 900: return "Black";
-                default: break;
-            }
-        }
-        return std::to_string(*i);
-    }
-    if (auto d = val.Get<double>()) {
-        char buf[32];
-        std::snprintf(buf, sizeof(buf), "%.1f", *d);
-        return buf;
-    }
-    if (auto s = val.Get<std::string>()) return *s;
-    if (auto c = val.Get<core::Color>()) {
-        char buf[32];
-        std::snprintf(buf, sizeof(buf), "#%02X%02X%02X", c->r, c->g, c->b);
-        return buf;
-    }
-    if (auto t = val.Get<core::Thickness>()) {
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), "%.0f, %.0f, %.0f, %.0f", t->left, t->top, t->right, t->bottom);
-        return buf;
-    }
-    return "...";
-}
-
-static void DrawRectOutline(rendering::DrawingContext& dc, const core::Rect& rect, core::Color color, float stroke = 1.0f) {
-    dc.DrawLine(core::Point(rect.x, rect.y), core::Point(rect.x + rect.width, rect.y), color, stroke);
-    dc.DrawLine(core::Point(rect.x + rect.width, rect.y), core::Point(rect.x + rect.width, rect.y + rect.height), color, stroke);
-    dc.DrawLine(core::Point(rect.x + rect.width, rect.y + rect.height), core::Point(rect.x, rect.y + rect.height), color, stroke);
-    dc.DrawLine(core::Point(rect.x, rect.y + rect.height), core::Point(rect.x, rect.y), color, stroke);
-}
-
-void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
+auto InspectorPanel::OnRender(rendering::DrawingContext& dc) -> void {
     const auto& theme = theme::ThemeManager::Get().GetCurrentTheme();
     const auto& colors = theme.Colors();
 
-    float w = GetActualSize().width > 0.0f ? GetActualSize().width : (GetWidth() > 0.0f ? GetWidth() : 310.0f);
-    float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 720.0f);
+    const float w = GetActualSize().width > 0.0f ? GetActualSize().width : (GetWidth() > 0.0f ? GetWidth() : 310.0f);
+    const float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 720.0f);
 
+    // Panel background and left border line
     // 面板背景與左側邊框線
     dc.DrawRectangle(core::Rect(0.0f, 0.0f, w, h), colors.surfaceBackground);
     dc.DrawLine(core::Point(0.0f, 0.0f), core::Point(0.0f, h), colors.surfaceBorder, 1.0f);
 
-    const float contentTop = 104.0f;
-    const float rowHeight = 28.0f;
-    const float catHeight = 26.0f;
-    const float col1Width = 125.0f;
+    constexpr float contentTop = 104.0f;
+    constexpr float rowHeight = 28.0f;
+    constexpr float catHeight = 26.0f;
+    constexpr float col1Width = 125.0f;
 
     float curY = contentTop - m_impl->scrollY;
     float totalContentH = 0.0f;
-    bool isPropTab = (m_impl->currentTab == InspectorTab::Properties);
+    const bool isPropTab = (m_impl->currentTab == InspectorTab::Properties);
 
     if (isPropTab) {
-        auto props = GetInspectedProperties();
+        const auto props = GetInspectedProperties();
 
-        struct CatGroup {
-            PropertyCategory cat;
-            const char* title;
-        };
-        const CatGroup catGroups[] = {
-            { PropertyCategory::Common,     "一般屬性 (Common)" },
-            { PropertyCategory::Layout,     "版面與尺寸 (Layout)" },
-            { PropertyCategory::Appearance, "外觀與色彩 (Appearance)" },
-            { PropertyCategory::Text,       "文字排版 (Text)" },
-            { PropertyCategory::Behavior,   "行為狀態 (Behavior)" }
-        };
-
-        for (const auto& group : catGroups) {
-            std::vector<const InspectedProperty*> groupProps;
-            for (const auto& p : props) {
-                if (p.category == group.cat) {
-                    groupProps.push_back(&p);
-                }
-            }
-
+        for (const auto& group : kCategoryGroups) {
+            const auto groupProps = CollectCategoryProps(props, group.cat);
             if (groupProps.empty()) continue;
 
-            // 分類標頭
+            // Category header / 分類標頭
             if (curY + catHeight >= contentTop && curY <= h) {
-                core::Rect catRect(4.0f, curY, w - 8.0f, catHeight);
+                const core::Rect catRect(4.0f, curY, w - 8.0f, catHeight);
                 dc.DrawRoundedRectangle(catRect, 2.0f, colors.controlBackground);
-                std::string catTitle = std::string("▼ ") + group.title + " (" + std::to_string(groupProps.size()) + ")";
+                const std::string catTitle = std::string("▼ ") + group.title + " (" + std::to_string(groupProps.size()) + ")";
                 dc.DrawText(catTitle, core::Point(8.0f, curY + 5.0f),
                             text::FontDescriptor("Segoe UI", 12.0f, text::FontWeight::Bold),
                             colors.textPrimary);
             }
             curY += catHeight + 2.0f;
 
-            // 逐筆屬性列
-            for (const auto* p : groupProps) {
+            // Property rows / 逐筆屬性列
+            for (const auto* const p : groupProps) {
                 if (curY + rowHeight >= contentTop && curY <= h) {
-                    // 左欄：屬性名稱
-                    core::Rect nameRect(8.0f, curY, col1Width, rowHeight);
+                    // Left column: property name / 左欄：屬性名稱
+                    const core::Rect nameRect(8.0f, curY, col1Width, rowHeight);
                     std::string propName = p->name;
                     if (p->isAttached) {
                         propName += " *";
@@ -1062,11 +1061,12 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
                                 text::FontDescriptor("Segoe UI", 12.0f * m_impl->fontScale),
                                 p->isAttached ? core::Color(78, 160, 220) : colors.textPrimary);
 
-                    // 右欄：屬性值方塊
-                    core::Rect valRect(col1Width + 12.0f, curY + 2.0f, w - col1Width - 24.0f, rowHeight - 4.0f);
+                    // Right column: property value box / 右欄：屬性值方塊
+                    const core::Rect valRect(col1Width + 12.0f, curY + 2.0f, w - col1Width - 24.0f, rowHeight - 4.0f);
                     dc.DrawRoundedRectangle(valRect, 3.0f, colors.controlBackground);
 
                     if (m_impl->editingPropName == p->name) {
+                        // Active inline editing state is rendered by m_impl->inlineEditor child control
                         // 作用中行內編輯態：由 m_impl->inlineEditor 子元件負責渲染
                     } else {
                         DrawRectOutline(dc, valRect, colors.controlBorder, 1.0f);
@@ -1075,22 +1075,22 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
                             dc.DrawText("<Mixed Values>", core::Point(valRect.x + 6.0f, valRect.y + 4.0f * m_impl->fontScale),
                                         text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textDisabled);
                         } else if (p->currentValue.Is<core::Color>()) {
-                            auto c = p->currentValue.Get<core::Color>();
+                            const auto c = p->currentValue.Get<core::Color>();
                             if (c.has_value()) {
-                                // 顏色預覽色塊
-                                core::Rect swatch(valRect.x + 4.0f, valRect.y + 4.0f, 16.0f, 16.0f);
+                                // Color preview swatch / 顏色預覽色塊
+                                const core::Rect swatch(valRect.x + 4.0f, valRect.y + 4.0f, 16.0f, 16.0f);
                                 dc.DrawRectangle(swatch, *c);
                                 DrawRectOutline(dc, swatch, colors.controlBorder, 1.0f);
 
-                                char hexBuf[16];
-                                std::snprintf(hexBuf, sizeof(hexBuf), "#%02X%02X%02X", c->r, c->g, c->b);
-                                dc.DrawText(hexBuf, core::Point(valRect.x + 26.0f, valRect.y + 4.0f * m_impl->fontScale),
+                                std::array<char, 16> hexBuf{};
+                                std::snprintf(hexBuf.data(), hexBuf.size(), "#%02X%02X%02X", c->r, c->g, c->b);
+                                dc.DrawText(hexBuf.data(), core::Point(valRect.x + 26.0f, valRect.y + 4.0f * m_impl->fontScale),
                                             text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textPrimary);
                             }
                         } else if (p->currentValue.Is<bool>()) {
-                            auto b = p->currentValue.Get<bool>();
-                            bool val = b.has_value() && *b;
-                            core::Rect checkSquare(valRect.x + 6.0f, valRect.y + 5.0f, 14.0f, 14.0f);
+                            const auto b = p->currentValue.Get<bool>();
+                            const bool val = b.has_value() && *b;
+                            const core::Rect checkSquare(valRect.x + 6.0f, valRect.y + 5.0f, 14.0f, 14.0f);
                             DrawRectOutline(dc, checkSquare, colors.controlBorder, 1.0f);
                             if (val) {
                                 dc.DrawRoundedRectangle(core::Rect(checkSquare.x + 2.0f, checkSquare.y + 2.0f, 10.0f, 10.0f),
@@ -1099,13 +1099,13 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
                             dc.DrawText(val ? "True (點擊切換)" : "False (點擊切換)", core::Point(valRect.x + 26.0f, valRect.y + 4.0f * m_impl->fontScale),
                                         text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textPrimary);
                         } else if (!p->enumOptions.empty()) {
-                            std::string valStr = FormatValueString(p->currentValue, p->name);
+                            const std::string valStr = FormatValueString(p->currentValue, p->name);
                             dc.DrawText(valStr, core::Point(valRect.x + 6.0f, valRect.y + 4.0f * m_impl->fontScale),
                                         text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textPrimary);
                             dc.DrawText("▼", core::Point(valRect.x + valRect.width - 16.0f, valRect.y + 4.0f * m_impl->fontScale),
                                         text::FontDescriptor("Segoe UI", 9.0f * m_impl->fontScale), colors.textSecondary);
                         } else {
-                            std::string valStr = FormatValueString(p->currentValue, p->name);
+                            const std::string valStr = FormatValueString(p->currentValue, p->name);
                             dc.DrawText(valStr, core::Point(valRect.x + 6.0f, valRect.y + 4.0f * m_impl->fontScale),
                                         text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textPrimary);
                         }
@@ -1117,12 +1117,12 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
         }
         totalContentH = (curY + m_impl->scrollY) - contentTop;
     } else {
-        // 事件分頁
-        auto events = GetInspectedEvents();
+        // Events tab / 事件分頁
+        const auto events = GetInspectedEvents();
         if (curY + catHeight >= contentTop && curY <= h) {
-            core::Rect catRect(4.0f, curY, w - 8.0f, catHeight);
+            const core::Rect catRect(4.0f, curY, w - 8.0f, catHeight);
             dc.DrawRoundedRectangle(catRect, 2.0f, colors.controlBackground);
-            std::string catTitle = "▼ 控制項事件綁定 (Events & Commands - " + std::to_string(events.size()) + ")";
+            const std::string catTitle = "▼ 控制項事件綁定 (Events & Commands - " + std::to_string(events.size()) + ")";
             dc.DrawText(catTitle, core::Point(8.0f, curY + 5.0f),
                         text::FontDescriptor("Segoe UI", 12.0f, text::FontWeight::Bold),
                         colors.textPrimary);
@@ -1131,12 +1131,10 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
 
         for (const auto& evt : events) {
             if (curY + rowHeight >= contentTop && curY <= h) {
-                // 事件名稱
                 dc.DrawText(evt.descriptor.eventName, core::Point(10.0f, curY + 6.0f),
                             text::FontDescriptor("Segoe UI", 12.0f), colors.textPrimary);
 
-                // 處理常式名稱方塊
-                core::Rect valRect(col1Width + 12.0f, curY + 2.0f, w - col1Width - 24.0f, rowHeight - 4.0f);
+                const core::Rect valRect(col1Width + 12.0f, curY + 2.0f, w - col1Width - 24.0f, rowHeight - 4.0f);
                 dc.DrawRoundedRectangle(valRect, 3.0f, colors.controlBackground);
                 DrawRectOutline(dc, valRect, colors.controlBorder, 1.0f);
 
@@ -1144,8 +1142,8 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
                     dc.DrawText("⚡ " + evt.boundHandlerOrCommand, core::Point(valRect.x + 6.0f, valRect.y + 4.0f),
                                 text::FontDescriptor("Segoe UI", 11.5f, text::FontWeight::Bold),
                                 core::Color(30, 160, 90));
-                    // 繪製解除綁定按鈕 [✕]
-                    core::Rect delRect(valRect.x + valRect.width - 30.0f, valRect.y + 2.0f, 26.0f, valRect.height - 4.0f);
+                    // Unbind [✕] button / 繪製解除綁定按鈕 [✕]
+                    const core::Rect delRect(valRect.x + valRect.width - 30.0f, valRect.y + 2.0f, 26.0f, valRect.height - 4.0f);
                     dc.DrawRoundedRectangle(delRect, 2.0f, core::Color(65, 30, 30));
                     DrawRectOutline(dc, delRect, core::Color(180, 50, 50), 1.0f);
                     dc.DrawText("✕", core::Point(delRect.x + 8.0f, delRect.y + 2.0f),
@@ -1162,35 +1160,35 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
         totalContentH = (curY + m_impl->scrollY) - contentTop;
     }
 
-    // 右側垂直滾動條 (Scrollbar)
+    // Right vertical scrollbar / 右側垂直滾動條 (Scrollbar)
     const float scrollTrackH = h - contentTop - 2.0f;
     if (totalContentH > scrollTrackH && scrollTrackH > 20.0f) {
-        const float barW = 6.0f;
-        float thumbH = (std::max)(24.0f, (scrollTrackH / totalContentH) * scrollTrackH);
-        float maxScroll = totalContentH - scrollTrackH;
-        float ratio = m_impl->scrollY / maxScroll;
-        ratio = compat::clamp(ratio, 0.0f, 1.0f);
-        float thumbY = contentTop + ratio * (scrollTrackH - thumbH);
-        core::Rect thumbRect(w - barW - 2.0f, thumbY, barW, thumbH);
+        constexpr float barW = 6.0f;
+        const float thumbH = (std::max)(24.0f, (scrollTrackH / totalContentH) * scrollTrackH);
+        const float maxScroll = totalContentH - scrollTrackH;
+        const float ratio = compat::clamp(m_impl->scrollY / maxScroll, 0.0f, 1.0f);
+        const float thumbY = contentTop + ratio * (scrollTrackH - thumbH);
+        const core::Rect thumbRect(w - barW - 2.0f, thumbY, barW, thumbH);
         dc.DrawRoundedRectangle(thumbRect, 3.0f, core::Color(100, 100, 105));
     }
 
-    // 頂部固定區域遮罩與渲染 (防止滾動內容滲透標頭)
+    // Fixed top header mask preventing scrolled rows from bleeding into headers
+    // 頂部固定區域遮罩與渲染（防止滾動內容滲透標頭）
     dc.DrawRectangle(core::Rect(0.0f, 0.0f, w, contentTop), colors.surfaceBackground);
 
-    // 1. 選取元件標頭 (Selected Component Header)
-    core::Rect headerRect(0.0f, 0.0f, w, 38.0f);
+    // 1. Selected component header / 選取元件標頭 (Selected Component Header)
+    const core::Rect headerRect(0.0f, 0.0f, w, 38.0f);
     dc.DrawRectangle(headerRect, colors.controlBackground);
     dc.DrawLine(core::Point(0.0f, 38.0f), core::Point(w, 38.0f), colors.surfaceBorder, 1.0f);
 
-    auto selectedNodes = m_impl->GetSelectedNodes();
+    const auto selectedNodes = m_impl->GetSelectedNodes();
     if (selectedNodes.empty()) {
-        std::string formName = (m_impl->document ? m_impl->document->GetSettings().className : "Form");
-        std::string headerTitle = "📄 " + formName + " : FormDocument";
+        const std::string formName = (m_impl->document ? m_impl->document->GetSettings().className : "Form");
+        const std::string headerTitle = "📄 " + formName + " : FormDocument";
         dc.DrawText(headerTitle, core::Point(10.0f, 10.0f),
                     text::FontDescriptor("Segoe UI", 12.5f, text::FontWeight::Bold), colors.textPrimary);
     } else {
-        WidgetNode* primary = selectedNodes[0];
+        const WidgetNode* const primary = selectedNodes[0];
         std::string headerTitle = "🎯 " + primary->GetName() + " : " + std::string(NodeTypeName(primary->GetType()));
         if (selectedNodes.size() > 1) {
             headerTitle += " (+" + std::to_string(selectedNodes.size() - 1) + " 選取中)";
@@ -1199,13 +1197,13 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
                     text::FontDescriptor("Segoe UI", 12.5f, text::FontWeight::Bold), colors.textPrimary);
     }
 
-    // 2. 屬性 / 事件分頁列 (Tabs)
-    const float tabY = 42.0f;
-    const float tabH = 28.0f;
+    // 2. Properties / Events tab bar / 屬性 / 事件分頁列 (Tabs)
+    constexpr float tabY = 42.0f;
+    constexpr float tabH = 28.0f;
     const float tabW = (w - 16.0f) / 2.0f;
 
-    core::Rect propTabRect(8.0f, tabY, tabW, tabH);
-    core::Rect eventTabRect(8.0f + tabW, tabY, tabW, tabH);
+    const core::Rect propTabRect(8.0f, tabY, tabW, tabH);
+    const core::Rect eventTabRect(8.0f + tabW, tabY, tabW, tabH);
 
     dc.DrawRoundedRectangle(propTabRect, 3.0f, isPropTab ? colors.controlHoverBackground : colors.controlBackground);
     dc.DrawRoundedRectangle(eventTabRect, 3.0f, !isPropTab ? colors.controlHoverBackground : colors.controlBackground);
@@ -1228,18 +1226,19 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
                 text::FontDescriptor("Segoe UI", 12.0f, !isPropTab ? text::FontWeight::Bold : text::FontWeight::Normal),
                 !isPropTab ? colors.accentPrimary : colors.textSecondary);
 
+    // 3. Filter Box is rendered by child control m_impl->searchTextBox
     // 3. 搜尋篩選列 (Filter Box) 由 m_impl->searchTextBox 子元件自行繪製
 
-    // 4. 浮動下拉選單 (Dropdown Overlay)
+    // 4. Floating dropdown overlay / 浮動下拉選單 (Dropdown Overlay)
     if (m_impl->activeDropdown.has_value()) {
         const auto& dd = m_impl->activeDropdown.value();
         dc.DrawRectangle(dd.popupRect, colors.cardBackground);
         DrawRectOutline(dc, dd.popupRect, colors.accentPrimary, 1.5f);
 
         float itemY = dd.popupRect.y + 2.0f;
-        float itemH = 24.0f * m_impl->fontScale;
+        const float itemH = 24.0f * m_impl->fontScale;
         for (const auto& opt : dd.options) {
-            core::Rect itemRect(dd.popupRect.x + 2.0f, itemY, dd.popupRect.width - 4.0f, itemH);
+            const core::Rect itemRect(dd.popupRect.x + 2.0f, itemY, dd.popupRect.width - 4.0f, itemH);
             dc.DrawText(opt, core::Point(itemRect.x + 8.0f, itemRect.y + 3.0f * m_impl->fontScale),
                         text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textPrimary);
             dc.DrawLine(core::Point(itemRect.x + 4.0f, itemY + itemH),
@@ -1250,28 +1249,28 @@ void InspectorPanel::OnRender(rendering::DrawingContext& dc) {
     }
 }
 
-void InspectorPanel::OnPointerWheelCore(input::PointerEventArgs& e) {
-    int32_t delta = e.GetWheelDeltaY();
+auto InspectorPanel::OnPointerWheelCore(input::PointerEventArgs& e) -> void {
+    const std::int32_t delta = e.GetWheelDeltaY();
     if (delta == 0) return;
 
     m_impl->CommitInlineEdit();
 
     float h = GetHeight();
     if (h <= 0.0f) h = 720.0f;
-    const float contentTop = 104.0f;
+    constexpr float contentTop = 104.0f;
     const float scrollTrackH = h - contentTop - 2.0f;
 
     float totalContentH = 0.0f;
     if (m_impl->currentTab == InspectorTab::Properties) {
-        auto props = GetInspectedProperties();
+        const auto props = GetInspectedProperties();
         totalContentH = static_cast<float>(props.size()) * 28.0f + 5.0f * 26.0f + 20.0f;
     } else {
-        auto events = GetInspectedEvents();
+        const auto events = GetInspectedEvents();
         totalContentH = static_cast<float>(events.size()) * 28.0f + 30.0f;
     }
 
-    float maxScroll = (std::max)(0.0f, totalContentH - scrollTrackH);
-    float step = 28.0f * 2.0f;
+    const float maxScroll = (std::max)(0.0f, totalContentH - scrollTrackH);
+    constexpr float step = 28.0f * 2.0f;
 
     if (delta > 0) {
         m_impl->scrollY = (std::max)(0.0f, m_impl->scrollY - step);
@@ -1282,31 +1281,28 @@ void InspectorPanel::OnPointerWheelCore(input::PointerEventArgs& e) {
     e.SetHandled(true);
 }
 
-void InspectorPanel::OnPointerPressedCore(input::PointerEventArgs& e) {
+auto InspectorPanel::OnPointerPressedCore(input::PointerEventArgs& e) -> void {
     if (e.IsHandled()) {
         return;
     }
-    core::Point pt = e.GetPosition(this);
-    float w = GetActualSize().width > 0.0f ? GetActualSize().width : (GetWidth() > 0.0f ? GetWidth() : 310.0f);
+    const core::Point pt = e.GetPosition(this);
+    const float w = GetActualSize().width > 0.0f ? GetActualSize().width : (GetWidth() > 0.0f ? GetWidth() : 310.0f);
 
+    // 0. Intercept clicks on floating dropdown popup
     // 0. 浮動下拉選單選項點擊攔截
     if (m_impl->activeDropdown.has_value()) {
-        auto dd = m_impl->activeDropdown.value();
-        m_impl->activeDropdown = compat::nullopt; // 關閉下拉選單
+        const auto dd = m_impl->activeDropdown.value();
+        m_impl->activeDropdown = compat::nullopt; // Close dropdown / 關閉下拉選單
         if (dd.popupRect.Contains(pt)) {
-            float itemH = 24.0f * m_impl->fontScale;
-            float relY = pt.y - dd.popupRect.y - 2.0f;
+            const float itemH = 24.0f * m_impl->fontScale;
+            const float relY = pt.y - dd.popupRect.y - 2.0f;
             if (relY >= 0.0f) {
-                size_t selIdx = static_cast<size_t>(relY / itemH);
+                const std::size_t selIdx = static_cast<std::size_t>(relY / itemH);
                 if (selIdx < dd.options.size()) {
                     const std::string& chosen = dd.options[selIdx];
-                    auto parsedEnum = PropertyEditorModel::ParseEnum(dd.propName, chosen);
-                    PropertyValue valToSet = parsedEnum.has_value() ? parsedEnum.value() : PropertyValue(chosen);
-                    if (dd.isAttached) {
-                        ChangeAttachedProperty(dd.propName, valToSet);
-                    } else {
-                        ChangeProperty(dd.propName, valToSet);
-                    }
+                    const auto parsedEnum = PropertyEditorModel::ParseEnum(dd.propName, chosen);
+                    const PropertyValue valToSet = parsedEnum.has_value() ? parsedEnum.value() : PropertyValue(chosen);
+                    m_impl->ApplyEditedValue(dd.propName, dd.isAttached, valToSet);
                 }
             }
             InvalidateVisual();
@@ -1316,13 +1312,13 @@ void InspectorPanel::OnPointerPressedCore(input::PointerEventArgs& e) {
         InvalidateVisual();
     }
 
-    // 1. 分頁切換
-    const float tabY = 42.0f;
-    const float tabH = 28.0f;
+    // 1. Tab switching / 分頁切換
+    constexpr float tabY = 42.0f;
+    constexpr float tabH = 28.0f;
     const float tabW = (w - 16.0f) / 2.0f;
 
-    core::Rect propTabRect(8.0f, tabY, tabW, tabH);
-    core::Rect eventTabRect(8.0f + tabW, tabY, tabW, tabH);
+    const core::Rect propTabRect(8.0f, tabY, tabW, tabH);
+    const core::Rect eventTabRect(8.0f + tabW, tabY, tabW, tabH);
 
     if (propTabRect.Contains(pt)) {
         SetCurrentTab(InspectorTab::Properties);
@@ -1337,53 +1333,33 @@ void InspectorPanel::OnPointerPressedCore(input::PointerEventArgs& e) {
         return;
     }
 
-    const float contentTop = 104.0f;
-    const float rowHeight = 28.0f;
-    const float catHeight = 26.0f;
-    const float col1Width = 125.0f;
+    constexpr float contentTop = 104.0f;
+    constexpr float rowHeight = 28.0f;
+    constexpr float catHeight = 26.0f;
+    constexpr float col1Width = 125.0f;
 
+    // 2. Inline property editing & toggling
     // 2. 屬性互動與就地修改 (Inline Editing & Toggling)
     if (m_impl->currentTab == InspectorTab::Properties) {
-        auto props = GetInspectedProperties();
+        const auto props = GetInspectedProperties();
         float curY = contentTop - m_impl->scrollY;
 
-        struct CatGroup {
-            PropertyCategory cat;
-            const char* title;
-        };
-        const CatGroup catGroups[] = {
-            { PropertyCategory::Common,     "一般屬性 (Common)" },
-            { PropertyCategory::Layout,     "版面與尺寸 (Layout)" },
-            { PropertyCategory::Appearance, "外觀與色彩 (Appearance)" },
-            { PropertyCategory::Text,       "文字排版 (Text)" },
-            { PropertyCategory::Behavior,   "行為狀態 (Behavior)" }
-        };
-
-        for (const auto& group : catGroups) {
-            std::vector<const InspectedProperty*> groupProps;
-            for (const auto& p : props) {
-                if (p.category == group.cat) {
-                    groupProps.push_back(&p);
-                }
-            }
+        for (const auto& group : kCategoryGroups) {
+            const auto groupProps = CollectCategoryProps(props, group.cat);
             if (groupProps.empty()) continue;
 
             curY += catHeight + 2.0f;
 
-            for (const auto* p : groupProps) {
-                core::Rect rowRect(0.0f, curY, w, rowHeight);
-                core::Rect valRect(col1Width + 12.0f, curY + 2.0f, w - col1Width - 24.0f, rowHeight - 4.0f);
+            for (const auto* const p : groupProps) {
+                const core::Rect rowRect(0.0f, curY, w, rowHeight);
+                const core::Rect valRect(col1Width + 12.0f, curY + 2.0f, w - col1Width - 24.0f, rowHeight - 4.0f);
 
                 if (rowRect.Contains(pt)) {
-                    // 布林值屬性支援整列點擊切換
+                    // Boolean properties toggle on full-row click / 布林值屬性支援整列點擊切換
                     if (p->currentValue.Is<bool>()) {
                         m_impl->CommitInlineEdit();
-                        bool curVal = p->currentValue.Get<bool>().value_or(false);
-                        if (p->isAttached) {
-                            ChangeAttachedProperty(p->name, PropertyValue(!curVal));
-                        } else {
-                            ChangeProperty(p->name, PropertyValue(!curVal));
-                        }
+                        const bool curVal = p->currentValue.Get<bool>().value_or(false);
+                        m_impl->ApplyEditedValue(p->name, p->isAttached, PropertyValue(!curVal));
                         InvalidateVisual();
                         e.SetHandled(true);
                         return;
@@ -1392,39 +1368,34 @@ void InspectorPanel::OnPointerPressedCore(input::PointerEventArgs& e) {
                     if (valRect.Contains(pt)) {
                         if (!p->enumOptions.empty()) {
                             m_impl->CommitInlineEdit();
-                            // 展開或收合浮動下拉選單
                             Impl::ActiveDropdown dd;
                             dd.propName = p->name;
                             dd.isAttached = p->isAttached;
                             dd.options = p->enumOptions;
-                            float popH = static_cast<float>(p->enumOptions.size()) * 24.0f * m_impl->fontScale + 4.0f;
+                            const float popH = static_cast<float>(p->enumOptions.size()) * 24.0f * m_impl->fontScale + 4.0f;
                             dd.popupRect = core::Rect(valRect.x, valRect.y + valRect.height + 2.0f, valRect.width, popH);
                             m_impl->activeDropdown = std::move(dd);
                         } else if (p->currentValue.Is<core::Color>()) {
-                            core::Rect swatch(valRect.x + 4.0f, valRect.y + 4.0f, 16.0f, 16.0f);
+                            const core::Rect swatch(valRect.x + 4.0f, valRect.y + 4.0f, 16.0f, 16.0f);
                             if (swatch.Contains(pt)) {
                                 m_impl->CommitInlineEdit();
-                                static const core::Color s_presetColors[] = {
+                                static const std::array<core::Color, 5> s_presetColors = {{
                                     core::Color(14, 110, 210),
                                     core::Color(24, 134, 75),
                                     core::Color(210, 50, 45),
                                     core::Color(130, 70, 210),
                                     core::Color(60, 64, 75)
-                                };
-                                static size_t s_colorIdx = 0;
-                                s_colorIdx = (s_colorIdx + 1) % 5;
-                                if (p->isAttached) {
-                                    ChangeAttachedProperty(p->name, PropertyValue(s_presetColors[s_colorIdx]));
-                                } else {
-                                    ChangeProperty(p->name, PropertyValue(s_presetColors[s_colorIdx]));
-                                }
+                                }};
+                                static std::size_t s_colorIdx = 0;
+                                s_colorIdx = (s_colorIdx + 1) % s_presetColors.size();
+                                m_impl->ApplyEditedValue(p->name, p->isAttached, PropertyValue(s_presetColors[s_colorIdx]));
                             } else {
-                                // 點擊色塊右側文字區域：啟動行內文字編輯模式 (#RRGGBB)
-                                core::Rect editRect(valRect.x + 24.0f, valRect.y, valRect.width - 24.0f, valRect.height);
+                                // Start inline hex text edit / 點擊色塊右側文字區域：啟動行內文字編輯模式 (#RRGGBB)
+                                const core::Rect editRect(valRect.x + 24.0f, valRect.y, valRect.width - 24.0f, valRect.height);
                                 m_impl->StartInlineEdit(p->name, p->isAttached, FormatValueString(p->currentValue, p->name), editRect);
                             }
                         } else {
-                            // 啟動行內文字編輯模式
+                            // Start inline text edit / 啟動行內文字編輯模式
                             m_impl->StartInlineEdit(p->name, p->isAttached, FormatValueString(p->currentValue, p->name), valRect);
                         }
                         InvalidateVisual();
@@ -1437,30 +1408,33 @@ void InspectorPanel::OnPointerPressedCore(input::PointerEventArgs& e) {
             curY += 4.0f;
         }
 
+        // Click on empty area commits active inline edit
         // 點擊其他空白處，提交當前文字編輯
         m_impl->CommitInlineEdit();
         InvalidateVisual();
     }
 
+    // 3. Event auto-binding and unbinding
     // 3. 點擊事件自動綁定與解除
     if (m_impl->currentTab == InspectorTab::Events) {
-        auto events = GetInspectedEvents();
+        const auto events = GetInspectedEvents();
         float curY = contentTop + catHeight + 2.0f - m_impl->scrollY;
 
         for (const auto& evt : events) {
-            core::Rect valRect(col1Width + 12.0f, curY + 2.0f, w - col1Width - 24.0f, rowHeight - 4.0f);
+            const core::Rect valRect(col1Width + 12.0f, curY + 2.0f, w - col1Width - 24.0f, rowHeight - 4.0f);
             if (valRect.Contains(pt)) {
                 if (evt.isBound) {
-                    // 擴大解除綁定按鈕命中熱區 (覆蓋右側 40px 及完整列高)
-                    core::Rect delHitRect(valRect.x + valRect.width - 40.0f, curY, 40.0f, rowHeight);
+                    // Enlarge unbind button hit zone (40px right edge across full row height)
+                    // 擴大解除綁定按鈕命中熱區（覆蓋右側 40px 及完整列高）
+                    const core::Rect delHitRect(valRect.x + valRect.width - 40.0f, curY, 40.0f, rowHeight);
                     if (delHitRect.Contains(pt)) {
-                        UnbindEvent(evt.descriptor.eventName);
+                        [[maybe_unused]] const bool ok = UnbindEvent(evt.descriptor.eventName);
                         InvalidateVisual();
                         e.SetHandled(true);
                         return;
                     }
                 } else {
-                    AutoBindEvent(evt.descriptor.eventName);
+                    [[maybe_unused]] const auto handler = AutoBindEvent(evt.descriptor.eventName);
                     InvalidateVisual();
                     e.SetHandled(true);
                     return;
@@ -1471,7 +1445,7 @@ void InspectorPanel::OnPointerPressedCore(input::PointerEventArgs& e) {
     }
 }
 
-void InspectorPanel::OnKeyDownCore(input::KeyEventArgs& e) {
+auto InspectorPanel::OnKeyDownCore(input::KeyEventArgs& e) -> void {
     if (e.GetKey() == input::Key::Escape) {
         if (m_impl->activeDropdown.has_value()) {
             m_impl->activeDropdown = compat::nullopt;
@@ -1495,8 +1469,7 @@ void InspectorPanel::OnKeyDownCore(input::KeyEventArgs& e) {
     }
 }
 
-void InspectorPanel::OnTextInputCore(input::TextInputEventArgs& e) {
-    (void)e;
+auto InspectorPanel::OnTextInputCore([[maybe_unused]] input::TextInputEventArgs& e) -> void {
 }
 
 } // namespace inspector

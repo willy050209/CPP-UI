@@ -1,25 +1,35 @@
+// filepath: tests/diagnostics_test.cpp
 /**
  * @file diagnostics_test.cpp
- * @brief 診斷與 DevTools (DirtyRectTracker, VisualTreeInspector) 單元測試
+ * @brief Unit tests for Diagnostics and DevTools (DirtyRectTracker, VisualTreeInspector).
+ *        診斷與開發者工具 (DirtyRectTracker, VisualTreeInspector) 單元測試。
  */
 
-#include <cassert>
-#include <iostream>
-#include <memory>
 #include "compat/Compat.hpp"
+#include "ui/controls/Button.hpp"
 #include "ui/diagnostics/DiagnosticsOptions.hpp"
 #include "ui/diagnostics/DirtyRectTracker.hpp"
 #include "ui/diagnostics/VisualTreeInspector.hpp"
-#include "ui/controls/Button.hpp"
 #include "ui/layout/StackPanel.hpp"
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
 
-using namespace cppui;
-using namespace cppui::diagnostics;
+namespace {
 
-static void TestDirtyRectTracker() {
-    auto& tracker = DirtyRectTracker::Get();
+/// <summary>
+/// Verifies DirtyRectTracker options, dirty rect recording, FPS updates, and overlay clearing.
+/// 驗證 DirtyRectTracker 選項設定、重繪區域記錄、FPS 更新與關閉清空行為。
+/// </summary>
+static auto TestDirtyRectTracker() -> void {
+    namespace core = cppui::core;
+    namespace diagnostics = cppui::diagnostics;
 
-    DiagnosticsOptions opts;
+    auto& tracker = diagnostics::DirtyRectTracker::Get();
+
+    diagnostics::DiagnosticsOptions opts;
     opts.enableDirtyRectOverlay = true;
     opts.showFpsCounter = true;
     opts.overlayDurationMs = 300;
@@ -32,30 +42,42 @@ static void TestDirtyRectTracker() {
     tracker.ClearDirtyRects();
     assert(tracker.GetDirtyRectCount() == 0);
 
+    // Record valid dirty rect
     // 記錄有效重繪區域
     tracker.RecordDirtyRect(core::Rect(10.0f, 20.0f, 200.0f, 150.0f));
     assert(tracker.GetDirtyRectCount() == 1);
 
+    // Ignore zero-area invalid rect
     // 忽略無效尺寸
     tracker.RecordDirtyRect(core::Rect(0.0f, 0.0f, 0.0f, 0.0f));
     assert(tracker.GetDirtyRectCount() == 1);
 
+    // Update FPS counters
     // 更新 FPS
-    for (int32_t i = 0; i < 60; ++i) {
+    for (std::int32_t i = 0; i < 60; ++i) {
         tracker.UpdateFps(1.0f / 60.0f);
     }
     assert(tracker.GetCurrentFps() > 0.0f);
 
+    // Disabling overlay clears recorded dirty rects
     // 關閉重繪高亮時應清空記錄
     opts.enableDirtyRectOverlay = false;
     tracker.SetOptions(opts);
     assert(tracker.GetDirtyRectCount() == 0);
 
-    std::cout << "[PASS] TestDirtyRectTracker" << std::endl;
+    compat::println("[PASS] TestDirtyRectTracker");
 }
 
-static void TestVisualTreeInspector() {
-    auto& inspector = VisualTreeInspector::Get();
+/// <summary>
+/// Verifies VisualTreeInspector visibility toggling, picker mode, and visual tree traversal.
+/// 驗證 VisualTreeInspector 顯示切換、拾取模式與視覺樹走訪結構。
+/// </summary>
+static auto TestVisualTreeInspector() -> void {
+    namespace controls = cppui::controls;
+    namespace layout = cppui::layout;
+    namespace diagnostics = cppui::diagnostics;
+
+    auto& inspector = diagnostics::VisualTreeInspector::Get();
 
     inspector.SetVisible(false);
     assert(!inspector.IsVisible());
@@ -66,13 +88,14 @@ static void TestVisualTreeInspector() {
     inspector.Toggle();
     assert(!inspector.IsVisible());
 
+    // Picker mode
     // 吸管拾取模式
     inspector.EnablePickerMode(true);
     assert(inspector.IsPickerModeEnabled());
 
-    auto rootPanel = std::make_shared<layout::StackPanel>();
-    auto btn1 = std::make_shared<controls::Button>("Click Me");
-    auto btn2 = std::make_shared<controls::Button>("Cancel");
+    const auto rootPanel = std::make_shared<layout::StackPanel>();
+    const auto btn1 = std::make_shared<controls::Button>("Click Me");
+    const auto btn2 = std::make_shared<controls::Button>("Cancel");
     rootPanel->AddChild(btn1);
     rootPanel->AddChild(btn2);
 
@@ -80,8 +103,9 @@ static void TestVisualTreeInspector() {
     inspector.InspectElement(btn1.get());
     assert(inspector.GetInspectedElement() == btn1.get());
 
+    // Traverse visual tree (StackPanel, Button 1, Button 1's TextBlock, Button 2, Button 2's TextBlock)
     // 遍歷視覺樹結構 (包含 StackPanel, Button 1, Button 1 內之 TextBlock, Button 2, Button 2 內之 TextBlock)
-    auto tree = inspector.BuildVisualTree(rootPanel.get());
+    [[maybe_unused]] const auto tree = inspector.BuildVisualTree(rootPanel.get());
     assert(tree.size() == 5);
     assert(tree[0].element == rootPanel.get());
     assert(tree[0].depth == 0);
@@ -94,12 +118,18 @@ static void TestVisualTreeInspector() {
     assert(!inspector.IsPickerModeEnabled());
     inspector.SetVisible(false);
 
-    std::cout << "[PASS] TestVisualTreeInspector" << std::endl;
+    compat::println("[PASS] TestVisualTreeInspector");
 }
 
+} // anonymous namespace
+
 int main() {
+    // Configure unbuffered stdout for immediate crash diagnostics
+    // 設定無緩衝標準輸出以確保崩潰前診斷訊息立即輸出
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+
     TestDirtyRectTracker();
     TestVisualTreeInspector();
-    std::cout << "All Diagnostics Tests Passed Successfully!" << std::endl;
+    compat::println("All Diagnostics Tests Passed Successfully!");
     return 0;
 }

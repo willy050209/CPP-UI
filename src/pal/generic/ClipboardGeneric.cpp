@@ -1,6 +1,8 @@
-/*
- * File: ClipboardGeneric.cpp
- * Purpose: Implements generic in-memory clipboard.
+// filepath: src/pal/generic/ClipboardGeneric.cpp
+/**
+ * @file ClipboardGeneric.cpp
+ * @brief Implements the generic thread-safe in-memory clipboard.
+ *        實作執行緒安全之純記憶體通用剪貼簿。
  */
 
 #include "ClipboardGeneric.hpp"
@@ -8,23 +10,23 @@
 namespace cppui {
 namespace pal {
 
-bool ClipboardGeneric::ContainsText() const {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardGeneric::ContainsText() const -> bool {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     return !m_text.empty();
 }
 
-std::string ClipboardGeneric::GetText() const {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardGeneric::GetText() const -> std::string {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     return m_text;
 }
 
-void ClipboardGeneric::SetText(compat::string_view text) {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardGeneric::SetText(const compat::string_view text) -> void {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     m_text.assign(text.data(), text.size());
 }
 
-void ClipboardGeneric::Clear() {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardGeneric::Clear() -> void {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     m_text.clear();
 }
 

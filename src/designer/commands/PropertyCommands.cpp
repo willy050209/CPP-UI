@@ -1,11 +1,15 @@
+// filepath: src/designer/commands/PropertyCommands.cpp
 /**
  * @file PropertyCommands.cpp
- * @brief PropertyCommands 實作 (含屬性變更通知與連續操作 Coalescing 合併)
+ * @brief Implementation of SetPropertyCommand and SetAttachedPropertyCommand with
+ *        reactive property change notification and coalescing support.
+ *        PropertyCommands 實作 (含屬性變更通知與連續操作 Coalescing 合併)。
  */
 
 #include "ui/designer/commands/PropertyCommands.hpp"
 #include "ui/designer/ast/FormDocumentNode.hpp"
 #include "ui/designer/metadata/AttachedProperties.hpp"
+#include <utility>
 
 namespace cppui {
 namespace designer {
@@ -22,8 +26,8 @@ SetPropertyCommand::SetPropertyCommand(std::string nodeUuid, std::string propert
 
 SetPropertyCommand::~SetPropertyCommand() = default;
 
-compat::expected<void, DesignerError> SetPropertyCommand::Execute(FormDocumentNode& doc) {
-    WidgetNode* node = doc.FindByUuid(m_nodeUuid);
+auto SetPropertyCommand::Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
     if (!node) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -31,12 +35,8 @@ compat::expected<void, DesignerError> SetPropertyCommand::Execute(FormDocumentNo
         return compat::unexpected(std::move(err));
     }
 
-    auto existing = node->GetProperty(m_propertyName);
-    if (existing.has_value()) {
-        m_oldValue = *existing;
-    } else {
-        m_oldValue = PropertyValue{};
-    }
+    const auto existing = node->GetProperty(m_propertyName);
+    m_oldValue = existing.has_value() ? *existing : PropertyValue{};
 
     node->SetProperty(m_propertyName, m_newValue);
     m_timestamp = std::chrono::steady_clock::now();
@@ -44,8 +44,8 @@ compat::expected<void, DesignerError> SetPropertyCommand::Execute(FormDocumentNo
     return {};
 }
 
-compat::expected<void, DesignerError> SetPropertyCommand::Redo(FormDocumentNode& doc) {
-    WidgetNode* node = doc.FindByUuid(m_nodeUuid);
+auto SetPropertyCommand::Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
     if (!node) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -58,8 +58,8 @@ compat::expected<void, DesignerError> SetPropertyCommand::Redo(FormDocumentNode&
     return {};
 }
 
-compat::expected<void, DesignerError> SetPropertyCommand::Undo(FormDocumentNode& doc) {
-    WidgetNode* node = doc.FindByUuid(m_nodeUuid);
+auto SetPropertyCommand::Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
     if (!node) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -77,8 +77,8 @@ compat::expected<void, DesignerError> SetPropertyCommand::Undo(FormDocumentNode&
     return {};
 }
 
-bool SetPropertyCommand::CanMergeWith(const IUndoableCommand& other) const {
-    const auto* otherCmd = dynamic_cast<const SetPropertyCommand*>(&other);
+auto SetPropertyCommand::CanMergeWith(const IUndoableCommand& other) const -> bool {
+    const auto* const otherCmd = dynamic_cast<const SetPropertyCommand*>(&other);
     if (!otherCmd) {
         return false;
     }
@@ -86,17 +86,17 @@ bool SetPropertyCommand::CanMergeWith(const IUndoableCommand& other) const {
         return false;
     }
 
-    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(otherCmd->m_timestamp - m_timestamp).count();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(otherCmd->m_timestamp - m_timestamp).count();
     return elapsed >= 0 && elapsed <= 300;
 }
 
-void SetPropertyCommand::MergeWith(const IUndoableCommand& other) {
+auto SetPropertyCommand::MergeWith(const IUndoableCommand& other) -> void {
     const auto& otherCmd = dynamic_cast<const SetPropertyCommand&>(other);
     m_newValue = otherCmd.m_newValue;
     m_timestamp = otherCmd.m_timestamp;
 }
 
-std::string SetPropertyCommand::GetDescription() const {
+auto SetPropertyCommand::GetDescription() const -> std::string {
     return "修改屬性 " + m_propertyName;
 }
 
@@ -111,34 +111,28 @@ SetAttachedPropertyCommand::SetAttachedPropertyCommand(std::string nodeUuid, std
 
 SetAttachedPropertyCommand::~SetAttachedPropertyCommand() = default;
 
-compat::expected<void, DesignerError> SetAttachedPropertyCommand::Execute(FormDocumentNode& doc) {
-    auto valid = AttachedProperties::Validate(m_propertyName, m_newValue);
-    if (!valid.has_value()) {
-        return valid;
-    }
+auto SetAttachedPropertyCommand::Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    return AttachedProperties::Validate(m_propertyName, m_newValue)
+        .and_then([this, &doc]() -> compat::expected<void, DesignerError> {
+            WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
+            if (!node) {
+                DesignerError err;
+                err.code = DesignerErrorCode::NodeNotFound;
+                err.message = "SetAttachedPropertyCommand: node not found: " + m_nodeUuid;
+                return compat::unexpected(std::move(err));
+            }
 
-    WidgetNode* node = doc.FindByUuid(m_nodeUuid);
-    if (!node) {
-        DesignerError err;
-        err.code = DesignerErrorCode::NodeNotFound;
-        err.message = "SetAttachedPropertyCommand: node not found: " + m_nodeUuid;
-        return compat::unexpected(std::move(err));
-    }
+            const auto existing = node->GetAttachedProperty(m_propertyName);
+            m_oldValue = existing.has_value() ? *existing : PropertyValue{};
 
-    auto existing = node->GetAttachedProperty(m_propertyName);
-    if (existing.has_value()) {
-        m_oldValue = *existing;
-    } else {
-        m_oldValue = PropertyValue{};
-    }
-
-    node->SetAttachedProperty(m_propertyName, m_newValue);
-    doc.PropertyChangedSignal().Notify({ m_nodeUuid, m_propertyName, m_oldValue, m_newValue });
-    return {};
+            node->SetAttachedProperty(m_propertyName, m_newValue);
+            doc.PropertyChangedSignal().Notify({ m_nodeUuid, m_propertyName, m_oldValue, m_newValue });
+            return {};
+        });
 }
 
-compat::expected<void, DesignerError> SetAttachedPropertyCommand::Redo(FormDocumentNode& doc) {
-    WidgetNode* node = doc.FindByUuid(m_nodeUuid);
+auto SetAttachedPropertyCommand::Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
     if (!node) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -151,8 +145,8 @@ compat::expected<void, DesignerError> SetAttachedPropertyCommand::Redo(FormDocum
     return {};
 }
 
-compat::expected<void, DesignerError> SetAttachedPropertyCommand::Undo(FormDocumentNode& doc) {
-    WidgetNode* node = doc.FindByUuid(m_nodeUuid);
+auto SetAttachedPropertyCommand::Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
     if (!node) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -170,7 +164,7 @@ compat::expected<void, DesignerError> SetAttachedPropertyCommand::Undo(FormDocum
     return {};
 }
 
-std::string SetAttachedPropertyCommand::GetDescription() const {
+auto SetAttachedPropertyCommand::GetDescription() const -> std::string {
     return "修改附加屬性 " + m_propertyName;
 }
 

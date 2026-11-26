@@ -1,6 +1,8 @@
-/*
- * File: Button.cpp
- * Purpose: Implements Button interaction state machine, routing, and command execution.
+// filepath: src/controls/Button.cpp
+/**
+ * @file Button.cpp
+ * @brief Implementation of Button interaction state machine, event routing, and MVVM command execution.
+ *        實作 Button 之互動狀態機、事件路由分發與 MVVM 命令執行邏輯。
  */
 
 #include "ui/controls/Button.hpp"
@@ -10,7 +12,10 @@
 #include "ui/app/Form.hpp"
 #include "ui/theme/ThemeManager.hpp"
 #include "ui/theme/Theme.hpp"
+#include <algorithm>
+#include <cstdint>
 #include <stdexcept>
+#include <utility>
 
 namespace cppui {
 namespace controls {
@@ -41,21 +46,27 @@ Button::Button() {
     m_hasExplicitBorder = false;
     m_hasExplicitForeground = false;
 
-    OnPointerEntered([this](input::PointerEventArgs&) {
-        if (!m_enabled) return;
+    OnPointerEntered([this](input::PointerEventArgs&) -> void {
+        if (!m_enabled) {
+            return;
+        }
         m_isHovered = true;
         InvalidateVisual();
     });
 
-    OnPointerExited([this](input::PointerEventArgs&) {
-        if (!m_enabled) return;
+    OnPointerExited([this](input::PointerEventArgs&) -> void {
+        if (!m_enabled) {
+            return;
+        }
         m_isHovered = false;
         m_isPressed = false;
         InvalidateVisual();
     });
 
-    OnPointerPressed([this](input::PointerEventArgs& e) {
-        if (!m_enabled) return;
+    OnPointerPressed([this](input::PointerEventArgs& e) -> void {
+        if (!m_enabled) {
+            return;
+        }
         if (e.IsLeftButton()) {
             m_isPressed = true;
             input::InputManager::Get().CapturePointer(this);
@@ -64,9 +75,13 @@ Button::Button() {
         }
     });
 
-    OnPointerReleased([this](input::PointerEventArgs& e) {
-        if (!m_enabled) return;
+    OnPointerReleased([this](input::PointerEventArgs& e) -> void {
+        if (!m_enabled) {
+            return;
+        }
         if (e.IsLeftButton() && m_isPressed) {
+            // Pin lifetime across RaiseClick in case handlers detach or destroy the button
+            // 在 RaiseClick 期間鎖定實例生命週期，避免事件回呼釋放按鈕
             std::shared_ptr<Button> self;
             try {
                 self = std::dynamic_pointer_cast<Button>(shared_from_this());
@@ -75,12 +90,15 @@ Button::Button() {
             input::InputManager::Get().ReleasePointerCapture(this);
             m_isPressed = false;
 
+            // Check whether pointer release occurred inside the button's local bounds
             // 檢查放開游標時是否仍位於按鈕局部邊界內
-            core::Point localPos = e.GetPosition(this);
+            const core::Point localPos = e.GetPosition(this);
             core::Size btnSize = GetRenderBounds().GetSize();
-            if (btnSize.IsEmpty()) btnSize = GetVisualBounds().GetSize();
-            core::Rect bounds(core::Point(0, 0), btnSize);
-            bool isInside = bounds.Contains(localPos);
+            if (btnSize.IsEmpty()) {
+                btnSize = GetVisualBounds().GetSize();
+            }
+            const core::Rect bounds(core::Point(0.0f, 0.0f), btnSize);
+            const bool isInside = bounds.Contains(localPos);
 
             InvalidateVisual();
             e.SetHandled(true);
@@ -91,9 +109,11 @@ Button::Button() {
         }
     });
 
-    OnKeyDown([this](input::KeyEventArgs& e) {
-        if (!m_enabled) return;
-        // Space 或 Return/Enter 觸發點擊
+    OnKeyDown([this](input::KeyEventArgs& e) -> void {
+        if (!m_enabled) {
+            return;
+        }
+        // Trigger click on Space or Enter / Space 或 Return/Enter 觸發點擊
         if (e.GetKey() == input::Key::Space || e.GetKey() == input::Key::Enter) {
             std::shared_ptr<Button> self;
             try {
@@ -105,11 +125,11 @@ Button::Button() {
         }
     });
 
-    OnGotFocus([this](input::FocusEventArgs&) {
+    OnGotFocus([this](input::FocusEventArgs&) -> void {
         InvalidateVisual();
     });
 
-    OnLostFocus([this](input::FocusEventArgs&) {
+    OnLostFocus([this](input::FocusEventArgs&) -> void {
         InvalidateVisual();
     });
 }
@@ -118,68 +138,68 @@ Button::Button(compat::string_view text) : Button() {
     SetContent(text);
 }
 
-void Button::SetEnabled(bool enabled) {
+auto Button::SetEnabled(const bool enabled) -> void {
     if (m_enabled != enabled) {
         Control::SetEnabled(enabled);
     }
 }
 
-void Button::SetBackground(core::Color bg) {
+auto Button::SetBackground(const core::Color bg) -> void {
     Control::SetBackground(bg);
     m_normalBackground = bg;
-    auto clampCh = [](int32_t val) -> uint8_t {
-        return static_cast<uint8_t>(compat::clamp(val, 0, 255));
+    auto clampCh = [](const std::int32_t val) noexcept -> std::uint8_t {
+        return static_cast<std::uint8_t>(compat::clamp(val, 0, 255));
     };
     m_hoverBackground = core::Color(
-        clampCh(static_cast<int32_t>(bg.r) + 20),
-        clampCh(static_cast<int32_t>(bg.g) + 20),
-        clampCh(static_cast<int32_t>(bg.b) + 20),
+        clampCh(static_cast<std::int32_t>(bg.r) + 20),
+        clampCh(static_cast<std::int32_t>(bg.g) + 20),
+        clampCh(static_cast<std::int32_t>(bg.b) + 20),
         bg.a
     );
     m_pressedBackground = core::Color(
-        clampCh(static_cast<int32_t>(bg.r) - 20),
-        clampCh(static_cast<int32_t>(bg.g) - 20),
-        clampCh(static_cast<int32_t>(bg.b) - 20),
+        clampCh(static_cast<std::int32_t>(bg.r) - 20),
+        clampCh(static_cast<std::int32_t>(bg.g) - 20),
+        clampCh(static_cast<std::int32_t>(bg.b) - 20),
         bg.a
     );
     InvalidateVisual();
 }
 
-void Button::SetHoverBackground(core::Color color) {
+auto Button::SetHoverBackground(const core::Color color) -> void {
     m_hoverBackground = color;
     InvalidateVisual();
 }
 
-void Button::SetPressedBackground(core::Color color) {
+auto Button::SetPressedBackground(const core::Color color) -> void {
     m_pressedBackground = color;
     InvalidateVisual();
 }
 
-void Button::SetFocusBorderBrush(core::Color color) {
+auto Button::SetFocusBorderBrush(const core::Color color) -> void {
     m_focusBorder = color;
     InvalidateVisual();
 }
 
-void Button::OnClick(ClickEventHandler handler) {
-    AddHandler(ClickEvent, [handler](input::RoutedEventArgs& e) {
-        if (auto* btn = dynamic_cast<Button*>(e.GetSource())) {
+auto Button::OnClick(ClickEventHandler handler) -> void {
+    AddHandler(ClickEvent, [handler = std::move(handler)](input::RoutedEventArgs& e) -> void {
+        if (auto* const btn = dynamic_cast<Button*>(e.GetSource())) {
             handler(*btn);
         }
     });
 }
 
-void Button::OnClick(std::function<void()> handler) {
-    AddHandler(ClickEvent, [handler](input::RoutedEventArgs&) {
+auto Button::OnClick(std::function<void()> handler) -> void {
+    AddHandler(ClickEvent, [handler = std::move(handler)](input::RoutedEventArgs&) -> void {
         handler();
     });
 }
 
-void Button::SetCommand(std::shared_ptr<mvvm::ICommand> command) {
+auto Button::SetCommand(std::shared_ptr<mvvm::ICommand> command) -> void {
     if (!command) {
         throw std::invalid_argument("Button::SetCommand: command cannot be null.");
     }
-    m_command = command;
-    m_command->AddCanExecuteChangedHandler([this]() {
+    m_command = std::move(command);
+    m_command->AddCanExecuteChangedHandler([this]() -> void {
         if (m_command) {
             SetEnabled(m_command->CanExecute());
         }
@@ -187,49 +207,53 @@ void Button::SetCommand(std::shared_ptr<mvvm::ICommand> command) {
     SetEnabled(m_command->CanExecute());
 }
 
-void Button::RaiseClick() {
+auto Button::RaiseClick() -> void {
     ClickEventArgs args(this);
     RaiseEvent(args);
     if (m_command && m_command->CanExecute()) {
         m_command->Execute();
     }
     if (m_dialogResult != app::DialogResult::None) {
-        if (auto* form = FindForm()) {
+        if (auto* const form = FindForm()) {
             form->SetDialogResult(m_dialogResult);
             form->Close();
         }
     }
 }
 
-void Button::SetHorizontalContentAlignment(layout::HorizontalAlignment alignment) {
+auto Button::SetHorizontalContentAlignment(const layout::HorizontalAlignment alignment) -> void {
     if (m_horizontalContentAlignment != alignment) {
         m_horizontalContentAlignment = alignment;
         InvalidateArrange();
     }
 }
 
-void Button::SetVerticalContentAlignment(layout::VerticalAlignment alignment) {
+auto Button::SetVerticalContentAlignment(const layout::VerticalAlignment alignment) -> void {
     if (m_verticalContentAlignment != alignment) {
         m_verticalContentAlignment = alignment;
         InvalidateArrange();
     }
 }
 
-void Button::ArrangeOverride(core::Size finalSize) {
-    if (!m_content) return;
+auto Button::ArrangeOverride(const core::Size finalSize) -> void {
+    if (!m_content) {
+        return;
+    }
 
-    float left = m_padding.left + m_borderThickness.left;
+    const float left = m_padding.left + m_borderThickness.left;
     float top = m_padding.top + m_borderThickness.top;
-    float availW = (std::max)(0.0f, finalSize.width - (m_padding.Horizontal() + m_borderThickness.Horizontal()));
+    const float availW = (std::max)(0.0f, finalSize.width - (m_padding.Horizontal() + m_borderThickness.Horizontal()));
     float availH = (std::max)(0.0f, finalSize.height - (m_padding.Vertical() + m_borderThickness.Vertical()));
 
-    core::Size contentDesired = m_content->GetDesiredSize();
+    const core::Size contentDesired = m_content->GetDesiredSize();
 
+    // Height protection: if explicit height exceeds text height but padding shrinks availH below content height,
+    // expand available height within borders and center vertically to prevent text clipping.
     // 高度保護機制：若按鈕明確高度大於文字高度，但預設內距過大導致 availH < contentDesired.height，
-    // 動態擴展可用高度以容納文字，並於按鈕邊框內垂直置中，避免文字被壓縮截斷
-    float totalBorderV = m_borderThickness.Vertical();
+    // 動態擴展可用高度以容納文字，並於按鈕邊框內垂直置中，避免文字被壓縮截斷。
+    const float totalBorderV = m_borderThickness.Vertical();
     if (finalSize.height > totalBorderV) {
-        float innerH = finalSize.height - totalBorderV;
+        const float innerH = finalSize.height - totalBorderV;
         if (contentDesired.height <= innerH && availH < contentDesired.height) {
             availH = contentDesired.height;
             top = m_borderThickness.top + (innerH - contentDesired.height) * 0.5f;
@@ -276,11 +300,15 @@ void Button::ArrangeOverride(core::Size finalSize) {
     m_content->Arrange(core::Rect(targetX, targetY, contentW, contentH));
 }
 
-void Button::OnRender(rendering::DrawingContext& dc) {
+auto Button::OnRender(rendering::DrawingContext& dc) -> void {
     core::Size sz = GetRenderBounds().GetSize();
-    if (sz.IsEmpty()) sz = GetVisualBounds().GetSize();
-    core::Rect bounds(core::Point(0, 0), sz);
-    if (bounds.width <= 0.0f || bounds.height <= 0.0f) return;
+    if (sz.IsEmpty()) {
+        sz = GetVisualBounds().GetSize();
+    }
+    const core::Rect bounds(core::Point(0.0f, 0.0f), sz);
+    if (bounds.width <= 0.0f || bounds.height <= 0.0f) {
+        return;
+    }
 
     core::Color bg = m_normalBackground;
     core::Color border = m_normalBorder;
@@ -297,7 +325,7 @@ void Button::OnRender(rendering::DrawingContext& dc) {
         border = m_focusBorder;
     }
 
-    // 繪製背景與外框
+    // Draw background and border / 繪製背景與外框
     if (m_cornerRadius > 0.0f) {
         dc.DrawRoundedRectangle(bounds, m_cornerRadius, bg);
     } else {
@@ -312,7 +340,7 @@ void Button::OnRender(rendering::DrawingContext& dc) {
     }
 }
 
-void Button::ApplyTheme(const theme::Theme& theme) {
+auto Button::ApplyTheme(const theme::Theme& theme) -> void {
     Control::ApplyTheme(theme);
     if (!m_hasExplicitBackground) {
         m_normalBackground = theme.Colors().controlBackground;

@@ -1,165 +1,236 @@
-/*
- * File: PlatformWindowGeneric.cpp
- * Purpose: Implements the Generic PAL Window for headless and testing platforms.
+// filepath: src/pal/generic/PlatformWindowGeneric.cpp
+/**
+ * @file PlatformWindowGeneric.cpp
+ * @brief Implements PlatformWindowGeneric using Pimpl encapsulation for headless and testing platforms.
+ *        透過 Pimpl 封裝實作適用於無頭與測試平台之跨平台通用虛擬視窗。
  */
 
 #include "ui/pal/PlatformWindowGeneric.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstddef>
 #include <cstdint>
+#include <mutex>
+#include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace cppui {
 namespace pal {
 
-PlatformWindowGeneric::PlatformWindowGeneric(const WindowDesc& desc)
-    : m_title(desc.title.data(), desc.title.size())
-    , m_width(desc.width > 0 ? desc.width : 800)
-    , m_height(desc.height > 0 ? desc.height : 600)
-    , m_dpiScale(1.0f)
-    , m_isVisible(desc.visible)
-    , m_isClosed(false)
-    , m_pendingRedraw(false)
-    , m_nativeHandle(nullptr) {
-    m_framebuffer.resize(static_cast<size_t>(m_width) * m_height, 0xFF000000);
-}
+namespace {
 
-void PlatformWindowGeneric::Show() {
-    m_isVisible = true;
-    m_isClosed = false;
-    RequestRedraw();
-}
-
-void PlatformWindowGeneric::Hide() {
-    m_isVisible = false;
-}
-
-void PlatformWindowGeneric::Close() {
-    if (!m_isClosed) {
-        m_isClosed = true;
-        m_isVisible = false;
-        if (m_eventCallback) {
-            auto now = std::chrono::steady_clock::now();
-            uint64_t ts = static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count()
-            );
-            m_eventCallback(RawInputEvent::MakeClose(ts));
-        }
-    }
-}
-
-bool PlatformWindowGeneric::IsClosed() const noexcept {
-    return m_isClosed;
-}
-
-core::Size PlatformWindowGeneric::GetSize() const noexcept {
-    return core::Size(static_cast<float>(m_width), static_cast<float>(m_height));
-}
-
-void PlatformWindowGeneric::SetSize(uint32_t width, uint32_t height) {
-    if (m_width == width && m_height == height) return;
-    m_width = width > 0 ? width : 1;
-    m_height = height > 0 ? height : 1;
-    m_framebuffer.resize(static_cast<size_t>(m_width) * m_height, 0xFF000000);
-
-    if (m_eventCallback) {
-        auto now = std::chrono::steady_clock::now();
-        uint64_t ts = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count()
-        );
-        m_eventCallback(RawInputEvent::MakeResize(m_width, m_height, m_dpiScale, ts));
-    }
-    RequestRedraw();
-}
-
-core::Size PlatformWindowGeneric::GetFramebufferSize() const noexcept {
-    return core::Size(
-        static_cast<float>(m_width) * m_dpiScale,
-        static_cast<float>(m_height) * m_dpiScale
+/// <summary>
+/// Returns the current steady-clock timestamp in milliseconds.
+/// 取得目前單調時鐘之時間戳記（毫秒）。
+/// </summary>
+/// <returns>Timestamp in milliseconds. / 毫秒時間戳。</returns>
+static auto GetCurrentTimestampMs() noexcept -> std::uint64_t {
+    const auto now = std::chrono::steady_clock::now();
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count()
     );
 }
 
-float PlatformWindowGeneric::GetDpiScale() const noexcept {
-    return m_dpiScale;
+} // namespace
+
+// Private implementation holding internal generic window state and synchronization primitives
+// 私有實作結構，封裝通用虛擬視窗內部狀態與執行緒同步原語
+struct PlatformWindowGeneric::Impl {
+    // Window title string / 視窗標題字串
+    std::string title;
+    // Logical window width / 視窗邏輯寬度
+    std::uint32_t width = 800;
+    // Logical window height / 視窗邏輯高度
+    std::uint32_t height = 600;
+    // DPI scale factor / DPI 縮放比例
+    float dpiScale = 1.0f;
+    // Visibility state / 可見狀態
+    bool isVisible = false;
+    // Closed state / 關閉狀態
+    bool isClosed = false;
+    // Pending redraw flag / 待處理重繪旗標
+    bool pendingRedraw = false;
+    // Virtual native handle / 虛擬原生控制代碼
+    void* nativeHandle = nullptr;
+
+    // Input event callback / 輸入事件回呼
+    EventCallback eventCallback;
+    // Paint callback / 繪製回呼
+    PaintCallback paintCallback;
+
+    // Offscreen 32-bit pixel framebuffer / 離線 32-bit 像素幀緩衝區
+    std::vector<std::uint32_t> framebuffer;
+    // Thread-safe pending raw input event queue / 執行緒安全之待派發輸入事件佇列
+    std::vector<RawInputEvent> eventQueue;
+    // Mutex protecting eventQueue and wake state / 保護 eventQueue 與喚醒狀態的互斥鎖
+    mutable std::mutex eventMutex;
+    // Condition variable for WaitEvents / 用於 WaitEvents 阻塞等待的條件變數
+    std::condition_variable eventCv;
+};
+
+PlatformWindowGeneric::PlatformWindowGeneric(const WindowDesc& desc)
+    : m_impl(std::make_unique<Impl>()) {
+    m_impl->title.assign(desc.title.data(), desc.title.size());
+    m_impl->width = desc.width > 0 ? desc.width : 800;
+    m_impl->height = desc.height > 0 ? desc.height : 600;
+    m_impl->dpiScale = 1.0f;
+    m_impl->isVisible = desc.visible;
+    m_impl->isClosed = false;
+    m_impl->pendingRedraw = false;
+    m_impl->nativeHandle = nullptr;
+    m_impl->framebuffer.resize(static_cast<std::size_t>(m_impl->width) * m_impl->height, 0xFF000000U);
 }
 
-void PlatformWindowGeneric::SetDpiScale(float dpiScale) noexcept {
-    if (dpiScale <= 0.0f) return;
-    if (std::abs(m_dpiScale - dpiScale) < 0.001f) return;
-    m_dpiScale = dpiScale;
+// Destructor and move operations defined here where Impl is a complete type
+// 解構子與移動操作於此定義，此時 Impl 為完整型別
+PlatformWindowGeneric::~PlatformWindowGeneric() = default;
+PlatformWindowGeneric::PlatformWindowGeneric(PlatformWindowGeneric&&) noexcept = default;
+auto PlatformWindowGeneric::operator=(PlatformWindowGeneric&&) noexcept -> PlatformWindowGeneric& = default;
 
-    if (m_eventCallback) {
-        auto now = std::chrono::steady_clock::now();
-        uint64_t ts = static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count()
+auto PlatformWindowGeneric::Show() -> void {
+    m_impl->isVisible = true;
+    m_impl->isClosed = false;
+    RequestRedraw();
+}
+
+auto PlatformWindowGeneric::Hide() -> void {
+    m_impl->isVisible = false;
+}
+
+auto PlatformWindowGeneric::Close() -> void {
+    if (!m_impl->isClosed) {
+        m_impl->isClosed = true;
+        m_impl->isVisible = false;
+        if (m_impl->eventCallback) {
+            m_impl->eventCallback(RawInputEvent::MakeClose(GetCurrentTimestampMs()));
+        }
+    }
+}
+
+auto PlatformWindowGeneric::IsClosed() const noexcept -> bool {
+    return m_impl->isClosed;
+}
+
+auto PlatformWindowGeneric::GetSize() const noexcept -> core::Size {
+    return core::Size(static_cast<float>(m_impl->width), static_cast<float>(m_impl->height));
+}
+
+auto PlatformWindowGeneric::SetSize(const std::uint32_t width, const std::uint32_t height) -> void {
+    if (m_impl->width == width && m_impl->height == height) {
+        return;
+    }
+    m_impl->width = width > 0 ? width : 1;
+    m_impl->height = height > 0 ? height : 1;
+    m_impl->framebuffer.resize(static_cast<std::size_t>(m_impl->width) * m_impl->height, 0xFF000000U);
+
+    if (m_impl->eventCallback) {
+        m_impl->eventCallback(
+            RawInputEvent::MakeResize(m_impl->width, m_impl->height, m_impl->dpiScale, GetCurrentTimestampMs())
         );
-        m_eventCallback(RawInputEvent::MakeDpiChange(m_dpiScale, m_width, m_height, ts));
     }
     RequestRedraw();
 }
 
-void PlatformWindowGeneric::SetTitle(compat::string_view title) {
-    m_title.assign(title.data(), title.size());
+auto PlatformWindowGeneric::GetFramebufferSize() const noexcept -> core::Size {
+    return core::Size(
+        static_cast<float>(m_impl->width) * m_impl->dpiScale,
+        static_cast<float>(m_impl->height) * m_impl->dpiScale
+    );
 }
 
-compat::string_view PlatformWindowGeneric::GetTitle() const noexcept {
-    return compat::string_view(m_title.data(), m_title.size());
+auto PlatformWindowGeneric::GetDpiScale() const noexcept -> float {
+    return m_impl->dpiScale;
 }
 
-void* PlatformWindowGeneric::GetNativeHandle() const noexcept {
-    return m_nativeHandle;
+auto PlatformWindowGeneric::SetDpiScale(const float dpiScale) noexcept -> void {
+    if (dpiScale <= 0.0f) {
+        return;
+    }
+    if (std::abs(m_impl->dpiScale - dpiScale) < 0.001f) {
+        return;
+    }
+    m_impl->dpiScale = dpiScale;
+
+    if (m_impl->eventCallback) {
+        m_impl->eventCallback(
+            RawInputEvent::MakeDpiChange(m_impl->dpiScale, m_impl->width, m_impl->height, GetCurrentTimestampMs())
+        );
+    }
+    RequestRedraw();
 }
 
-void PlatformWindowGeneric::SetNativeHandle(void* handle) noexcept {
-    m_nativeHandle = handle;
+auto PlatformWindowGeneric::SetTitle(const compat::string_view title) -> void {
+    m_impl->title.assign(title.data(), title.size());
 }
 
-void PlatformWindowGeneric::SetEventCallback(EventCallback callback) {
-    m_eventCallback = std::move(callback);
+auto PlatformWindowGeneric::GetTitle() const noexcept -> compat::string_view {
+    return compat::string_view(m_impl->title.data(), m_impl->title.size());
 }
 
-void PlatformWindowGeneric::PollEvents() {
-    if (m_isClosed) return;
+auto PlatformWindowGeneric::GetNativeHandle() const noexcept -> void* {
+    return m_impl->nativeHandle;
+}
+
+auto PlatformWindowGeneric::SetNativeHandle(void* const handle) noexcept -> void {
+    m_impl->nativeHandle = handle;
+}
+
+auto PlatformWindowGeneric::SetEventCallback(EventCallback callback) -> void {
+    m_impl->eventCallback = std::move(callback);
+}
+
+auto PlatformWindowGeneric::PollEvents() -> void {
+    if (m_impl->isClosed) {
+        return;
+    }
 
     std::vector<RawInputEvent> pendingEvents;
     {
-        std::lock_guard<std::mutex> lock(m_eventMutex);
-        if (!m_eventQueue.empty()) {
-            pendingEvents.swap(m_eventQueue);
+        const std::lock_guard<std::mutex> lock(m_impl->eventMutex);
+        if (!m_impl->eventQueue.empty()) {
+            pendingEvents.swap(m_impl->eventQueue);
         }
     }
 
-    if (m_eventCallback) {
+    if (m_impl->eventCallback) {
         for (const auto& ev : pendingEvents) {
-            m_eventCallback(ev);
-            if (m_isClosed) break;
+            m_impl->eventCallback(ev);
+            if (m_impl->isClosed) {
+                break;
+            }
         }
     }
 
-    if (m_pendingRedraw && m_paintCallback && !m_isClosed) {
-        m_pendingRedraw = false;
-        m_paintCallback();
+    if (m_impl->pendingRedraw && m_impl->paintCallback && !m_impl->isClosed) {
+        m_impl->pendingRedraw = false;
+        m_impl->paintCallback();
     }
 }
 
-bool PlatformWindowGeneric::WaitEvents(int32_t timeoutMs) {
-    if (m_isClosed) return false;
+auto PlatformWindowGeneric::WaitEvents(const std::int32_t timeoutMs) -> bool {
+    if (m_impl->isClosed) {
+        return false;
+    }
 
     {
-        std::unique_lock<std::mutex> lock(m_eventMutex);
-        if (!m_eventQueue.empty() || m_pendingRedraw) {
+        std::unique_lock<std::mutex> lock(m_impl->eventMutex);
+        if (!m_impl->eventQueue.empty() || m_impl->pendingRedraw) {
             lock.unlock();
             PollEvents();
             return true;
         }
 
         if (timeoutMs > 0) {
-            m_eventCv.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this]() {
-                return !m_eventQueue.empty() || m_pendingRedraw || m_isClosed;
+            m_impl->eventCv.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this]() -> bool {
+                return !m_impl->eventQueue.empty() || m_impl->pendingRedraw || m_impl->isClosed;
             });
         } else if (timeoutMs < 0) {
-            m_eventCv.wait(lock, [this]() {
-                return !m_eventQueue.empty() || m_pendingRedraw || m_isClosed;
+            m_impl->eventCv.wait(lock, [this]() -> bool {
+                return !m_impl->eventQueue.empty() || m_impl->pendingRedraw || m_impl->isClosed;
             });
         }
     }
@@ -168,52 +239,60 @@ bool PlatformWindowGeneric::WaitEvents(int32_t timeoutMs) {
     return true;
 }
 
-void PlatformWindowGeneric::WakeUp() {
-    m_eventCv.notify_all();
+auto PlatformWindowGeneric::WakeUp() -> void {
+    m_impl->eventCv.notify_all();
 }
 
-void PlatformWindowGeneric::RequestRedraw() {
-    m_pendingRedraw = true;
-    m_eventCv.notify_all();
+auto PlatformWindowGeneric::RequestRedraw() -> void {
+    m_impl->pendingRedraw = true;
+    m_impl->eventCv.notify_all();
 }
 
-void PlatformWindowGeneric::SetPaintCallback(PaintCallback callback) {
-    m_paintCallback = std::move(callback);
+auto PlatformWindowGeneric::SetPaintCallback(PaintCallback callback) -> void {
+    m_impl->paintCallback = std::move(callback);
 }
 
-void PlatformWindowGeneric::PresentFramebuffer(compat::span<const uint32_t> pixelBuffer, uint32_t width, uint32_t height) {
-    if (pixelBuffer.empty() || width == 0 || height == 0) return;
-
-    size_t pixelCount = static_cast<size_t>(width) * height;
-    if (m_framebuffer.size() != pixelCount) {
-        m_framebuffer.resize(pixelCount);
+auto PlatformWindowGeneric::PresentFramebuffer(
+    const compat::span<const std::uint32_t> pixelBuffer,
+    const std::uint32_t width,
+    const std::uint32_t height
+) -> void {
+    if (pixelBuffer.empty() || width == 0 || height == 0) {
+        return;
     }
 
-    size_t copyCount = std::min(pixelCount, pixelBuffer.size());
-    std::copy(pixelBuffer.data(), pixelBuffer.data() + copyCount, m_framebuffer.data());
+    const std::size_t pixelCount = static_cast<std::size_t>(width) * height;
+    if (m_impl->framebuffer.size() != pixelCount) {
+        m_impl->framebuffer.resize(pixelCount);
+    }
 
-    m_pendingRedraw = false;
+    const std::size_t copyCount = std::min(pixelCount, pixelBuffer.size());
+    std::copy(pixelBuffer.data(), pixelBuffer.data() + copyCount, m_impl->framebuffer.data());
+
+    m_impl->pendingRedraw = false;
 }
 
-void PlatformWindowGeneric::InjectEvent(const RawInputEvent& event) {
-    if (m_isClosed) return;
+auto PlatformWindowGeneric::InjectEvent(const RawInputEvent& event) -> void {
+    if (m_impl->isClosed) {
+        return;
+    }
     {
-        std::lock_guard<std::mutex> lock(m_eventMutex);
-        m_eventQueue.push_back(event);
+        const std::lock_guard<std::mutex> lock(m_impl->eventMutex);
+        m_impl->eventQueue.push_back(event);
     }
-    m_eventCv.notify_all();
+    m_impl->eventCv.notify_all();
 }
 
-compat::span<const uint32_t> PlatformWindowGeneric::GetFramebufferPixels() const noexcept {
-    return compat::span<const uint32_t>(m_framebuffer.data(), m_framebuffer.size());
+auto PlatformWindowGeneric::GetFramebufferPixels() const noexcept -> compat::span<const std::uint32_t> {
+    return compat::span<const std::uint32_t>(m_impl->framebuffer.data(), m_impl->framebuffer.size());
 }
 
-bool PlatformWindowGeneric::HasPendingRedraw() const noexcept {
-    return m_pendingRedraw;
+auto PlatformWindowGeneric::HasPendingRedraw() const noexcept -> bool {
+    return m_impl->pendingRedraw;
 }
 
-void PlatformWindowGeneric::ClearRedrawRequest() noexcept {
-    m_pendingRedraw = false;
+auto PlatformWindowGeneric::ClearRedrawRequest() noexcept -> void {
+    m_impl->pendingRedraw = false;
 }
 
 } // namespace pal

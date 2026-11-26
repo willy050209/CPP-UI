@@ -8,12 +8,12 @@ if(POLICY CMP0091)
 endif()
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
-project(CPPUI VERSION 0.1.0 LANGUAGES CXX C)
+project(CPPUI VERSION 0.2.0 LANGUAGES CXX C)
 
 # -----------------------------------------------------------------------------
-# C++ 標準設定
+# C++23 標準設定 (C++23 Standard Profile)
 # -----------------------------------------------------------------------------
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -23,18 +23,23 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 # -----------------------------------------------------------------------------
-# 編譯器與平台旗標
+# 編譯器與平台旗標 (MSVC /W4 /WX /sdl & Clang -Wall -Wextra -Wpedantic)
 # -----------------------------------------------------------------------------
 if(WIN32)
     add_compile_definitions(UNICODE _UNICODE)
 endif()
 
-if(MSVC)
-    add_compile_options(/W4 /utf-8 /permissive- /Zc:__cplusplus /EHsc /FS)
+if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    add_compile_options(/W4 /WX /utf-8 /permissive- /Zc:__cplusplus /EHsc /FS /sdl)
 elseif(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    # GNU 風格 clang++ 於 Windows 鏈結 MSVC ABI 時，顯式定義 _DLL 避免 MT 標記衝突
-    add_compile_definitions(_DLL)
-    add_compile_options(-Wall -Wextra -Wpedantic)
+    if(MSVC)
+        # clang-cl 驅動程式 (避免傳遞 /Wall 觸發 -Weverything)
+        add_compile_options(/W4 /WX /utf-8 /permissive- /Zc:__cplusplus /EHsc /FS)
+    else()
+        # GNU 風格 clang++ 於 Windows 鏈結 MSVC ABI 時，顯式定義 _DLL 避免 MT 標記衝突
+        add_compile_definitions(_DLL)
+        add_compile_options(-Wall -Wextra -Wpedantic)
+    endif()
 else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
@@ -45,9 +50,16 @@ if(MINGW)
 endif()
 
 # -----------------------------------------------------------------------------
-# AddressSanitizer (ASan) 記憶體安全檢查
+# AddressSanitizer + UBSan 記憶體安全檢查
+# 注意：VS 18 Insiders (MSVC 14.52) /fsanitize=address 存在 DLL_PROCESS_DETACH 死結，
+# 因此僅在 Clang 工具鏈預設啟用 ASan+UBSan；MSVC 請使用 Debug (/RTC1 /sdl) 與 Release (/W4 /WX /sdl)。
 # -----------------------------------------------------------------------------
-option(CPPUI_ENABLE_ASAN "Enable AddressSanitizer (ASan)" ON)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    set(_CPPUI_ASAN_DEFAULT ON)
+else()
+    set(_CPPUI_ASAN_DEFAULT OFF)
+endif()
+option(CPPUI_ENABLE_ASAN "Enable AddressSanitizer/UBSan (Default ON for Clang, OFF for MSVC)" ${_CPPUI_ASAN_DEFAULT})
 set(ASAN_DLL "" CACHE INTERNAL "AddressSanitizer runtime DLL")
 set(ASAN_DLL_DIR "" CACHE INTERNAL "AddressSanitizer runtime DLL directory")
 
@@ -110,9 +122,9 @@ if(CPPUI_ENABLE_ASAN)
                 message(STATUS "AddressSanitizer runtime libraries linked: clang_rt.asan_dynamic-${_CLANG_ARCH}.lib, clang_rt.asan_dynamic_runtime_thunk-${_CLANG_ARCH}.lib")
             endif()
         else()
-            # GNU 風格 clang++ 驅動程式 (由 clang++ 前端統一調度編譯與鏈結)
-            add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
-            add_link_options(-fsanitize=address)
+            # GNU 風格 clang++ 驅動程式 (由 clang++ 前端統一調度 ASan + UBSan 編譯與鏈結)
+            add_compile_options(-fsanitize=address,undefined -O1 -g -fno-omit-frame-pointer)
+            add_link_options(-fsanitize=address,undefined)
             execute_process(
                 COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=clang_rt.asan_dynamic-x86_64.dll
                 OUTPUT_VARIABLE _CLANG_ASAN_DLL
@@ -128,8 +140,8 @@ if(CPPUI_ENABLE_ASAN)
     elseif(MINGW)
         message(STATUS "MinGW GCC does not support AddressSanitizer on Windows; skipping ASan for MinGW.")
     else()
-        add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
-        add_link_options(-fsanitize=address)
+        add_compile_options(-fsanitize=address,undefined -O1 -g -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address,undefined)
     endif()
 endif()
 
@@ -494,7 +506,7 @@ endif()
 # -----------------------------------------------------------------------------
 set(CPACK_PACKAGE_NAME "CppUI")
 set(CPACK_PACKAGE_VENDOR "CPPUI Team")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Modern C++20 Cross-Platform UI Framework")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Modern C++23 Cross-Platform UI Framework")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "CppUI")
 

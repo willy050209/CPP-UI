@@ -1,249 +1,393 @@
+// filepath: src/graphics/Brush.cpp
 /**
  * @file Brush.cpp
- * @brief GDI+ 風格畫刷實作 (SolidBrush, LinearGradientBrush, TextureBrush)
+ * @brief Implementation of SolidBrush, LinearGradientBrush, and TextureBrush using Pimpl compilation firewall.
+ *        GDI+ 風格畫刷實作 (SolidBrush, LinearGradientBrush, TextureBrush)，採用 Pimpl 編譯防火牆與執行緒安全同步。
  */
 
 #include "ui/graphics/Brush.hpp"
 #include "ui/graphics/Bitmap.hpp"
-#include <stdexcept>
 #include <cmath>
+#include <cstdint>
+#include <mutex>
+#include <shared_mutex>
+#include <stdexcept>
+#include <utility>
 
 namespace cppui {
 namespace graphics {
 
 // ==========================================
-// SolidBrush 實作
+// SolidBrush Implementation / SolidBrush 實作
 // ==========================================
 
-SolidBrush::SolidBrush(core::Color color)
-    : m_color(color) {}
+/// <summary>
+/// Private implementation state for SolidBrush.
+/// SolidBrush 之私有實作狀態。
+/// </summary>
+struct SolidBrush::Impl final {
+    // Solid fill color / 純色填色色彩
+    core::Color color{ 0, 0, 0, 255 };
+    // Reader-writer mutex guarding concurrent access / 保護並發存取之讀寫鎖
+    mutable compat::shared_mutex mutex;
+
+    Impl() = default;
+
+    explicit Impl(const core::Color initialColor)
+        : color(initialColor) {}
+
+    Impl(const Impl& other)
+        : color(other.color) {}
+};
+
+SolidBrush::SolidBrush(const core::Color color)
+    : m_impl(std::make_unique<Impl>(color)) {}
 
 SolidBrush::SolidBrush(const SolidBrush& other) {
-    compat::shared_lock<compat::shared_mutex> lock(other.m_mutex);
-    m_color = other.m_color;
-}
-
-SolidBrush::SolidBrush(SolidBrush&& other) noexcept {
-    std::unique_lock<compat::shared_mutex> lock(other.m_mutex);
-    m_color = other.m_color;
-}
-
-SolidBrush& SolidBrush::operator=(const SolidBrush& other) {
-    if (this != &other) {
-        std::unique_lock<compat::shared_mutex> lockThis(m_mutex, std::defer_lock);
-        compat::shared_lock<compat::shared_mutex> lockOther(other.m_mutex, std::defer_lock);
-        std::lock(lockThis, lockOther);
-        m_color = other.m_color;
+    if (other.m_impl) {
+        const compat::shared_lock<compat::shared_mutex> lock(other.m_impl->mutex);
+        m_impl = std::make_unique<Impl>(*other.m_impl);
+    } else {
+        m_impl = std::make_unique<Impl>();
     }
+}
+
+SolidBrush::SolidBrush(SolidBrush&& other) noexcept = default;
+
+auto SolidBrush::operator=(const SolidBrush& other) -> SolidBrush& {
+    if (this == &other) {
+        return *this;
+    }
+    if (!other.m_impl) {
+        m_impl = nullptr;
+        return *this;
+    }
+    if (!m_impl) {
+        const compat::shared_lock<compat::shared_mutex> lockOther(other.m_impl->mutex);
+        m_impl = std::make_unique<Impl>(*other.m_impl);
+        return *this;
+    }
+
+    std::unique_lock<compat::shared_mutex> lockThis(m_impl->mutex, std::defer_lock);
+    compat::shared_lock<compat::shared_mutex> lockOther(other.m_impl->mutex, std::defer_lock);
+    std::lock(lockThis, lockOther);
+    m_impl->color = other.m_impl->color;
     return *this;
 }
 
-SolidBrush& SolidBrush::operator=(SolidBrush&& other) noexcept {
-    if (this != &other) {
-        std::unique_lock<compat::shared_mutex> lockThis(m_mutex, std::defer_lock);
-        std::unique_lock<compat::shared_mutex> lockOther(other.m_mutex, std::defer_lock);
-        std::lock(lockThis, lockOther);
-        m_color = other.m_color;
+auto SolidBrush::operator=(SolidBrush&& other) noexcept -> SolidBrush& = default;
+
+SolidBrush::~SolidBrush() = default;
+
+auto SolidBrush::GetColor() const -> core::Color {
+    if (!m_impl) {
+        return core::Color(0, 0, 0, 255);
     }
-    return *this;
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    return m_impl->color;
 }
 
-core::Color SolidBrush::GetColor() const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    return m_color;
+auto SolidBrush::SetColor(const core::Color color) -> void {
+    if (!m_impl) {
+        return;
+    }
+    const std::unique_lock<compat::shared_mutex> lock(m_impl->mutex);
+    m_impl->color = color;
 }
 
-void SolidBrush::SetColor(core::Color color) {
-    std::unique_lock<compat::shared_mutex> lock(m_mutex);
-    m_color = color;
-}
-
-std::unique_ptr<Brush> SolidBrush::Clone() const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    return std::make_unique<SolidBrush>(m_color);
+auto SolidBrush::Clone() const -> std::unique_ptr<Brush> {
+    if (!m_impl) {
+        return std::make_unique<SolidBrush>(core::Color(0, 0, 0, 255));
+    }
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    return std::make_unique<SolidBrush>(m_impl->color);
 }
 
 // ==========================================
-// LinearGradientBrush 實作
+// LinearGradientBrush Implementation / LinearGradientBrush 實作
 // ==========================================
 
-LinearGradientBrush::LinearGradientBrush(core::Point p1, core::Point p2, core::Color c1, core::Color c2)
-    : m_startPoint(p1), m_endPoint(p2), m_startColor(c1), m_endColor(c2) {}
+/// <summary>
+/// Private implementation state for LinearGradientBrush.
+/// LinearGradientBrush 之私有實作狀態。
+/// </summary>
+struct LinearGradientBrush::Impl final {
+    // Gradient start coordinate / 漸層起始座標
+    core::Point startPoint{};
+    // Gradient end coordinate / 漸層終止座標
+    core::Point endPoint{};
+    // Gradient start color / 起始色彩
+    core::Color startColor{ 0, 0, 0, 255 };
+    // Gradient end color / 終止色彩
+    core::Color endColor{ 0, 0, 0, 255 };
+    // Reader-writer mutex guarding concurrent access / 保護並發存取之讀寫鎖
+    mutable compat::shared_mutex mutex;
 
-LinearGradientBrush::LinearGradientBrush(const core::Rect& rect, core::Color c1, core::Color c2, float angleDegrees)
-    : m_startColor(c1), m_endColor(c2) {
-    float rad = angleDegrees * 3.14159265358979323846f / 180.0f;
-    float cosA = std::cos(rad);
-    float sinA = std::sin(rad);
+    Impl() = default;
 
-    float cx = rect.x + rect.width * 0.5f;
-    float cy = rect.y + rect.height * 0.5f;
-    float hx = rect.width * 0.5f;
-    float hy = rect.height * 0.5f;
+    Impl(const core::Point p1, const core::Point p2, const core::Color c1, const core::Color c2)
+        : startPoint(p1), endPoint(p2), startColor(c1), endColor(c2) {}
 
-    m_startPoint = core::Point(cx - hx * cosA, cy - hy * sinA);
-    m_endPoint   = core::Point(cx + hx * cosA, cy + hy * sinA);
+    Impl(const Impl& other)
+        : startPoint(other.startPoint)
+        , endPoint(other.endPoint)
+        , startColor(other.startColor)
+        , endColor(other.endColor) {}
+};
+
+LinearGradientBrush::LinearGradientBrush(
+    const core::Point p1,
+    const core::Point p2,
+    const core::Color c1,
+    const core::Color c2
+) : m_impl(std::make_unique<Impl>(p1, p2, c1, c2)) {}
+
+LinearGradientBrush::LinearGradientBrush(
+    const core::Rect& rect,
+    const core::Color c1,
+    const core::Color c2,
+    const float angleDegrees
+) {
+    const float rad = angleDegrees * 3.14159265358979323846f / 180.0f;
+    const float cosA = std::cos(rad);
+    const float sinA = std::sin(rad);
+
+    const float cx = rect.x + rect.width * 0.5f;
+    const float cy = rect.y + rect.height * 0.5f;
+    const float hx = rect.width * 0.5f;
+    const float hy = rect.height * 0.5f;
+
+    const core::Point startPt(cx - hx * cosA, cy - hy * sinA);
+    const core::Point endPt(cx + hx * cosA, cy + hy * sinA);
+    m_impl = std::make_unique<Impl>(startPt, endPt, c1, c2);
 }
 
 LinearGradientBrush::LinearGradientBrush(const LinearGradientBrush& other) {
-    compat::shared_lock<compat::shared_mutex> lock(other.m_mutex);
-    m_startPoint = other.m_startPoint;
-    m_endPoint   = other.m_endPoint;
-    m_startColor = other.m_startColor;
-    m_endColor   = other.m_endColor;
-}
-
-LinearGradientBrush::LinearGradientBrush(LinearGradientBrush&& other) noexcept {
-    std::unique_lock<compat::shared_mutex> lock(other.m_mutex);
-    m_startPoint = other.m_startPoint;
-    m_endPoint   = other.m_endPoint;
-    m_startColor = other.m_startColor;
-    m_endColor   = other.m_endColor;
-}
-
-LinearGradientBrush& LinearGradientBrush::operator=(const LinearGradientBrush& other) {
-    if (this != &other) {
-        std::unique_lock<compat::shared_mutex> lockThis(m_mutex, std::defer_lock);
-        compat::shared_lock<compat::shared_mutex> lockOther(other.m_mutex, std::defer_lock);
-        std::lock(lockThis, lockOther);
-        m_startPoint = other.m_startPoint;
-        m_endPoint   = other.m_endPoint;
-        m_startColor = other.m_startColor;
-        m_endColor   = other.m_endColor;
+    if (other.m_impl) {
+        const compat::shared_lock<compat::shared_mutex> lock(other.m_impl->mutex);
+        m_impl = std::make_unique<Impl>(*other.m_impl);
+    } else {
+        m_impl = std::make_unique<Impl>();
     }
+}
+
+LinearGradientBrush::LinearGradientBrush(LinearGradientBrush&& other) noexcept = default;
+
+auto LinearGradientBrush::operator=(const LinearGradientBrush& other) -> LinearGradientBrush& {
+    if (this == &other) {
+        return *this;
+    }
+    if (!other.m_impl) {
+        m_impl = nullptr;
+        return *this;
+    }
+    if (!m_impl) {
+        const compat::shared_lock<compat::shared_mutex> lockOther(other.m_impl->mutex);
+        m_impl = std::make_unique<Impl>(*other.m_impl);
+        return *this;
+    }
+
+    std::unique_lock<compat::shared_mutex> lockThis(m_impl->mutex, std::defer_lock);
+    compat::shared_lock<compat::shared_mutex> lockOther(other.m_impl->mutex, std::defer_lock);
+    std::lock(lockThis, lockOther);
+
+    m_impl->startPoint = other.m_impl->startPoint;
+    m_impl->endPoint   = other.m_impl->endPoint;
+    m_impl->startColor = other.m_impl->startColor;
+    m_impl->endColor   = other.m_impl->endColor;
     return *this;
 }
 
-LinearGradientBrush& LinearGradientBrush::operator=(LinearGradientBrush&& other) noexcept {
-    if (this != &other) {
-        std::unique_lock<compat::shared_mutex> lockThis(m_mutex, std::defer_lock);
-        std::unique_lock<compat::shared_mutex> lockOther(other.m_mutex, std::defer_lock);
-        std::lock(lockThis, lockOther);
-        m_startPoint = other.m_startPoint;
-        m_endPoint   = other.m_endPoint;
-        m_startColor = other.m_startColor;
-        m_endColor   = other.m_endColor;
+auto LinearGradientBrush::operator=(LinearGradientBrush&& other) noexcept -> LinearGradientBrush& = default;
+
+LinearGradientBrush::~LinearGradientBrush() = default;
+
+auto LinearGradientBrush::GetStartPoint() const -> core::Point {
+    if (!m_impl) {
+        return core::Point{};
     }
-    return *this;
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    return m_impl->startPoint;
 }
 
-core::Point LinearGradientBrush::GetStartPoint() const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    return m_startPoint;
+auto LinearGradientBrush::SetStartPoint(const core::Point p) -> void {
+    if (!m_impl) {
+        return;
+    }
+    const std::unique_lock<compat::shared_mutex> lock(m_impl->mutex);
+    m_impl->startPoint = p;
 }
 
-void LinearGradientBrush::SetStartPoint(core::Point p) {
-    std::unique_lock<compat::shared_mutex> lock(m_mutex);
-    m_startPoint = p;
+auto LinearGradientBrush::GetEndPoint() const -> core::Point {
+    if (!m_impl) {
+        return core::Point{};
+    }
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    return m_impl->endPoint;
 }
 
-core::Point LinearGradientBrush::GetEndPoint() const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    return m_endPoint;
+auto LinearGradientBrush::SetEndPoint(const core::Point p) -> void {
+    if (!m_impl) {
+        return;
+    }
+    const std::unique_lock<compat::shared_mutex> lock(m_impl->mutex);
+    m_impl->endPoint = p;
 }
 
-void LinearGradientBrush::SetEndPoint(core::Point p) {
-    std::unique_lock<compat::shared_mutex> lock(m_mutex);
-    m_endPoint = p;
+auto LinearGradientBrush::GetStartColor() const -> core::Color {
+    if (!m_impl) {
+        return core::Color(0, 0, 0, 255);
+    }
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    return m_impl->startColor;
 }
 
-core::Color LinearGradientBrush::GetStartColor() const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    return m_startColor;
+auto LinearGradientBrush::SetStartColor(const core::Color c) -> void {
+    if (!m_impl) {
+        return;
+    }
+    const std::unique_lock<compat::shared_mutex> lock(m_impl->mutex);
+    m_impl->startColor = c;
 }
 
-void LinearGradientBrush::SetStartColor(core::Color c) {
-    std::unique_lock<compat::shared_mutex> lock(m_mutex);
-    m_startColor = c;
+auto LinearGradientBrush::GetEndColor() const -> core::Color {
+    if (!m_impl) {
+        return core::Color(0, 0, 0, 255);
+    }
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    return m_impl->endColor;
 }
 
-core::Color LinearGradientBrush::GetEndColor() const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    return m_endColor;
+auto LinearGradientBrush::SetEndColor(const core::Color c) -> void {
+    if (!m_impl) {
+        return;
+    }
+    const std::unique_lock<compat::shared_mutex> lock(m_impl->mutex);
+    m_impl->endColor = c;
 }
 
-void LinearGradientBrush::SetEndColor(core::Color c) {
-    std::unique_lock<compat::shared_mutex> lock(m_mutex);
-    m_endColor = c;
+auto LinearGradientBrush::Clone() const -> std::unique_ptr<Brush> {
+    if (!m_impl) {
+        return std::make_unique<LinearGradientBrush>(core::Point{}, core::Point{}, core::Color{}, core::Color{});
+    }
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    return std::make_unique<LinearGradientBrush>(
+        m_impl->startPoint,
+        m_impl->endPoint,
+        m_impl->startColor,
+        m_impl->endColor
+    );
 }
 
-std::unique_ptr<Brush> LinearGradientBrush::Clone() const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    return std::make_unique<LinearGradientBrush>(m_startPoint, m_endPoint, m_startColor, m_endColor);
-}
-
-/// <summary>
-/// 計算二維座標點於此線性漸層定義下的色彩插值結果。
-/// </summary>
-/// <param name="pt">二維空間座標點。</param>
-/// <returns>插值計算後之 Color。</returns>
-core::Color LinearGradientBrush::GetColorAt(core::Point pt) const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    float dx = m_endPoint.x - m_startPoint.x;
-    float dy = m_endPoint.y - m_startPoint.y;
-    float lenSq = dx * dx + dy * dy;
+auto LinearGradientBrush::GetColorAt(const core::Point pt) const -> core::Color {
+    if (!m_impl) {
+        return core::Color(0, 0, 0, 255);
+    }
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    const float dx = m_impl->endPoint.x - m_impl->startPoint.x;
+    const float dy = m_impl->endPoint.y - m_impl->startPoint.y;
+    const float lenSq = dx * dx + dy * dy;
     if (lenSq <= 0.00001f) {
-        return m_startColor;
+        return m_impl->startColor;
     }
-    float t = ((pt.x - m_startPoint.x) * dx + (pt.y - m_startPoint.y) * dy) / lenSq;
-    t = compat::clamp(t, 0.0f, 1.0f);
+    const float rawT = ((pt.x - m_impl->startPoint.x) * dx + (pt.y - m_impl->startPoint.y) * dy) / lenSq;
+    const float t = compat::clamp(rawT, 0.0f, 1.0f);
 
-    uint8_t a = static_cast<uint8_t>(static_cast<float>(m_startColor.a) + t * (static_cast<float>(m_endColor.a) - static_cast<float>(m_startColor.a)));
-    uint8_t r = static_cast<uint8_t>(static_cast<float>(m_startColor.r) + t * (static_cast<float>(m_endColor.r) - static_cast<float>(m_startColor.r)));
-    uint8_t g = static_cast<uint8_t>(static_cast<float>(m_startColor.g) + t * (static_cast<float>(m_endColor.g) - static_cast<float>(m_startColor.g)));
-    uint8_t b = static_cast<uint8_t>(static_cast<float>(m_startColor.b) + t * (static_cast<float>(m_endColor.b) - static_cast<float>(m_startColor.b)));
+    const std::uint8_t a = static_cast<std::uint8_t>(
+        static_cast<float>(m_impl->startColor.a) + t * (static_cast<float>(m_impl->endColor.a) - static_cast<float>(m_impl->startColor.a))
+    );
+    const std::uint8_t r = static_cast<std::uint8_t>(
+        static_cast<float>(m_impl->startColor.r) + t * (static_cast<float>(m_impl->endColor.r) - static_cast<float>(m_impl->startColor.r))
+    );
+    const std::uint8_t g = static_cast<std::uint8_t>(
+        static_cast<float>(m_impl->startColor.g) + t * (static_cast<float>(m_impl->endColor.g) - static_cast<float>(m_impl->startColor.g))
+    );
+    const std::uint8_t b = static_cast<std::uint8_t>(
+        static_cast<float>(m_impl->startColor.b) + t * (static_cast<float>(m_impl->endColor.b) - static_cast<float>(m_impl->startColor.b))
+    );
     return core::Color(r, g, b, a);
 }
 
 // ==========================================
-// TextureBrush 實作
+// TextureBrush Implementation / TextureBrush 實作
 // ==========================================
 
-TextureBrush::TextureBrush(std::shared_ptr<Bitmap> image)
-    : m_image(image) {
+/// <summary>
+/// Private implementation state for TextureBrush.
+/// TextureBrush 之私有實作狀態。
+/// </summary>
+struct TextureBrush::Impl final {
+    // Shared pointer to texture bitmap / 材質點陣圖共享指標
+    std::shared_ptr<Bitmap> image;
+    // Reader-writer mutex guarding concurrent access / 保護並發存取之讀寫鎖
+    mutable compat::shared_mutex mutex;
+
+    explicit Impl(std::shared_ptr<Bitmap> initialImage)
+        : image(std::move(initialImage)) {}
+
+    Impl(const Impl& other)
+        : image(other.image) {}
+};
+
+TextureBrush::TextureBrush(std::shared_ptr<Bitmap> image) {
+    // Fail-fast parameter validation / 快速失敗參數驗證
     if (!image) {
         throw std::invalid_argument("TextureBrush image cannot be null.");
     }
+    m_impl = std::make_unique<Impl>(std::move(image));
 }
 
 TextureBrush::TextureBrush(const TextureBrush& other) {
-    compat::shared_lock<compat::shared_mutex> lock(other.m_mutex);
-    m_image = other.m_image;
-}
-
-TextureBrush::TextureBrush(TextureBrush&& other) noexcept {
-    std::unique_lock<compat::shared_mutex> lock(other.m_mutex);
-    m_image = std::move(other.m_image);
-}
-
-TextureBrush& TextureBrush::operator=(const TextureBrush& other) {
-    if (this != &other) {
-        std::unique_lock<compat::shared_mutex> lockThis(m_mutex, std::defer_lock);
-        compat::shared_lock<compat::shared_mutex> lockOther(other.m_mutex, std::defer_lock);
-        std::lock(lockThis, lockOther);
-        m_image = other.m_image;
+    if (other.m_impl) {
+        const compat::shared_lock<compat::shared_mutex> lock(other.m_impl->mutex);
+        m_impl = std::make_unique<Impl>(*other.m_impl);
     }
+}
+
+TextureBrush::TextureBrush(TextureBrush&& other) noexcept = default;
+
+auto TextureBrush::operator=(const TextureBrush& other) -> TextureBrush& {
+    if (this == &other) {
+        return *this;
+    }
+    if (!other.m_impl) {
+        m_impl = nullptr;
+        return *this;
+    }
+    if (!m_impl) {
+        const compat::shared_lock<compat::shared_mutex> lockOther(other.m_impl->mutex);
+        m_impl = std::make_unique<Impl>(*other.m_impl);
+        return *this;
+    }
+
+    std::unique_lock<compat::shared_mutex> lockThis(m_impl->mutex, std::defer_lock);
+    compat::shared_lock<compat::shared_mutex> lockOther(other.m_impl->mutex, std::defer_lock);
+    std::lock(lockThis, lockOther);
+    m_impl->image = other.m_impl->image;
     return *this;
 }
 
-TextureBrush& TextureBrush::operator=(TextureBrush&& other) noexcept {
-    if (this != &other) {
-        std::unique_lock<compat::shared_mutex> lockThis(m_mutex, std::defer_lock);
-        std::unique_lock<compat::shared_mutex> lockOther(other.m_mutex, std::defer_lock);
-        std::lock(lockThis, lockOther);
-        m_image = std::move(other.m_image);
+auto TextureBrush::operator=(TextureBrush&& other) noexcept -> TextureBrush& = default;
+
+TextureBrush::~TextureBrush() = default;
+
+auto TextureBrush::GetImage() const -> std::shared_ptr<Bitmap> {
+    if (!m_impl) {
+        return nullptr;
     }
-    return *this;
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    return m_impl->image;
 }
 
-std::shared_ptr<Bitmap> TextureBrush::GetImage() const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    return m_image;
-}
-
-std::unique_ptr<Brush> TextureBrush::Clone() const {
-    compat::shared_lock<compat::shared_mutex> lock(m_mutex);
-    return std::make_unique<TextureBrush>(m_image);
+auto TextureBrush::Clone() const -> std::unique_ptr<Brush> {
+    if (!m_impl) {
+        throw std::invalid_argument("Cannot clone uninitialized TextureBrush.");
+    }
+    const compat::shared_lock<compat::shared_mutex> lock(m_impl->mutex);
+    if (!m_impl->image) {
+        throw std::invalid_argument("Cannot clone TextureBrush with null image.");
+    }
+    return std::make_unique<TextureBrush>(m_impl->image);
 }
 
 } // namespace graphics

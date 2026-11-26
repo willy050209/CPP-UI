@@ -1,7 +1,13 @@
+// filepath: include/ui/Designer.hpp
 /**
  * @file Designer.hpp
- * @brief CPPUI Visual Form Designer 視覺化表單生成器頂層總括標頭檔 (Master Umbrella Header)
- * 使用者引入本標頭檔即可使用 Designer 提供的所有 AST 領域模型、屬性元資料、Undo/Redo 狀態機與序列化功能。
+ * @brief Top-level umbrella header for the CPPUI Visual Form Designer.
+ *        Including this header exposes all AST domain models, property metadata,
+ *        undo/redo command state machine, serialization, codegen, surface,
+ *        inspector, preview, and project export APIs.
+ *        CPPUI Visual Form Designer 視覺化表單生成器頂層總括標頭檔 (Master Umbrella Header)。
+ *        使用者引入本標頭檔即可使用 Designer 提供的所有 AST 領域模型、屬性元資料、
+ *        Undo/Redo 狀態機、序列化、程式碼生成、畫布與專案匯出功能。
  */
 
 #pragma once

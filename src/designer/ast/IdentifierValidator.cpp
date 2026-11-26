@@ -1,19 +1,24 @@
+// filepath: src/designer/ast/IdentifierValidator.cpp
 /**
  * @file IdentifierValidator.cpp
- * @brief C++ 識別字合法性、關鍵字防護與命名消歧義實作
+ * @brief Implementation of C++ identifier validation, keyword protection, and name disambiguation.
+ *        C++ 識別字合法性、關鍵字防護與命名消歧義實作。
  */
 
 #include "ui/designer/ast/IdentifierValidator.hpp"
 #include "ui/designer/ast/FormDocumentNode.hpp"
-#include <unordered_set>
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <unordered_set>
+#include <utility>
 
 namespace cppui {
 namespace designer {
 
 namespace {
 
-const std::unordered_set<std::string>& GetCppKeywords() {
+static auto getCppKeywords() -> const std::unordered_set<std::string>& {
     static const std::unordered_set<std::string> s_keywords = {
         "alignas", "alignof", "and", "and_eq", "asm", "atomic_cancel", "atomic_commit",
         "atomic_noexcept", "auto", "bitand", "bitor", "bool", "break", "case", "catch",
@@ -33,7 +38,7 @@ const std::unordered_set<std::string>& GetCppKeywords() {
     return s_keywords;
 }
 
-const std::unordered_set<std::string>& GetFrameworkReservedMembers() {
+static auto getFrameworkReservedMembers() -> const std::unordered_set<std::string>& {
     static const std::unordered_set<std::string> s_reserved = {
         "SetTitle", "GetTitle", "SetSize", "GetSize", "Show", "Close",
         "OnPaint", "OnKeyDown", "OnKeyUp", "OnPointerPressed", "OnPointerReleased",
@@ -44,20 +49,28 @@ const std::unordered_set<std::string>& GetFrameworkReservedMembers() {
     return s_reserved;
 }
 
-void CheckNodeUniqueness(const WidgetNode* node, compat::string_view name, compat::string_view excludeUuid, bool& isUnique) {
-    if (!node || !isUnique) {
-        return;
+// Pure recursive check ensuring no node in the subtree uses the candidate name
+// 純遞迴檢查以確保子樹中無節點重複使用候選名稱
+static auto isNodeNameUnique(
+    const WidgetNode* node,
+    const compat::string_view name,
+    const compat::string_view excludeUuid
+) noexcept -> bool {
+    if (!node) {
+        return true;
     }
     if (node->GetName() == name && node->GetUuid() != excludeUuid) {
-        isUnique = false;
-        return;
+        return false;
     }
-    for (const auto& child : node->GetChildren()) {
-        CheckNodeUniqueness(child.get(), name, excludeUuid, isUnique);
-    }
+    return compat::ranges::all_of(
+        node->GetChildren(),
+        [name, excludeUuid](const std::unique_ptr<WidgetNode>& child) noexcept -> bool {
+            return isNodeNameUnique(child.get(), name, excludeUuid);
+        }
+    );
 }
 
-std::string GetBaseNameForType(NodeType type) {
+static auto getBaseNameForType(const NodeType type) -> std::string {
     switch (type) {
         case NodeType::Canvas:                 return "canvas";
         case NodeType::StackPanel:             return "stackPanel";
@@ -87,9 +100,23 @@ std::string GetBaseNameForType(NodeType type) {
     }
 }
 
+// Tail-recursive unique name generator with counter accumulator
+// 帶計數器累加器之尾遞迴唯一名稱產生器
+static auto generateUniqueNameLoop(
+    const FormDocumentNode& doc,
+    const std::string& base,
+    const std::int32_t counter
+) -> std::string {
+    std::string candidate = base + std::to_string(counter);
+    if (IdentifierValidator::IsUniqueInDocument(doc, candidate)) {
+        return candidate;
+    }
+    return generateUniqueNameLoop(doc, base, counter + 1);
+}
+
 } // anonymous namespace
 
-compat::expected<void, DesignerError> IdentifierValidator::ValidateIdentifier(compat::string_view name) noexcept {
+auto IdentifierValidator::ValidateIdentifier(const compat::string_view name) -> compat::expected<void, DesignerError> {
     if (name.empty()) {
         DesignerError err;
         err.code = DesignerErrorCode::InvalidIdentifier;
@@ -97,38 +124,39 @@ compat::expected<void, DesignerError> IdentifierValidator::ValidateIdentifier(co
         return compat::unexpected(std::move(err));
     }
 
-    // 1. 首字元必須為字母或底線
-    char first = name.front();
-    if (!std::isalpha(static_cast<unsigned char>(first)) && first != '_') {
+    // 1. First character must be a letter or underscore / 首字元必須為字母或底線
+    const char first = name.front();
+    if (!std::isalpha(static_cast<std::uint8_t>(first)) && first != '_') {
         DesignerError err;
         err.code = DesignerErrorCode::InvalidIdentifier;
         err.message = "Identifier must start with a letter or an underscore";
         return compat::unexpected(std::move(err));
     }
 
-    // 2. 後續字元必須為英數字或底線
-    for (size_t i = 1; i < name.size(); ++i) {
-        char ch = name[i];
-        if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '_') {
-            DesignerError err;
-            err.code = DesignerErrorCode::InvalidIdentifier;
-            err.message = "Identifier contains invalid character: " + std::string(1, ch);
-            return compat::unexpected(std::move(err));
-        }
+    // 2. Subsequent characters must be alphanumeric or underscore / 後續字元必須為英數字或底線
+    const auto tail = name.substr(1);
+    const auto invalidIt = compat::ranges::find_if(tail, [](const char ch) noexcept -> bool {
+        return !std::isalnum(static_cast<std::uint8_t>(ch)) && ch != '_';
+    });
+    if (invalidIt != tail.end()) {
+        DesignerError err;
+        err.code = DesignerErrorCode::InvalidIdentifier;
+        err.message = "Identifier contains invalid character: " + std::string(1, *invalidIt);
+        return compat::unexpected(std::move(err));
     }
 
-    std::string nameStr(name);
+    const std::string nameStr(name);
 
-    // 3. 檢查是否與 C++ 關鍵字衝突
-    if (GetCppKeywords().count(nameStr) > 0) {
+    // 3. Check collision against C++ keywords / 檢查是否與 C++ 關鍵字衝突
+    if (getCppKeywords().count(nameStr) > 0) {
         DesignerError err;
         err.code = DesignerErrorCode::ReservedKeywordCollision;
         err.message = "Identifier '" + nameStr + "' collides with a C++ reserved keyword";
         return compat::unexpected(std::move(err));
     }
 
-    // 4. 檢查是否與 CppUI 核心成員衝突
-    if (GetFrameworkReservedMembers().count(nameStr) > 0) {
+    // 4. Check collision against CppUI core members / 檢查是否與 CppUI 核心成員衝突
+    if (getFrameworkReservedMembers().count(nameStr) > 0) {
         DesignerError err;
         err.code = DesignerErrorCode::FrameworkMemberCollision;
         err.message = "Identifier '" + nameStr + "' collides with a CppUI framework member method";
@@ -138,33 +166,24 @@ compat::expected<void, DesignerError> IdentifierValidator::ValidateIdentifier(co
     return {};
 }
 
-bool IdentifierValidator::IsUniqueInDocument(
+auto IdentifierValidator::IsUniqueInDocument(
     const FormDocumentNode& doc,
-    compat::string_view name,
-    compat::string_view excludeUuid
-) noexcept {
+    const compat::string_view name,
+    const compat::string_view excludeUuid
+) noexcept -> bool {
     const WidgetNode* root = doc.GetRoot();
     if (!root) {
         return true;
     }
-    bool isUnique = true;
-    CheckNodeUniqueness(root, name, excludeUuid, isUnique);
-    return isUnique;
+    return isNodeNameUnique(root, name, excludeUuid);
 }
 
-std::string IdentifierValidator::GenerateUniqueName(
+auto IdentifierValidator::GenerateUniqueName(
     const FormDocumentNode& doc,
-    NodeType type
-) {
-    std::string base = GetBaseNameForType(type);
-    int32_t counter = 1;
-    while (true) {
-        std::string candidate = base + std::to_string(counter);
-        if (IsUniqueInDocument(doc, candidate)) {
-            return candidate;
-        }
-        counter++;
-    }
+    const NodeType type
+) -> std::string {
+    const std::string base = getBaseNameForType(type);
+    return generateUniqueNameLoop(doc, base, 1);
 }
 
 } // namespace designer

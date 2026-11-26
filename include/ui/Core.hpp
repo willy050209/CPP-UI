@@ -1,6 +1,10 @@
+// filepath: include/ui/Core.hpp
 /**
  * @file Core.hpp
- * @brief 核心基礎型別、幾何資料結構 (Point, Size, Rect, Thickness, Color)、視覺節點與生命週期權杖聚合標頭檔
+ * @brief Aggregate header for core foundational types, geometric primitives
+ *        (Point, Size, Rect, Thickness, Color), visual nodes, and lifetime tokens.
+ *        核心基礎型別、幾何資料結構 (Point, Size, Rect, Thickness, Color)、
+ *        視覺節點與生命週期權杖聚合標頭檔。
  */
 
 #pragma once

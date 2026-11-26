@@ -1,14 +1,20 @@
-/*
- * File: PlatformWindowWin32.cpp
- * Purpose: Implements the native Win32 PlatformWindow for message dispatching,
- *          DPI awareness, and frame presentation.
+// filepath: src/pal/win32/PlatformWindowWin32.cpp
+/**
+ * @file PlatformWindowWin32.cpp
+ * @brief Implements the native Win32 PlatformWindow for message dispatching,
+ *        DPI awareness, IME composition, and DIB frame presentation.
+ *        實作原生 Win32 平台視窗，負責訊息派發、DPI 感知、IME 組字與幀緩衝區呈現。
  */
 
 #ifdef _WIN32
 
 #include "PlatformWindowWin32.hpp"
 #include "ui/pal/PlatformWindowFactory.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 #include <windowsx.h>
 #include <shellscalingapi.h>
 #include <imm.h>
@@ -18,43 +24,80 @@ namespace pal {
 namespace win32 {
 
 namespace {
-    const wchar_t* WINDOW_CLASS_NAME = L"CPPUI_PlatformWindowClass";
-    const UINT WM_APP_DISPATCH = WM_APP + 101;
-    bool g_classRegistered = false;
 
-    void EnableHighDpiAwareness() {
-        static bool s_dpiConfigured = false;
-        if (!s_dpiConfigured) {
-            s_dpiConfigured = true;
-            // 優先嘗試 Per-Monitor V2
-            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        }
-    }
+// Registered Win32 window class name / 註冊的 Win32 視窗類別名稱
+constexpr const wchar_t* WINDOW_CLASS_NAME = L"CPPUI_PlatformWindowClass";
+// Custom message used to wake WaitEvents / 用於喚醒 WaitEvents 的自訂訊息
+constexpr UINT WM_APP_DISPATCH = WM_APP + 101;
+// Tracks whether the Win32 window class has been registered / 追蹤視窗類別是否已完成註冊
+bool g_classRegistered = false;
 
-    std::wstring Utf8ToUtf16(compat::string_view utf8Str) {
-        if (utf8Str.empty()) return L"";
-        int32_t len = MultiByteToWideChar(CP_UTF8, 0, utf8Str.data(), static_cast<int32_t>(utf8Str.length()), nullptr, 0);
-        if (len <= 0) return L"";
-        std::wstring result(len, L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, utf8Str.data(), static_cast<int32_t>(utf8Str.length()), &result[0], len);
-        return result;
+/// <summary>
+/// Enables Per-Monitor V2 DPI awareness once per process.
+/// 每個行程執行一次以啟用 Per-Monitor V2 高 DPI 感知模式。
+/// </summary>
+static auto EnableHighDpiAwareness() -> void {
+    static bool s_dpiConfigured = false;
+    if (!s_dpiConfigured) {
+        s_dpiConfigured = true;
+        // Prefer Per-Monitor V2 DPI awareness / 優先嘗試 Per-Monitor V2
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
+}
 
-    std::string Utf16ToUtf8(compat::span<const wchar_t> wideStr) {
-        if (wideStr.empty()) return "";
-        int32_t len = WideCharToMultiByte(CP_UTF8, 0, wideStr.data(), static_cast<int32_t>(wideStr.size()), nullptr, 0, nullptr, nullptr);
-        if (len <= 0) return "";
-        std::string result(static_cast<size_t>(len), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, wideStr.data(), static_cast<int32_t>(wideStr.size()), &result[0], len, nullptr, nullptr);
-        return result;
+/// <summary>
+/// Converts a UTF-8 string view to a UTF-16 std::wstring.
+/// 將 UTF-8 字串視圖轉換為 UTF-16 寬字串。
+/// </summary>
+/// <param name="utf8Str">Input UTF-8 string view. / 輸入 UTF-8 字串視圖。</param>
+/// <returns>Converted UTF-16 string. / 轉換後的 UTF-16 字串。</returns>
+static auto Utf8ToUtf16(const compat::string_view utf8Str) -> std::wstring {
+    if (utf8Str.empty()) {
+        return L"";
     }
+    const int len = MultiByteToWideChar(
+        CP_UTF8, 0, utf8Str.data(), static_cast<int>(utf8Str.length()), nullptr, 0
+    );
+    if (len <= 0) {
+        return L"";
+    }
+    std::wstring result(static_cast<std::size_t>(len), L'\0');
+    MultiByteToWideChar(
+        CP_UTF8, 0, utf8Str.data(), static_cast<int>(utf8Str.length()), &result[0], len
+    );
+    return result;
+}
+
+/// <summary>
+/// Converts a UTF-16 wide character span to a UTF-8 std::string.
+/// 將 UTF-16 寬字元區間轉換為 UTF-8 字串。
+/// </summary>
+/// <param name="wideStr">Input UTF-16 span. / 輸入 UTF-16 區間。</param>
+/// <returns>Converted UTF-8 string. / 轉換後的 UTF-8 字串。</returns>
+static auto Utf16ToUtf8(const compat::span<const wchar_t> wideStr) -> std::string {
+    if (wideStr.empty()) {
+        return "";
+    }
+    const int len = WideCharToMultiByte(
+        CP_UTF8, 0, wideStr.data(), static_cast<int>(wideStr.size()), nullptr, 0, nullptr, nullptr
+    );
+    if (len <= 0) {
+        return "";
+    }
+    std::string result(static_cast<std::size_t>(len), '\0');
+    WideCharToMultiByte(
+        CP_UTF8, 0, wideStr.data(), static_cast<int>(wideStr.size()), &result[0], len, nullptr, nullptr
+    );
+    return result;
+}
+
 } // namespace
 
 PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
     : m_width(desc.width), m_height(desc.height) {
     EnableHighDpiAwareness();
 
-    HINSTANCE hInstance = GetModuleHandleW(nullptr);
+    const HINSTANCE hInstance = GetModuleHandleW(nullptr);
 
     if (!g_classRegistered) {
         WNDCLASSEXW wc = {};
@@ -63,7 +106,9 @@ PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
         wc.lpfnWndProc = PlatformWindowWin32::WndProcThunk;
         wc.hInstance = hInstance;
         wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
-        wc.hbrBackground = nullptr; // 避免 GDI 閃爍白屏，由後端完全覆蓋繪製
+        // Avoid white flash by letting the render backend paint the full surface
+        // 避免 GDI 閃爍白屏，由後端完全覆蓋繪製
+        wc.hbrBackground = nullptr;
         wc.lpszClassName = WINDOW_CLASS_NAME;
 
         RegisterClassExW(&wc);
@@ -78,12 +123,15 @@ PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
         style = WS_POPUP;
     }
 
+    // Probe initial system DPI and convert logical DIPs to physical pixels
     // 探測初始系統 DPI 並將邏輯 DIP 換算為物理像素
     UINT initDpi = 96;
-    typedef UINT(WINAPI* PFN_GetDpiForSystem)(void);
-    HMODULE hUser32 = GetModuleHandleW(L"user32.dll");
+    using PFN_GetDpiForSystem = UINT(WINAPI*)();
+    const HMODULE hUser32 = GetModuleHandleW(L"user32.dll");
     if (hUser32) {
-        auto pfnGetDpiForSystem = reinterpret_cast<PFN_GetDpiForSystem>(GetProcAddress(hUser32, "GetDpiForSystem"));
+        const auto pfnGetDpiForSystem = reinterpret_cast<PFN_GetDpiForSystem>(
+            GetProcAddress(hUser32, "GetDpiForSystem")
+        );
         if (pfnGetDpiForSystem) {
             initDpi = pfnGetDpiForSystem();
         }
@@ -91,28 +139,29 @@ PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
     m_dpiScale = (initDpi > 0) ? (static_cast<float>(initDpi) / 96.0f) : 1.0f;
     m_coordTransform.SetDpiScale(m_dpiScale);
 
-    uint32_t physW = static_cast<uint32_t>(std::round(static_cast<float>(desc.width) * m_dpiScale));
-    uint32_t physH = static_cast<uint32_t>(std::round(static_cast<float>(desc.height) * m_dpiScale));
+    const std::uint32_t physW = static_cast<std::uint32_t>(std::round(static_cast<float>(desc.width) * m_dpiScale));
+    const std::uint32_t physH = static_cast<std::uint32_t>(std::round(static_cast<float>(desc.height) * m_dpiScale));
     m_width = physW;
     m_height = physH;
 
+    // Compute outer window rectangle matching desired client physical dimensions
     // 計算符合客戶區物理寬高的視窗幾何邊界
     RECT rc = { 0, 0, static_cast<LONG>(m_width), static_cast<LONG>(m_height) };
     AdjustWindowRectEx(&rc, style, FALSE, 0);
 
-    int32_t windowWidth = rc.right - rc.left;
-    int32_t windowHeight = rc.bottom - rc.top;
+    const int windowWidth = rc.right - rc.left;
+    const int windowHeight = rc.bottom - rc.top;
 
-    int32_t posX = CW_USEDEFAULT;
-    int32_t posY = CW_USEDEFAULT;
+    int posX = CW_USEDEFAULT;
+    int posY = CW_USEDEFAULT;
     if (desc.centerScreen) {
-        int32_t screenW = GetSystemMetrics(SM_CXSCREEN);
-        int32_t screenH = GetSystemMetrics(SM_CYSCREEN);
+        const int screenW = GetSystemMetrics(SM_CXSCREEN);
+        const int screenH = GetSystemMetrics(SM_CYSCREEN);
         posX = (std::max)(0, (screenW - windowWidth) / 2);
         posY = (std::max)(0, (screenH - windowHeight) / 2);
     }
 
-    std::wstring wideTitle = Utf8ToUtf16(desc.title);
+    const std::wstring wideTitle = Utf8ToUtf16(desc.title);
 
     m_hwnd = CreateWindowExW(
         0,
@@ -134,8 +183,8 @@ PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
 
         RECT clientRc = {};
         if (GetClientRect(m_hwnd, &clientRc)) {
-            m_width = static_cast<uint32_t>(clientRc.right - clientRc.left);
-            m_height = static_cast<uint32_t>(clientRc.bottom - clientRc.top);
+            m_width = static_cast<std::uint32_t>(clientRc.right - clientRc.left);
+            m_height = static_cast<std::uint32_t>(clientRc.bottom - clientRc.top);
         }
 
         if (desc.visible) {
@@ -148,27 +197,27 @@ PlatformWindowWin32::~PlatformWindowWin32() {
     Close();
 }
 
-void PlatformWindowWin32::Show() {
+auto PlatformWindowWin32::Show() -> void {
     if (m_hwnd && !m_isClosed) {
         ShowWindow(m_hwnd, SW_SHOW);
         UpdateWindow(m_hwnd);
     }
 }
 
-void PlatformWindowWin32::Hide() {
+auto PlatformWindowWin32::Hide() -> void {
     if (m_hwnd && !m_isClosed) {
         ShowWindow(m_hwnd, SW_HIDE);
     }
 }
 
-void PlatformWindowWin32::Close() {
+auto PlatformWindowWin32::Close() -> void {
     if (m_hwnd) {
         m_isClosed = true;
         if (m_hdc) {
             ReleaseDC(m_hwnd, m_hdc);
             m_hdc = nullptr;
         }
-        HWND hwnd = m_hwnd;
+        const HWND hwnd = m_hwnd;
         m_hwnd = nullptr;
         DestroyWindow(hwnd);
     } else {
@@ -176,41 +225,56 @@ void PlatformWindowWin32::Close() {
     }
 }
 
-core::Size PlatformWindowWin32::GetSize() const noexcept {
+auto PlatformWindowWin32::GetSize() const noexcept -> core::Size {
+    // Return size in logical DIPs accounting for DPI scaling
     // 傳回以邏輯像素表示的尺寸 (考量 DPI 縮放)
-    return m_coordTransform.ToLogical(core::Size(static_cast<float>(m_width),
-                                                 static_cast<float>(m_height)));
+    return m_coordTransform.ToLogical(core::Size(
+        static_cast<float>(m_width),
+        static_cast<float>(m_height)
+    ));
 }
 
-core::Size PlatformWindowWin32::GetFramebufferSize() const noexcept {
-    // 傳回物理像素尺寸
+auto PlatformWindowWin32::GetFramebufferSize() const noexcept -> core::Size {
+    // Return physical pixel dimensions / 傳回物理像素尺寸
     return core::Size(static_cast<float>(m_width), static_cast<float>(m_height));
 }
 
-void PlatformWindowWin32::SetSize(uint32_t width, uint32_t height) {
-    if (!m_hwnd || m_isClosed) return;
-    uint32_t physW = static_cast<uint32_t>(std::round(static_cast<float>(width) * m_dpiScale));
-    uint32_t physH = static_cast<uint32_t>(std::round(static_cast<float>(height) * m_dpiScale));
+auto PlatformWindowWin32::SetSize(const std::uint32_t width, const std::uint32_t height) -> void {
+    if (!m_hwnd || m_isClosed) {
+        return;
+    }
+    const std::uint32_t physW = static_cast<std::uint32_t>(std::round(static_cast<float>(width) * m_dpiScale));
+    const std::uint32_t physH = static_cast<std::uint32_t>(std::round(static_cast<float>(height) * m_dpiScale));
     m_width = physW;
     m_height = physH;
 
     RECT rc = { 0, 0, static_cast<LONG>(physW), static_cast<LONG>(physH) };
-    DWORD style = static_cast<DWORD>(GetWindowLongPtrW(m_hwnd, GWL_STYLE));
-    DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(m_hwnd, GWL_EXSTYLE));
+    const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(m_hwnd, GWL_STYLE));
+    const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(m_hwnd, GWL_EXSTYLE));
     AdjustWindowRectEx(&rc, style, FALSE, exStyle);
 
-    SetWindowPos(m_hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
-                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(
+        m_hwnd,
+        nullptr,
+        0, 0,
+        rc.right - rc.left,
+        rc.bottom - rc.top,
+        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+    );
 }
 
-void PlatformWindowWin32::SetTitle(compat::string_view title) {
-    if (!m_hwnd || m_isClosed) return;
-    std::wstring wideTitle = Utf8ToUtf16(title);
+auto PlatformWindowWin32::SetTitle(const compat::string_view title) -> void {
+    if (!m_hwnd || m_isClosed) {
+        return;
+    }
+    const std::wstring wideTitle = Utf8ToUtf16(title);
     SetWindowTextW(m_hwnd, wideTitle.c_str());
 }
 
-void PlatformWindowWin32::PollEvents() {
-    if (!m_hwnd || m_isClosed) return;
+auto PlatformWindowWin32::PollEvents() -> void {
+    if (!m_hwnd || m_isClosed) {
+        return;
+    }
 
     MSG msg;
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -219,11 +283,13 @@ void PlatformWindowWin32::PollEvents() {
     }
 }
 
-bool PlatformWindowWin32::WaitEvents(int32_t timeoutMs) {
-    if (!m_hwnd || m_isClosed) return false;
+auto PlatformWindowWin32::WaitEvents(const std::int32_t timeoutMs) -> bool {
+    if (!m_hwnd || m_isClosed) {
+        return false;
+    }
 
-    DWORD timeout = (timeoutMs < 0) ? INFINITE : static_cast<DWORD>(timeoutMs);
-    DWORD result = MsgWaitForMultipleObjectsEx(0, nullptr, timeout, QS_ALLINPUT, MWMO_ALERTABLE);
+    const DWORD timeout = (timeoutMs < 0) ? INFINITE : static_cast<DWORD>(timeoutMs);
+    const DWORD result = MsgWaitForMultipleObjectsEx(0, nullptr, timeout, QS_ALLINPUT, MWMO_ALERTABLE);
 
     if (result == WAIT_OBJECT_0) {
         PollEvents();
@@ -232,35 +298,43 @@ bool PlatformWindowWin32::WaitEvents(int32_t timeoutMs) {
     return false;
 }
 
-void PlatformWindowWin32::WakeUp() {
+auto PlatformWindowWin32::WakeUp() -> void {
     if (m_hwnd && !m_isClosed) {
         PostMessageW(m_hwnd, WM_APP_DISPATCH, 0, 0);
     }
 }
 
-void PlatformWindowWin32::RequestRedraw() {
+auto PlatformWindowWin32::RequestRedraw() -> void {
     if (m_hwnd && !m_isClosed) {
         InvalidateRect(m_hwnd, nullptr, FALSE);
     }
 }
 
-void PlatformWindowWin32::PresentFramebuffer(compat::span<const uint32_t> pixelBuffer, uint32_t width, uint32_t height) {
-    if (!m_hwnd || pixelBuffer.empty() || width == 0 || height == 0) return;
-    HDC hdc = ::GetDC(m_hwnd);
-    if (!hdc) return;
+auto PlatformWindowWin32::PresentFramebuffer(
+    const compat::span<const std::uint32_t> pixelBuffer,
+    const std::uint32_t width,
+    const std::uint32_t height
+) -> void {
+    if (!m_hwnd || pixelBuffer.empty() || width == 0 || height == 0) {
+        return;
+    }
+    const HDC hdc = ::GetDC(m_hwnd);
+    if (!hdc) {
+        return;
+    }
 
     BITMAPINFO bmi = {};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth = static_cast<LONG>(width);
-    bmi.bmiHeader.biHeight = -static_cast<LONG>(height); // Top-down
+    bmi.bmiHeader.biHeight = -static_cast<LONG>(height); // Top-down / 由上而下掃描線
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
 
     ::StretchDIBits(
         hdc,
-        0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height),
-        0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height),
+        0, 0, static_cast<int>(width), static_cast<int>(height),
+        0, 0, static_cast<int>(width), static_cast<int>(height),
         pixelBuffer.data(),
         &bmi,
         DIB_RGB_COLORS,
@@ -269,9 +343,11 @@ void PlatformWindowWin32::PresentFramebuffer(compat::span<const uint32_t> pixelB
     ::ReleaseDC(m_hwnd, hdc);
 }
 
-void PlatformWindowWin32::SetImeCompositionWindow(const core::Rect& caretRect) {
-    if (!m_hwnd || m_isClosed) return;
-    HIMC hIMC = ImmGetContext(m_hwnd);
+auto PlatformWindowWin32::SetImeCompositionWindow(const core::Rect& caretRect) -> void {
+    if (!m_hwnd || m_isClosed) {
+        return;
+    }
+    const HIMC hIMC = ImmGetContext(m_hwnd);
     if (hIMC) {
         COMPOSITIONFORM cf{};
         cf.dwStyle = CFS_POINT;
@@ -289,59 +365,78 @@ void PlatformWindowWin32::SetImeCompositionWindow(const core::Rect& caretRect) {
     }
 }
 
-void PlatformWindowWin32::UpdateDpiScale() {
+auto PlatformWindowWin32::UpdateDpiScale() -> void {
     if (m_hwnd) {
-        UINT dpi = GetDpiForWindow(m_hwnd);
+        const UINT dpi = GetDpiForWindow(m_hwnd);
         m_dpiScale = (dpi > 0) ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
         m_coordTransform.SetDpiScale(m_dpiScale);
     }
 }
 
-KeyModifiers PlatformWindowWin32::QueryCurrentModifiers() const noexcept {
+auto PlatformWindowWin32::QueryCurrentModifiers() const noexcept -> KeyModifiers {
     KeyModifiers mods = KeyModifiers::None;
-    if (GetKeyState(VK_CONTROL) & 0x8000) mods = mods | KeyModifiers::Control;
-    if (GetKeyState(VK_SHIFT) & 0x8000)   mods = mods | KeyModifiers::Shift;
-    if (GetKeyState(VK_MENU) & 0x8000)    mods = mods | KeyModifiers::Alt;
-    if ((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) mods = mods | KeyModifiers::Meta;
+    if (GetKeyState(VK_CONTROL) & 0x8000) {
+        mods = mods | KeyModifiers::Control;
+    }
+    if (GetKeyState(VK_SHIFT) & 0x8000) {
+        mods = mods | KeyModifiers::Shift;
+    }
+    if (GetKeyState(VK_MENU) & 0x8000) {
+        mods = mods | KeyModifiers::Alt;
+    }
+    if ((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) {
+        mods = mods | KeyModifiers::Meta;
+    }
     return mods;
 }
 
-uint64_t PlatformWindowWin32::GetCurrentTimestampMs() const noexcept {
-    return static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()
+auto PlatformWindowWin32::GetCurrentTimestampMs() const noexcept -> std::uint64_t {
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()
+        ).count()
     );
 }
 
-void PlatformWindowWin32::DispatchEvent(const RawInputEvent& event) {
+auto PlatformWindowWin32::DispatchEvent(const RawInputEvent& event) -> void {
     if (m_eventCallback) {
         m_eventCallback(event);
     }
 }
 
-LRESULT CALLBACK PlatformWindowWin32::WndProcThunk(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+auto CALLBACK PlatformWindowWin32::WndProcThunk(
+    HWND hwnd,
+    UINT msg,
+    WPARAM wParam,
+    LPARAM lParam
+) -> LRESULT {
     if (msg == WM_NCCREATE) {
-        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        const auto* const cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
         if (cs && cs->lpCreateParams) {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
-            auto* self = reinterpret_cast<PlatformWindowWin32*>(cs->lpCreateParams);
+            auto* const self = reinterpret_cast<PlatformWindowWin32*>(cs->lpCreateParams);
             self->m_hwnd = hwnd;
         }
     }
-    auto* self = reinterpret_cast<PlatformWindowWin32*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    auto* const self = reinterpret_cast<PlatformWindowWin32*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (self) {
         return self->HandleMessage(msg, wParam, lParam);
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
-    uint64_t ts = GetCurrentTimestampMs();
-    KeyModifiers mods = QueryCurrentModifiers();
+auto PlatformWindowWin32::HandleMessage(
+    const UINT msg,
+    const WPARAM wParam,
+    LPARAM lParam
+) -> LRESULT {
+    const std::uint64_t ts = GetCurrentTimestampMs();
+    const KeyModifiers mods = QueryCurrentModifiers();
 
     switch (msg) {
         case WM_MOUSEMOVE: {
-            int32_t x = GET_X_LPARAM(lParam);
-            int32_t y = GET_Y_LPARAM(lParam);
+            const std::int32_t x = GET_X_LPARAM(lParam);
+            const std::int32_t y = GET_Y_LPARAM(lParam);
 
             if (!m_isTrackingMouse) {
                 TRACKMOUSEEVENT tme = {};
@@ -357,9 +452,10 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
                 DispatchEvent(enterEvt);
             }
 
-            core::Point physicalPos(static_cast<float>(x), static_cast<float>(y));
-            core::Point logicalPos = m_coordTransform.ToLogical(physicalPos);
-            core::Point clientPos = logicalPos; // Client layout space aligns with Logical DIP space
+            const core::Point physicalPos(static_cast<float>(x), static_cast<float>(y));
+            const core::Point logicalPos = m_coordTransform.ToLogical(physicalPos);
+            // Client layout space aligns with Logical DIP space / 客戶區排版空間與邏輯 DIP 空間對齊
+            const core::Point clientPos = logicalPos;
             DispatchEvent(RawInputEvent::MakeMouseMove(clientPos, physicalPos, logicalPos, mods, ts));
             return 0;
         }
@@ -377,15 +473,18 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
         case WM_RBUTTONDOWN:
         case WM_MBUTTONDOWN: {
             SetCapture(m_hwnd);
-            int32_t x = GET_X_LPARAM(lParam);
-            int32_t y = GET_Y_LPARAM(lParam);
-            core::Point physicalPos(static_cast<float>(x), static_cast<float>(y));
-            core::Point logicalPos = m_coordTransform.ToLogical(physicalPos);
-            core::Point clientPos = logicalPos;
+            const std::int32_t x = GET_X_LPARAM(lParam);
+            const std::int32_t y = GET_Y_LPARAM(lParam);
+            const core::Point physicalPos(static_cast<float>(x), static_cast<float>(y));
+            const core::Point logicalPos = m_coordTransform.ToLogical(physicalPos);
+            const core::Point clientPos = logicalPos;
 
             RawMouseButton btn = RawMouseButton::Left;
-            if (msg == WM_RBUTTONDOWN) btn = RawMouseButton::Right;
-            else if (msg == WM_MBUTTONDOWN) btn = RawMouseButton::Middle;
+            if (msg == WM_RBUTTONDOWN) {
+                btn = RawMouseButton::Right;
+            } else if (msg == WM_MBUTTONDOWN) {
+                btn = RawMouseButton::Middle;
+            }
 
             DispatchEvent(RawInputEvent::MakeMouseDown(clientPos, physicalPos, logicalPos, btn, 1, mods, ts));
             return 0;
@@ -395,15 +494,18 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
         case WM_RBUTTONUP:
         case WM_MBUTTONUP: {
             ReleaseCapture();
-            int32_t x = GET_X_LPARAM(lParam);
-            int32_t y = GET_Y_LPARAM(lParam);
-            core::Point physicalPos(static_cast<float>(x), static_cast<float>(y));
-            core::Point logicalPos = m_coordTransform.ToLogical(physicalPos);
-            core::Point clientPos = logicalPos;
+            const std::int32_t x = GET_X_LPARAM(lParam);
+            const std::int32_t y = GET_Y_LPARAM(lParam);
+            const core::Point physicalPos(static_cast<float>(x), static_cast<float>(y));
+            const core::Point logicalPos = m_coordTransform.ToLogical(physicalPos);
+            const core::Point clientPos = logicalPos;
 
             RawMouseButton btn = RawMouseButton::Left;
-            if (msg == WM_RBUTTONUP) btn = RawMouseButton::Right;
-            else if (msg == WM_MBUTTONUP) btn = RawMouseButton::Middle;
+            if (msg == WM_RBUTTONUP) {
+                btn = RawMouseButton::Right;
+            } else if (msg == WM_MBUTTONUP) {
+                btn = RawMouseButton::Middle;
+            }
 
             DispatchEvent(RawInputEvent::MakeMouseUp(clientPos, physicalPos, logicalPos, btn, mods, ts));
             return 0;
@@ -412,10 +514,10 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
         case WM_MOUSEWHEEL: {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(m_hwnd, &pt);
-            core::Point physicalPos(static_cast<float>(pt.x), static_cast<float>(pt.y));
-            core::Point logicalPos = m_coordTransform.ToLogical(physicalPos);
-            core::Point clientPos = logicalPos;
-            int32_t deltaY = GET_WHEEL_DELTA_WPARAM(wParam);
+            const core::Point physicalPos(static_cast<float>(pt.x), static_cast<float>(pt.y));
+            const core::Point logicalPos = m_coordTransform.ToLogical(physicalPos);
+            const core::Point clientPos = logicalPos;
+            const std::int32_t deltaY = GET_WHEEL_DELTA_WPARAM(wParam);
 
             DispatchEvent(RawInputEvent::MakeMouseWheel(clientPos, physicalPos, logicalPos, deltaY, 0, mods, ts));
             return 0;
@@ -427,9 +529,9 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
             e.type = RawEventType::KeyDown;
             e.timestampMs = ts;
             e.modifiers = mods;
-            e.key.virtualKey = static_cast<uint32_t>(wParam);
-            e.key.scanCode = static_cast<uint32_t>((lParam >> 16) & 0xFF);
-            e.key.isRepeat = (lParam & (1 << 30)) != 0;
+            e.key.virtualKey = static_cast<std::uint32_t>(wParam);
+            e.key.scanCode = static_cast<std::uint32_t>((lParam >> 16) & 0xFF);
+            e.key.isRepeat = (lParam & (static_cast<LPARAM>(1) << 30)) != 0;
             DispatchEvent(e);
             return 0;
         }
@@ -440,8 +542,8 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
             e.type = RawEventType::KeyUp;
             e.timestampMs = ts;
             e.modifiers = mods;
-            e.key.virtualKey = static_cast<uint32_t>(wParam);
-            e.key.scanCode = static_cast<uint32_t>((lParam >> 16) & 0xFF);
+            e.key.virtualKey = static_cast<std::uint32_t>(wParam);
+            e.key.scanCode = static_cast<std::uint32_t>((lParam >> 16) & 0xFF);
             DispatchEvent(e);
             return 0;
         }
@@ -450,7 +552,7 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
             RawInputEvent e;
             e.type = RawEventType::TextInput;
             e.timestampMs = ts;
-            e.text.codepoint = static_cast<uint32_t>(wParam);
+            e.text.codepoint = static_cast<std::uint32_t>(wParam);
             DispatchEvent(e);
             return 0;
         }
@@ -465,30 +567,34 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
         }
 
         case WM_IME_COMPOSITION: {
-            HIMC hIMC = ImmGetContext(m_hwnd);
+            const HIMC hIMC = ImmGetContext(m_hwnd);
             if (hIMC) {
                 if (lParam & GCS_RESULTSTR) {
-                    LONG reqBytes = ImmGetCompositionStringW(hIMC, GCS_RESULTSTR, nullptr, 0);
+                    const LONG reqBytes = ImmGetCompositionStringW(hIMC, GCS_RESULTSTR, nullptr, 0);
                     if (reqBytes > 0) {
-                        std::vector<wchar_t> wideBuf(static_cast<size_t>(reqBytes) / sizeof(wchar_t));
+                        std::vector<wchar_t> wideBuf(static_cast<std::size_t>(reqBytes) / sizeof(wchar_t));
                         ImmGetCompositionStringW(hIMC, GCS_RESULTSTR, wideBuf.data(), static_cast<DWORD>(reqBytes));
-                        std::string utf8Result = Utf16ToUtf8(compat::span<const wchar_t>(wideBuf.data(), wideBuf.size()));
+                        const std::string utf8Result = Utf16ToUtf8(
+                            compat::span<const wchar_t>(wideBuf.data(), wideBuf.size())
+                        );
                         DispatchEvent(RawInputEvent::MakeImeComposition(utf8Result, 0, true, ts));
                     }
                 }
                 if (lParam & GCS_COMPSTR) {
-                    LONG reqBytes = ImmGetCompositionStringW(hIMC, GCS_COMPSTR, nullptr, 0);
+                    const LONG reqBytes = ImmGetCompositionStringW(hIMC, GCS_COMPSTR, nullptr, 0);
                     std::string utf8Comp;
                     if (reqBytes > 0) {
-                        std::vector<wchar_t> wideBuf(static_cast<size_t>(reqBytes) / sizeof(wchar_t));
+                        std::vector<wchar_t> wideBuf(static_cast<std::size_t>(reqBytes) / sizeof(wchar_t));
                         ImmGetCompositionStringW(hIMC, GCS_COMPSTR, wideBuf.data(), static_cast<DWORD>(reqBytes));
-                        utf8Comp = Utf16ToUtf8(compat::span<const wchar_t>(wideBuf.data(), wideBuf.size()));
+                        utf8Comp = Utf16ToUtf8(
+                            compat::span<const wchar_t>(wideBuf.data(), wideBuf.size())
+                        );
                     }
-                    int32_t cursor = 0;
+                    std::int32_t cursor = 0;
                     if (lParam & GCS_CURSORPOS) {
-                        LONG cur = ImmGetCompositionStringW(hIMC, GCS_CURSORPOS, nullptr, 0);
+                        const LONG cur = ImmGetCompositionStringW(hIMC, GCS_CURSORPOS, nullptr, 0);
                         if (cur >= 0) {
-                            cursor = static_cast<int32_t>(cur);
+                            cursor = static_cast<std::int32_t>(cur);
                         }
                     }
                     DispatchEvent(RawInputEvent::MakeImeComposition(utf8Comp, cursor, false, ts));
@@ -504,8 +610,8 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
         }
 
         case WM_SIZE: {
-            m_width = LOWORD(lParam);
-            m_height = HIWORD(lParam);
+            m_width = static_cast<std::uint32_t>(LOWORD(lParam));
+            m_height = static_cast<std::uint32_t>(HIWORD(lParam));
             DispatchEvent(RawInputEvent::MakeResize(m_width, m_height, m_dpiScale, ts));
             if (m_paintCallback && m_width > 0 && m_height > 0) {
                 m_paintCallback();
@@ -515,14 +621,19 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_DPICHANGED: {
             UpdateDpiScale();
-            auto* prc = reinterpret_cast<RECT*>(lParam);
-            SetWindowPos(m_hwnd, nullptr, prc->left, prc->top,
-                         prc->right - prc->left, prc->bottom - prc->top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
+            const auto* const prc = reinterpret_cast<RECT*>(lParam);
+            SetWindowPos(
+                m_hwnd,
+                nullptr,
+                prc->left, prc->top,
+                prc->right - prc->left,
+                prc->bottom - prc->top,
+                SWP_NOZORDER | SWP_NOACTIVATE
+            );
             RECT clientRc = {};
             if (GetClientRect(m_hwnd, &clientRc)) {
-                m_width = static_cast<uint32_t>(clientRc.right - clientRc.left);
-                m_height = static_cast<uint32_t>(clientRc.bottom - clientRc.top);
+                m_width = static_cast<std::uint32_t>(clientRc.right - clientRc.left);
+                m_height = static_cast<std::uint32_t>(clientRc.bottom - clientRc.top);
             }
             DispatchEvent(RawInputEvent::MakeDpiChange(m_dpiScale, m_width, m_height, ts));
             DispatchEvent(RawInputEvent::MakeResize(m_width, m_height, m_dpiScale, ts));
@@ -550,12 +661,11 @@ LRESULT PlatformWindowWin32::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_PAINT: {
             PAINTSTRUCT ps;
-            HDC hdc = BeginPaint(m_hwnd, &ps);
+            [[maybe_unused]] const HDC hdc = BeginPaint(m_hwnd, &ps);
             if (m_paintCallback && m_width > 0 && m_height > 0) {
                 m_paintCallback();
             }
             EndPaint(m_hwnd, &ps);
-            (void)hdc;
             return 0;
         }
 

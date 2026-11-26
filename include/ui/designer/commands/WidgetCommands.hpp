@@ -1,79 +1,126 @@
+// filepath: include/ui/designer/commands/WidgetCommands.hpp
 /**
  * @file WidgetCommands.hpp
- * @brief 控制項樹狀拓撲增刪移可撤銷命令 (Add/Remove/Move)
+ * @brief Undoable AST topology commands for adding, removing, and reparenting widget nodes.
+ *        控制項樹狀拓撲增刪移可撤銷命令 (Add/Remove/Move)。
  */
 
 #pragma once
 
+#include <cstddef>
+#include <limits>
 #include <memory>
 #include <string>
-#include "ui/designer/commands/IUndoableCommand.hpp"
 #include "ui/designer/ast/WidgetNode.hpp"
+#include "ui/designer/commands/IUndoableCommand.hpp"
 
 namespace cppui {
 namespace designer {
 
 /// <summary>
-/// 新增控制項命令 (AddWidgetCommand)
+/// Undoable command for adding a child widget node into a parent container.
+/// 新增控制項命令 (AddWidgetCommand)。
 /// </summary>
 class CPPUI_API AddWidgetCommand : public IUndoableCommand {
 public:
-    AddWidgetCommand(std::string parentUuid, std::unique_ptr<WidgetNode> node, size_t index = static_cast<size_t>(-1));
+    /// <summary>
+    /// Constructs an AddWidgetCommand.
+    /// 建構新增控制項命令。
+    /// </summary>
+    /// <param name="parentUuid">Target parent container UUID. / 目標父容器 UUID。</param>
+    /// <param name="node">Widget node to insert. / 欲新增之控制項節點。</param>
+    /// <param name="index">Target insertion index (max appends to end). / 插入索引 (預設附於尾端)。</param>
+    AddWidgetCommand(
+        std::string parentUuid,
+        std::unique_ptr<WidgetNode> node,
+        std::size_t index = std::numeric_limits<std::size_t>::max()
+    );
+
+    /// <summary>
+    /// Destructor defined in .cpp.
+    /// 解構子。
+    /// </summary>
     ~AddWidgetCommand() override;
 
-    compat::expected<void, DesignerError> Execute(FormDocumentNode& doc) override;
-    compat::expected<void, DesignerError> Undo(FormDocumentNode& doc) override;
-    compat::expected<void, DesignerError> Redo(FormDocumentNode& doc) override;
-    std::string GetDescription() const override;
+    COMPAT_NODISCARD auto Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto GetDescription() const -> std::string override;
 
 private:
     std::string m_parentUuid;
     std::unique_ptr<WidgetNode> m_node;
-    size_t m_targetIndex;
-    size_t m_actualIndex = 0;
+    std::size_t m_targetIndex;
+    std::size_t m_actualIndex = 0;
     std::string m_childUuid;
 };
 
 /// <summary>
-/// 移除控制項命令 (RemoveWidgetCommand)
+/// Undoable command for removing a child widget node while retaining its entire
+/// subtree for lossless restoration upon Undo.
+/// 移除控制項命令 (RemoveWidgetCommand)。
 /// 完整保留被刪除節點及其深層子樹，確保 Undo 時無失真復原。
 /// </summary>
 class CPPUI_API RemoveWidgetCommand : public IUndoableCommand {
 public:
+    /// <summary>
+    /// Constructs a RemoveWidgetCommand.
+    /// 建構移除控制項命令。
+    /// </summary>
+    /// <param name="parentUuid">Parent container UUID. / 父容器 UUID。</param>
+    /// <param name="childUuid">Target child UUID to remove. / 欲移除之子節點 UUID。</param>
     RemoveWidgetCommand(std::string parentUuid, std::string childUuid);
+
+    /// <summary>
+    /// Destructor defined in .cpp.
+    /// 解構子。
+    /// </summary>
     ~RemoveWidgetCommand() override;
 
-    compat::expected<void, DesignerError> Execute(FormDocumentNode& doc) override;
-    compat::expected<void, DesignerError> Undo(FormDocumentNode& doc) override;
-    compat::expected<void, DesignerError> Redo(FormDocumentNode& doc) override;
-    std::string GetDescription() const override;
+    COMPAT_NODISCARD auto Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto GetDescription() const -> std::string override;
 
 private:
     std::string m_parentUuid;
     std::string m_childUuid;
-    size_t m_index = 0;
+    std::size_t m_index = 0;
     std::unique_ptr<WidgetNode> m_removedSubtree;
 };
 
 /// <summary>
-/// 節點階層移動/重新掛載命令 (MoveWidgetCommand)
+/// Undoable command for moving/reparenting a widget node within the AST hierarchy.
+/// 節點階層移動/重新掛載命令 (MoveWidgetCommand)。
 /// </summary>
 class CPPUI_API MoveWidgetCommand : public IUndoableCommand {
 public:
-    MoveWidgetCommand(std::string nodeUuid, std::string newParentUuid, size_t newIndex);
+    /// <summary>
+    /// Constructs a MoveWidgetCommand.
+    /// 建構移動控制項命令。
+    /// </summary>
+    /// <param name="nodeUuid">Target node UUID to move. / 欲移動之節點 UUID。</param>
+    /// <param name="newParentUuid">Destination parent UUID. / 目標新父容器 UUID。</param>
+    /// <param name="newIndex">Target insertion index in new parent. / 新父容器內之插入索引。</param>
+    MoveWidgetCommand(std::string nodeUuid, std::string newParentUuid, std::size_t newIndex);
+
+    /// <summary>
+    /// Destructor defined in .cpp.
+    /// 解構子。
+    /// </summary>
     ~MoveWidgetCommand() override;
 
-    compat::expected<void, DesignerError> Execute(FormDocumentNode& doc) override;
-    compat::expected<void, DesignerError> Undo(FormDocumentNode& doc) override;
-    compat::expected<void, DesignerError> Redo(FormDocumentNode& doc) override;
-    std::string GetDescription() const override;
+    COMPAT_NODISCARD auto Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto GetDescription() const -> std::string override;
 
 private:
     std::string m_nodeUuid;
     std::string m_oldParentUuid;
     std::string m_newParentUuid;
-    size_t m_oldIndex = 0;
-    size_t m_newIndex = 0;
+    std::size_t m_oldIndex = 0;
+    std::size_t m_newIndex = 0;
 };
 
 } // namespace designer

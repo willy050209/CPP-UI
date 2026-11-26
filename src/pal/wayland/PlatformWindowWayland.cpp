@@ -1,21 +1,26 @@
-/*
- * File: PlatformWindowWayland.cpp
- * Purpose: Implements the Linux native Wayland platform window.
+// filepath: src/pal/wayland/PlatformWindowWayland.cpp
+/**
+ * @file PlatformWindowWayland.cpp
+ * @brief Implements the Linux native Wayland platform window with xdg-shell and wl_shm presentation.
+ *        實作 Linux 原生 Wayland 平台視窗，包含 xdg-shell 視窗管理與 wl_shm 幀緩衝區呈現。
  */
 
 #include "PlatformWindowWayland.hpp"
 
 #if defined(CPPUI_HAS_WAYLAND) && CPPUI_HAS_WAYLAND
 
-#include <unistd.h>
-#include <sys/mman.h>
-#include <sys/types.h>
-#include <sys/stat.h>
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <fcntl.h>
 #include <poll.h>
-#include <cstring>
 #include <stdexcept>
-#include <algorithm>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 namespace cppui {
 namespace pal {
@@ -23,8 +28,11 @@ namespace wayland {
 
 namespace {
 
-static void WmBaseHandlePing(void* data, struct xdg_wm_base* wmBase, uint32_t serial) {
-    (void)data;
+static auto WmBaseHandlePing(
+    [[maybe_unused]] void* data,
+    struct xdg_wm_base* const wmBase,
+    const std::uint32_t serial
+) -> void {
     xdg_wm_base_pong(wmBase, serial);
 }
 
@@ -32,29 +40,39 @@ static const struct xdg_wm_base_listener s_wmBaseListener = {
     WmBaseHandlePing
 };
 
-static void XdgSurfaceHandleConfigure(void* data, struct xdg_surface* xdgSurface, uint32_t serial) {
-    auto* self = static_cast<PlatformWindowWayland*>(data);
+static auto XdgSurfaceHandleConfigure(
+    [[maybe_unused]] void* data,
+    struct xdg_surface* const xdgSurface,
+    const std::uint32_t serial
+) -> void {
     xdg_surface_ack_configure(xdgSurface, serial);
-    (void)self;
 }
 
 static const struct xdg_surface_listener s_xdgSurfaceListener = {
     XdgSurfaceHandleConfigure
 };
 
-static void XdgToplevelHandleConfigure(void* data, struct xdg_toplevel* toplevel, int32_t width, int32_t height, struct wl_array* states) {
-    (void)toplevel;
-    (void)states;
-    auto* self = static_cast<PlatformWindowWayland*>(data);
-    if (width > 0 && height > 0) {
-        self->SetSize(static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+static auto XdgToplevelHandleConfigure(
+    void* const data,
+    [[maybe_unused]] struct xdg_toplevel* toplevel,
+    const std::int32_t width,
+    const std::int32_t height,
+    [[maybe_unused]] struct wl_array* states
+) -> void {
+    auto* const self = static_cast<PlatformWindowWayland*>(data);
+    if (self && width > 0 && height > 0) {
+        self->SetSize(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
     }
 }
 
-static void XdgToplevelHandleClose(void* data, struct xdg_toplevel* toplevel) {
-    (void)toplevel;
-    auto* self = static_cast<PlatformWindowWayland*>(data);
-    self->Close();
+static auto XdgToplevelHandleClose(
+    void* const data,
+    [[maybe_unused]] struct xdg_toplevel* toplevel
+) -> void {
+    auto* const self = static_cast<PlatformWindowWayland*>(data);
+    if (self) {
+        self->Close();
+    }
 }
 
 static const struct xdg_toplevel_listener s_xdgToplevelListener = {
@@ -64,34 +82,24 @@ static const struct xdg_toplevel_listener s_xdgToplevelListener = {
     nullptr
 };
 
-static void RegistryHandleGlobal(void* data, struct wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
-    auto* self = reinterpret_cast<PlatformWindowWayland*>(data);
-    (void)version;
-
-    if (std::strcmp(interface, "wl_compositor") == 0) {
-        self->m_compositor = static_cast<struct wl_compositor*>(
-            wl_registry_bind(registry, name, &wl_surface_interface, 4)
-        );
-    } else if (std::strcmp(interface, "wl_shm") == 0) {
-        self->m_shm = static_cast<struct wl_shm*>(
-            wl_registry_bind(registry, name, &xdg_wm_base_interface, 1)
-        );
-    } else if (std::strcmp(interface, "xdg_wm_base") == 0) {
-        self->m_wmBase = static_cast<struct xdg_wm_base*>(
-            wl_registry_bind(registry, name, &xdg_wm_base_interface, 1)
-        );
-        xdg_wm_base_add_listener(self->m_wmBase, &s_wmBaseListener, self);
-    } else if (std::strcmp(interface, "wl_seat") == 0) {
-        self->m_seat = static_cast<struct wl_seat*>(
-            wl_registry_bind(registry, name, &xdg_positioner_interface, 5)
-        );
+static auto RegistryHandleGlobal(
+    void* const data,
+    struct wl_registry* const registry,
+    const std::uint32_t name,
+    const char* const interface,
+    [[maybe_unused]] std::uint32_t version
+) -> void {
+    auto* const self = static_cast<PlatformWindowWayland*>(data);
+    if (self && interface) {
+        self->OnRegistryGlobal(registry, name, interface);
     }
 }
 
-static void RegistryHandleGlobalRemove(void* data, struct wl_registry* registry, uint32_t name) {
-    (void)data;
-    (void)registry;
-    (void)name;
+static auto RegistryHandleGlobalRemove(
+    [[maybe_unused]] void* data,
+    [[maybe_unused]] struct wl_registry* registry,
+    [[maybe_unused]] std::uint32_t name
+) -> void {
 }
 
 static const struct wl_registry_listener s_registryListener = {
@@ -107,7 +115,7 @@ PlatformWindowWayland::PlatformWindowWayland(const WindowDesc& desc) {
     }
     m_width = desc.width;
     m_height = desc.height;
-    m_title = std::string(desc.title.data(), desc.title.size());
+    m_title.assign(desc.title.data(), desc.title.size());
 
     InitWayland(desc);
 }
@@ -116,14 +124,39 @@ PlatformWindowWayland::~PlatformWindowWayland() {
     CleanupWayland();
 }
 
-void PlatformWindowWayland::InitWayland(const WindowDesc& desc) {
+auto PlatformWindowWayland::OnRegistryGlobal(
+    struct wl_registry* const registry,
+    const std::uint32_t name,
+    const char* const interface
+) -> void {
+    if (std::strcmp(interface, "wl_compositor") == 0) {
+        m_compositor = static_cast<struct wl_compositor*>(
+            wl_registry_bind(registry, name, &wl_surface_interface, 4)
+        );
+    } else if (std::strcmp(interface, "wl_shm") == 0) {
+        m_shm = static_cast<struct wl_shm*>(
+            wl_registry_bind(registry, name, &xdg_wm_base_interface, 1)
+        );
+    } else if (std::strcmp(interface, "xdg_wm_base") == 0) {
+        m_wmBase = static_cast<struct xdg_wm_base*>(
+            wl_registry_bind(registry, name, &xdg_wm_base_interface, 1)
+        );
+        xdg_wm_base_add_listener(m_wmBase, &s_wmBaseListener, this);
+    } else if (std::strcmp(interface, "wl_seat") == 0) {
+        m_seat = static_cast<struct wl_seat*>(
+            wl_registry_bind(registry, name, &xdg_positioner_interface, 5)
+        );
+    }
+}
+
+auto PlatformWindowWayland::InitWayland(const WindowDesc& desc) -> void {
     m_display = wl_display_connect(nullptr);
     if (!m_display) {
         throw std::runtime_error("PlatformWindowWayland: Unable to connect to Wayland display.");
     }
 
     if (pipe(m_wakePipe) == 0) {
-        int flags = fcntl(m_wakePipe[0], F_GETFL, 0);
+        const int flags = fcntl(m_wakePipe[0], F_GETFL, 0);
         fcntl(m_wakePipe[0], F_SETFL, flags | O_NONBLOCK);
     }
 
@@ -153,8 +186,8 @@ void PlatformWindowWayland::InitWayland(const WindowDesc& desc) {
     }
 }
 
-void PlatformWindowWayland::CleanupWayland() {
-    for (size_t i = 0; i < 2; ++i) {
+auto PlatformWindowWayland::CleanupWayland() -> void {
+    for (std::size_t i = 0; i < 2; ++i) {
         DestroyShmBuffer(m_buffers[i]);
     }
 
@@ -193,29 +226,35 @@ void PlatformWindowWayland::CleanupWayland() {
     }
 }
 
-void PlatformWindowWayland::Show() {
-    if (m_isClosed) return;
+auto PlatformWindowWayland::Show() -> void {
+    if (m_isClosed) {
+        return;
+    }
     m_isVisible = true;
     RequestRedraw();
 }
 
-void PlatformWindowWayland::Hide() {
+auto PlatformWindowWayland::Hide() -> void {
     m_isVisible = false;
 }
 
-void PlatformWindowWayland::Close() {
-    if (m_isClosed) return;
+auto PlatformWindowWayland::Close() -> void {
+    if (m_isClosed) {
+        return;
+    }
     m_isClosed = true;
     m_isVisible = false;
     DispatchEvent(RawInputEvent::MakeClose(GetCurrentTimestampMs()));
 }
 
-core::Size PlatformWindowWayland::GetSize() const noexcept {
+auto PlatformWindowWayland::GetSize() const noexcept -> core::Size {
     return core::Size(static_cast<float>(m_width), static_cast<float>(m_height));
 }
 
-void PlatformWindowWayland::SetSize(uint32_t width, uint32_t height) {
-    if (width == 0 || height == 0) return;
+auto PlatformWindowWayland::SetSize(const std::uint32_t width, const std::uint32_t height) -> void {
+    if (width == 0 || height == 0) {
+        return;
+    }
     if (m_width != width || m_height != height) {
         m_width = width;
         m_height = height;
@@ -229,25 +268,29 @@ void PlatformWindowWayland::SetSize(uint32_t width, uint32_t height) {
     }
 }
 
-core::Size PlatformWindowWayland::GetFramebufferSize() const noexcept {
+auto PlatformWindowWayland::GetFramebufferSize() const noexcept -> core::Size {
     return core::Size(static_cast<float>(m_width), static_cast<float>(m_height));
 }
 
-void PlatformWindowWayland::SetTitle(compat::string_view title) {
-    m_title = std::string(title.data(), title.size());
+auto PlatformWindowWayland::SetTitle(const compat::string_view title) -> void {
+    m_title.assign(title.data(), title.size());
     if (m_xdgToplevel) {
         xdg_toplevel_set_title(m_xdgToplevel, m_title.c_str());
     }
 }
 
-void PlatformWindowWayland::PollEvents() {
-    if (!m_display || m_isClosed) return;
+auto PlatformWindowWayland::PollEvents() -> void {
+    if (!m_display || m_isClosed) {
+        return;
+    }
     wl_display_dispatch_pending(m_display);
     wl_display_flush(m_display);
 }
 
-bool PlatformWindowWayland::WaitEvents(int32_t timeoutMs) {
-    if (!m_display || m_isClosed) return false;
+auto PlatformWindowWayland::WaitEvents(const std::int32_t timeoutMs) -> bool {
+    if (!m_display || m_isClosed) {
+        return false;
+    }
 
     wl_display_flush(m_display);
 
@@ -260,7 +303,7 @@ bool PlatformWindowWayland::WaitEvents(int32_t timeoutMs) {
     pfd[1].events = POLLIN;
     pfd[1].revents = 0;
 
-    int ret = poll(pfd, 2, timeoutMs);
+    const int ret = poll(pfd, 2, static_cast<int>(timeoutMs));
     if (ret > 0) {
         if (pfd[0].revents & POLLIN) {
             wl_display_dispatch(m_display);
@@ -274,28 +317,34 @@ bool PlatformWindowWayland::WaitEvents(int32_t timeoutMs) {
     return false;
 }
 
-void PlatformWindowWayland::WakeUp() {
+auto PlatformWindowWayland::WakeUp() -> void {
     if (m_wakePipe[1] != -1) {
-        char ch = 1;
-        write(m_wakePipe[1], &ch, 1);
+        const char ch = 1;
+        [[maybe_unused]] const ssize_t written = write(m_wakePipe[1], &ch, 1);
     }
 }
 
-void PlatformWindowWayland::RequestRedraw() {
+auto PlatformWindowWayland::RequestRedraw() -> void {
     if (m_paintCallback) {
         m_paintCallback();
     }
 }
 
-void PlatformWindowWayland::CreateShmBuffer(ShmBuffer& shmBuf, uint32_t width, uint32_t height) {
+auto PlatformWindowWayland::CreateShmBuffer(
+    ShmBuffer& shmBuf,
+    const std::uint32_t width,
+    const std::uint32_t height
+) -> void {
     DestroyShmBuffer(shmBuf);
 
-    size_t stride = static_cast<size_t>(width) * 4;
+    const std::size_t stride = static_cast<std::size_t>(width) * 4;
     shmBuf.size = stride * height;
 
     char filename[] = "/tmp/cppui-shm-XXXXXX";
     shmBuf.fd = mkstemp(filename);
-    if (shmBuf.fd < 0) return;
+    if (shmBuf.fd < 0) {
+        return;
+    }
     unlink(filename);
 
     if (ftruncate(shmBuf.fd, static_cast<off_t>(shmBuf.size)) < 0) {
@@ -312,12 +361,15 @@ void PlatformWindowWayland::CreateShmBuffer(ShmBuffer& shmBuf, uint32_t width, u
         return;
     }
 
-    struct wl_shm_pool* pool = wl_shm_create_pool(m_shm, shmBuf.fd, static_cast<int32_t>(shmBuf.size));
-    shmBuf.buffer = wl_shm_pool_create_buffer(pool, 0, width, height, static_cast<int32_t>(stride), WL_SHM_FORMAT_ARGB8888);
+    struct wl_shm_pool* const pool = wl_shm_create_pool(m_shm, shmBuf.fd, static_cast<std::int32_t>(shmBuf.size));
+    shmBuf.buffer = wl_shm_pool_create_buffer(
+        pool, 0, static_cast<std::int32_t>(width), static_cast<std::int32_t>(height),
+        static_cast<std::int32_t>(stride), WL_SHM_FORMAT_ARGB8888
+    );
     wl_shm_pool_destroy(pool);
 }
 
-void PlatformWindowWayland::DestroyShmBuffer(ShmBuffer& shmBuf) {
+auto PlatformWindowWayland::DestroyShmBuffer(ShmBuffer& shmBuf) -> void {
     if (shmBuf.buffer) {
         wl_buffer_destroy(shmBuf.buffer);
         shmBuf.buffer = nullptr;
@@ -334,40 +386,51 @@ void PlatformWindowWayland::DestroyShmBuffer(ShmBuffer& shmBuf) {
     shmBuf.size = 0;
 }
 
-PlatformWindowWayland::ShmBuffer* PlatformWindowWayland::GetAvailableBuffer(uint32_t width, uint32_t height) {
+auto PlatformWindowWayland::GetAvailableBuffer(
+    const std::uint32_t width,
+    const std::uint32_t height
+) -> PlatformWindowWayland::ShmBuffer* {
     m_currentBufferIndex = (m_currentBufferIndex + 1) % 2;
     auto& buf = m_buffers[m_currentBufferIndex];
 
-    size_t neededSize = static_cast<size_t>(width) * height * 4;
+    const std::size_t neededSize = static_cast<std::size_t>(width) * height * 4;
     if (buf.size != neededSize || !buf.buffer) {
         CreateShmBuffer(buf, width, height);
     }
     return &buf;
 }
 
-void PlatformWindowWayland::PresentFramebuffer(compat::span<const uint32_t> pixelBuffer, uint32_t width, uint32_t height) {
-    if (!m_surface || m_isClosed || pixelBuffer.empty()) return;
+auto PlatformWindowWayland::PresentFramebuffer(
+    const compat::span<const std::uint32_t> pixelBuffer,
+    const std::uint32_t width,
+    const std::uint32_t height
+) -> void {
+    if (!m_surface || m_isClosed || pixelBuffer.empty()) {
+        return;
+    }
 
-    ShmBuffer* shmBuf = GetAvailableBuffer(width, height);
-    if (!shmBuf || !shmBuf->data || !shmBuf->buffer) return;
+    ShmBuffer* const shmBuf = GetAvailableBuffer(width, height);
+    if (!shmBuf || !shmBuf->data || !shmBuf->buffer) {
+        return;
+    }
 
-    std::memcpy(shmBuf->data, pixelBuffer.data(), static_cast<size_t>(width) * height * sizeof(uint32_t));
+    std::memcpy(shmBuf->data, pixelBuffer.data(), static_cast<std::size_t>(width) * height * sizeof(std::uint32_t));
 
     wl_surface_attach(m_surface, shmBuf->buffer, 0, 0);
-    wl_surface_damage_buffer(m_surface, 0, 0, static_cast<int32_t>(width), static_cast<int32_t>(height));
+    wl_surface_damage_buffer(m_surface, 0, 0, static_cast<std::int32_t>(width), static_cast<std::int32_t>(height));
     wl_surface_commit(m_surface);
     wl_display_flush(m_display);
 }
 
-void PlatformWindowWayland::DispatchEvent(const RawInputEvent& event) {
+auto PlatformWindowWayland::DispatchEvent(const RawInputEvent& event) -> void {
     if (m_eventCallback) {
         m_eventCallback(event);
     }
 }
 
-uint64_t PlatformWindowWayland::GetCurrentTimestampMs() const noexcept {
-    auto now = std::chrono::steady_clock::now();
-    return static_cast<uint64_t>(
+auto PlatformWindowWayland::GetCurrentTimestampMs() const noexcept -> std::uint64_t {
+    const auto now = std::chrono::steady_clock::now();
+    return static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count()
     );
 }

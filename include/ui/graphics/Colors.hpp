@@ -1,6 +1,8 @@
+// filepath: include/ui/graphics/Colors.hpp
 /**
  * @file Colors.hpp
- * @brief GDI+ 對標之完整預定義常數調色盤
+ * @brief Complete GDI+-aligned predefined constant color palette.
+ *        GDI+ 對標之完整預定義常數調色盤。
  */
 
 #pragma once
@@ -13,9 +15,11 @@ namespace Colors {
 
 using core::Color;
 
+// Predefined ARGB color constants
+// 預定義 ARGB 常數色彩表
 COMPAT_INLINE_VAR constexpr Color Transparent          = Color(0, 0, 0, 0);
 COMPAT_INLINE_VAR constexpr Color AliceBlue            = Color(240, 248, 255, 255);
-COMPAT_INLINE_VAR constexpr Color AntiqueWhite          = Color(250, 235, 215, 255);
+COMPAT_INLINE_VAR constexpr Color AntiqueWhite         = Color(250, 235, 215, 255);
 COMPAT_INLINE_VAR constexpr Color Aqua                 = Color(0, 255, 255, 255);
 COMPAT_INLINE_VAR constexpr Color Aquamarine           = Color(127, 255, 212, 255);
 COMPAT_INLINE_VAR constexpr Color Azure                = Color(240, 255, 255, 255);

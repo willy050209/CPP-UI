@@ -1,18 +1,26 @@
+// filepath: src/input/FocusManager.cpp
+/**
+ * @file FocusManager.cpp
+ * @brief Implements global keyboard focus tracking, GotFocus/LostFocus dispatch, and Tab/Shift+Tab navigation.
+ *        實作全域鍵盤焦點追蹤、GotFocus/LostFocus 事件派發與 Tab/Shift+Tab 鍵盤導航。
+ */
+
 #include "ui/input/FocusManager.hpp"
+#include <cstddef>
+#include <iterator>
 #include "ui/input/FocusEventArgs.hpp"
 #include "ui/input/EventRoute.hpp"
 #include "ui/core/UIElement.hpp"
-#include <algorithm>
 
 namespace cppui {
 namespace input {
 
-FocusManager& FocusManager::Get() noexcept {
+auto FocusManager::Get() noexcept -> FocusManager& {
     static FocusManager s_instance;
     return s_instance;
 }
 
-bool FocusManager::SetFocus(core::UIElement* element) {
+auto FocusManager::SetFocus(core::UIElement* const element) -> bool {
     if (element == m_focusedElement) {
         return true;
     }
@@ -21,9 +29,10 @@ bool FocusManager::SetFocus(core::UIElement* element) {
         return false;
     }
 
-    core::UIElement* oldFocus = m_focusedElement;
+    core::UIElement* const oldFocus = m_focusedElement;
     m_focusedElement = element;
 
+    // 1. Notify the previous element of focus loss (LostFocus)
     // 1. 通知舊焦點元件失焦 (LostFocus)
     if (oldFocus) {
         oldFocus->SetFocusedInternal(false);
@@ -32,6 +41,7 @@ bool FocusManager::SetFocus(core::UIElement* element) {
         route.DispatchDirect(StandardEvents::LostFocus, lostArgs);
     }
 
+    // 2. Notify the new element of focus acquisition (GotFocus)
     // 2. 通知新焦點元件獲焦 (GotFocus)
     if (element) {
         element->SetFocusedInternal(true);
@@ -43,51 +53,63 @@ bool FocusManager::SetFocus(core::UIElement* element) {
     return true;
 }
 
-void FocusManager::ClearFocus() {
+auto FocusManager::ClearFocus() -> void {
     SetFocus(nullptr);
 }
 
-void FocusManager::NotifyElementDestroyed(core::UIElement* element) noexcept {
+auto FocusManager::NotifyElementDestroyed(core::UIElement* const element) noexcept -> void {
     if (m_focusedElement == element) {
         m_focusedElement = nullptr;
     }
 }
 
-void FocusManager::CollectFocusableElements(core::UIElement* current, std::vector<core::UIElement*>& outList) {
-    if (!current || !current->IsVisible()) return;
+auto FocusManager::CollectFocusableElements(
+    core::UIElement* const current,
+    std::vector<core::UIElement*>& outList
+) -> void {
+    if (!current || !current->IsVisible()) {
+        return;
+    }
 
     if (current->IsFocusable() && current->IsTabStop()) {
         outList.push_back(current);
     }
 
-    size_t childCount = current->GetVisualChildrenCount();
-    for (size_t i = 0; i < childCount; ++i) {
-        core::Visual* childVisual = current->GetVisualChild(i);
-        auto* childUI = dynamic_cast<core::UIElement*>(childVisual);
-        if (childUI) {
+    const std::size_t childCount = current->GetVisualChildrenCount();
+    for (const std::size_t i : compat::views::iota(std::size_t{ 0 }, childCount)) {
+        core::Visual* const childVisual = current->GetVisualChild(i);
+        if (auto* const childUI = dynamic_cast<core::UIElement*>(childVisual)) {
             CollectFocusableElements(childUI, outList);
         }
     }
 }
 
-bool FocusManager::MoveFocus(core::UIElement* root, bool forward) {
-    if (!root) return false;
+auto FocusManager::MoveFocus(core::UIElement* const root, const bool forward) -> bool {
+    if (!root) {
+        return false;
+    }
 
     std::vector<core::UIElement*> focusables;
     CollectFocusableElements(root, focusables);
-    if (focusables.empty()) return false;
+    if (focusables.empty()) {
+        return false;
+    }
 
+    // Stable-sort candidates in ascending TabIndex order
     // 依 TabIndex 升序穩定排序
-    std::stable_sort(focusables.begin(), focusables.end(), [](const core::UIElement* a, const core::UIElement* b) {
-        return a->GetTabIndex() < b->GetTabIndex();
-    });
+    compat::ranges::stable_sort(
+        focusables,
+        [](const core::UIElement* const a, const core::UIElement* const b) noexcept -> bool {
+            return a->GetTabIndex() < b->GetTabIndex();
+        }
+    );
 
-    size_t targetIndex = 0;
-    auto it = std::find(focusables.begin(), focusables.end(), m_focusedElement);
+    std::size_t targetIndex = 0;
+    const auto it = compat::ranges::find(focusables, m_focusedElement);
     if (it == focusables.end()) {
         targetIndex = forward ? 0 : (focusables.size() - 1);
     } else {
-        size_t currentIdx = static_cast<size_t>(std::distance(focusables.begin(), it));
+        const std::size_t currentIdx = static_cast<std::size_t>(std::distance(focusables.begin(), it));
         if (forward) {
             targetIndex = (currentIdx + 1) % focusables.size();
         } else {

@@ -1,14 +1,18 @@
+// filepath: src/designer/exporter/ProjectExporter.cpp
 /**
  * @file ProjectExporter.cpp
- * @brief CPPUI Designer 完整 CMake 專案匯出引擎實作
+ * @brief Implementation of the standalone CMake project exporter and incremental user source code merger.
+ *        CPPUI Designer 完整 CMake 專案匯出引擎實作。
  */
 
 #include "ui/designer/exporter/ProjectExporter.hpp"
 #include "ui/designer/codegen/FormCodegenPipeline.hpp"
 #include "ui/designer/serialization/FormSerializer.hpp"
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 namespace cppui {
 namespace designer {
@@ -16,7 +20,7 @@ namespace exporter {
 
 namespace {
 
-bool WriteFileContent(const std::filesystem::path& path, compat::string_view content) {
+auto WriteFileContent(const std::filesystem::path& path, const compat::string_view content) -> bool {
     std::ofstream file(path.string(), std::ios::out | std::ios::trunc);
     if (!file.is_open()) {
         return false;
@@ -25,7 +29,7 @@ bool WriteFileContent(const std::filesystem::path& path, compat::string_view con
     return file.good();
 }
 
-compat::optional<std::string> ReadFileContent(const std::filesystem::path& path) {
+auto ReadFileContent(const std::filesystem::path& path) -> compat::optional<std::string> {
     std::ifstream file(path.string(), std::ios::in | std::ios::binary);
     if (!file.is_open()) {
         return compat::nullopt;
@@ -37,64 +41,69 @@ compat::optional<std::string> ReadFileContent(const std::filesystem::path& path)
 
 } // anonymous namespace
 
-std::string ProjectExporter::MergeUserSource(
-    compat::string_view existingSource,
-    compat::string_view newGeneratedSource,
-    compat::string_view className
-) {
-    std::string existing(existingSource);
-    std::string generated(newGeneratedSource);
-    std::string classPrefix = std::string(className) + "::";
+auto ProjectExporter::MergeUserSource(
+    const compat::string_view existingSource,
+    const compat::string_view newGeneratedSource,
+    const compat::string_view className
+) -> std::string {
+    const std::string existing(existingSource);
+    const std::string generated(newGeneratedSource);
+    const std::string classPrefix = std::string(className) + "::";
 
+    // Locate all function stubs in the newly generated source (e.g. void MainForm::OnSubmitClicked(...) { ... })
     // 尋找新生成代碼中的所有函式 Stub
-    // 格式例如: void MainForm::OnSubmitClicked(...) { ... }
-    size_t searchPos = 0;
+    std::size_t searchPos = 0;
     std::vector<std::string> newStubs;
 
     while (true) {
-        size_t funcPos = generated.find(classPrefix, searchPos);
+        const std::size_t funcPos = generated.find(classPrefix, searchPos);
         if (funcPos == std::string::npos) {
             break;
         }
 
-        // 往回找函式回傳型別開頭 (例如 "void " 或換行後)
-        size_t lineStart = generated.rfind('\n', funcPos);
+        // Backtrack to start of return type line
+        // 往回找函式回傳型別開頭
+        std::size_t lineStart = generated.rfind('\n', funcPos);
         lineStart = (lineStart == std::string::npos) ? 0 : lineStart + 1;
 
+        // Extract method identifier
         // 取得函式名稱
-        size_t nameStart = funcPos + classPrefix.length();
-        size_t parenPos = generated.find('(', nameStart);
+        const std::size_t nameStart = funcPos + classPrefix.length();
+        const std::size_t parenPos = generated.find('(', nameStart);
         if (parenPos == std::string::npos) {
             searchPos = funcPos + classPrefix.length();
             continue;
         }
 
-        std::string funcName = generated.substr(nameStart, parenPos - nameStart);
+        const std::string funcName = generated.substr(nameStart, parenPos - nameStart);
 
-        // 建構子特殊處理 (若為建構子直接略過)
+        // Skip constructor stub
+        // 建構子特殊處理（若為建構子直接略過）
         if (funcName == className) {
             searchPos = parenPos + 1;
             continue;
         }
 
+        // Locate function body closing brace '}'
         // 尋找函式結束的大括號 '}'
-        size_t braceStart = generated.find('{', parenPos);
+        const std::size_t braceStart = generated.find('{', parenPos);
         if (braceStart == std::string::npos) {
             searchPos = parenPos + 1;
             continue;
         }
 
-        size_t braceEnd = generated.find('}', braceStart);
+        const std::size_t braceEnd = generated.find('}', braceStart);
         if (braceEnd == std::string::npos) {
             searchPos = braceStart + 1;
             continue;
         }
 
-        size_t funcEnd = braceEnd + 1;
-        std::string fullStub = generated.substr(lineStart, funcEnd - lineStart);
+        const std::size_t funcEnd = braceEnd + 1;
+        const std::string fullStub = generated.substr(lineStart, funcEnd - lineStart);
 
+        // Check if existing source already defines this handler
         // 檢查既有原始碼中是否已存在此函式名稱
-        std::string needle = classPrefix + funcName + "(";
+        const std::string needle = classPrefix + funcName + "(";
         if (existing.find(needle) == std::string::npos) {
             newStubs.push_back(fullStub);
         }
@@ -106,9 +115,10 @@ std::string ProjectExporter::MergeUserSource(
         return existing;
     }
 
+    // Insert new stubs right before the last closing namespace brace, or append at EOF
     // 將新 Stubs 附加至既有檔案最後一個 namespace 結束括弧前，或直接附加於末尾
     std::string merged = existing;
-    size_t lastNamespaceEnd = merged.rfind("} // namespace");
+    std::size_t lastNamespaceEnd = merged.rfind("} // namespace");
     if (lastNamespaceEnd == std::string::npos) {
         lastNamespaceEnd = merged.rfind('}');
     }
@@ -128,12 +138,12 @@ std::string ProjectExporter::MergeUserSource(
     return merged;
 }
 
-ExportResult ProjectExporter::ExportProject(
+auto ProjectExporter::ExportProject(
     const FormDocumentNode& doc,
     const ProjectExportOptions& options
-) {
+) -> ExportResult {
     ExportResult res;
-    std::filesystem::path root(options.outputDirectory);
+    const std::filesystem::path root(options.outputDirectory);
 
     std::error_code ec;
     std::filesystem::create_directories(root / "include" / options.targetNamespace, ec);
@@ -146,13 +156,13 @@ ExportResult ProjectExporter::ExportProject(
         return res;
     }
 
-    // 執行代碼生成
+    // Execute code generation pipeline / 執行代碼生成
     codegen::FormCodegenPipeline pipeline;
     codegen::CodegenOptions codegenOpts;
     codegenOpts.rootNamespace = options.targetNamespace;
     codegenOpts.formClassName = options.formClassName;
 
-    auto codegenRes = pipeline.Generate(doc, codegenOpts);
+    const auto codegenRes = pipeline.Generate(doc, codegenOpts);
     if (!codegenRes.has_value()) {
         res.success = false;
         res.errorMessage = codegenRes.error().message;
@@ -161,20 +171,20 @@ ExportResult ProjectExporter::ExportProject(
 
     const auto& cr = *codegenRes;
 
-    // 1. 生成 CMakeLists.txt
+    // 1. Generate CMakeLists.txt / 生成 CMakeLists.txt
     if (options.generateCMakeLists) {
-        auto cmakePath = root / "CMakeLists.txt";
+        const auto cmakePath = root / "CMakeLists.txt";
         if (!std::filesystem::exists(cmakePath)) {
             WriteFileContent(cmakePath, cr.cmakeSnippet);
             res.generatedFiles.push_back(cmakePath.string());
         }
     }
 
-    // 2. 生成 .gitignore
+    // 2. Generate .gitignore / 生成 .gitignore
     if (options.generateGitignore) {
-        auto gitignorePath = root / ".gitignore";
+        const auto gitignorePath = root / ".gitignore";
         if (!std::filesystem::exists(gitignorePath)) {
-            const char* gitignoreContent =
+            constexpr const char* gitignoreContent =
                 "build/\n"
                 "out/\n"
                 "bin/\n"
@@ -191,27 +201,27 @@ ExportResult ProjectExporter::ExportProject(
         }
     }
 
-    // 3. 全量覆寫更新 <FormClass>.designer.hpp
-    auto designerHppPath = root / "include" / options.targetNamespace / (options.formClassName + ".designer.hpp");
+    // 3. Always regenerate <FormClass>.designer.hpp / 全量覆寫更新 <FormClass>.designer.hpp
+    const auto designerHppPath = root / "include" / options.targetNamespace / (options.formClassName + ".designer.hpp");
     WriteFileContent(designerHppPath, cr.designerHeader);
     res.generatedFiles.push_back(designerHppPath.string());
 
-    // 4. 生成或保留 <FormClass>.hpp
-    auto hppPath = root / "include" / options.targetNamespace / (options.formClassName + ".hpp");
+    // 4. Generate or preserve <FormClass>.hpp / 生成或保留 <FormClass>.hpp
+    const auto hppPath = root / "include" / options.targetNamespace / (options.formClassName + ".hpp");
     if (!std::filesystem::exists(hppPath)) {
         WriteFileContent(hppPath, cr.userHeader);
         res.generatedFiles.push_back(hppPath.string());
     }
 
-    // 5. 增量合併或生成 <FormClass>.cpp
-    auto cppPath = root / "src" / (options.formClassName + ".cpp");
+    // 5. Incrementally merge or generate <FormClass>.cpp / 增量合併或生成 <FormClass>.cpp
+    const auto cppPath = root / "src" / (options.formClassName + ".cpp");
     if (!std::filesystem::exists(cppPath)) {
         WriteFileContent(cppPath, cr.userSource);
         res.generatedFiles.push_back(cppPath.string());
     } else if (options.incrementalUserCode) {
-        auto existingContent = ReadFileContent(cppPath);
+        const auto existingContent = ReadFileContent(cppPath);
         if (existingContent.has_value()) {
-            std::string mergedContent = MergeUserSource(*existingContent, cr.userSource, options.formClassName);
+            const std::string mergedContent = MergeUserSource(*existingContent, cr.userSource, options.formClassName);
             if (mergedContent != *existingContent) {
                 WriteFileContent(cppPath, mergedContent);
                 res.updatedFiles.push_back(cppPath.string());
@@ -219,9 +229,9 @@ ExportResult ProjectExporter::ExportProject(
         }
     }
 
-    // 6. 生成 src/main.cpp
+    // 6. Generate src/main.cpp / 生成 src/main.cpp
     if (options.generateMainCpp) {
-        auto mainCppPath = root / "src" / "main.cpp";
+        const auto mainCppPath = root / "src" / "main.cpp";
         if (!std::filesystem::exists(mainCppPath)) {
             std::ostringstream oss;
             oss << "/**\n"
@@ -244,21 +254,21 @@ ExportResult ProjectExporter::ExportProject(
     return res;
 }
 
-bool ProjectExporter::SaveProjectJson(
+auto ProjectExporter::SaveProjectJson(
     const FormDocumentNode& doc,
-    compat::string_view filePath
-) {
-    auto res = FormSerializer::Serialize(doc);
+    const compat::string_view filePath
+) -> bool {
+    const auto res = FormSerializer::Serialize(doc);
     if (!res.has_value()) {
         return false;
     }
     return WriteFileContent(std::filesystem::path(std::string(filePath)), *res);
 }
 
-compat::expected<std::unique_ptr<FormDocumentNode>, DesignerError> ProjectExporter::LoadProjectJson(
-    compat::string_view filePath
-) {
-    auto content = ReadFileContent(std::filesystem::path(std::string(filePath)));
+auto ProjectExporter::LoadProjectJson(
+    const compat::string_view filePath
+) -> compat::expected<std::unique_ptr<FormDocumentNode>, DesignerError> {
+    const auto content = ReadFileContent(std::filesystem::path(std::string(filePath)));
     if (!content.has_value()) {
         DesignerError err;
         err.code = DesignerErrorCode::DeserializationError;

@@ -1,22 +1,38 @@
+// filepath: src/designer/preview/CodePreviewWindow.cpp
 /**
  * @file CodePreviewWindow.cpp
- * @brief 視覺化表單設計器獨立即時代碼預覽視窗實作
+ * @brief Implementation of the standalone syntax-highlighted CodePreviewWindow form.
+ *        視覺化表單設計器獨立即時代碼預覽視窗實作。
  */
 
 #include "ui/designer/preview/CodePreviewWindow.hpp"
 #include "ui/core/LifetimeToken.hpp"
-#include "ui/reactive/Signal.hpp"
-#include <vector>
-#include <sstream>
-#include <algorithm>
-#include <cctype>
-#include <cmath>
-#include <unordered_set>
-#include "ui/theme/ThemeManager.hpp"
-#include "ui/rendering/DrawingContext.hpp"
 #include "ui/designer/codegen/FormCodegenPipeline.hpp"
 #include "ui/pal/IClipboard.hpp"
+#include "ui/reactive/Signal.hpp"
+#include "ui/rendering/DrawingContext.hpp"
 #include "ui/text/TextLayoutEngine.hpp"
+#include "ui/theme/ThemeManager.hpp"
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <sstream>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace cppui {
 namespace designer {
@@ -24,7 +40,7 @@ namespace preview {
 
 namespace {
 
-enum class TokenType {
+enum class TokenType : std::uint8_t {
     Keyword,
     Type,
     String,
@@ -34,12 +50,12 @@ enum class TokenType {
     Other
 };
 
-struct Token {
+struct Token final {
     std::string text;
     TokenType type;
 };
 
-const std::unordered_set<std::string>& GetKeywords() {
+auto GetKeywords() -> const std::unordered_set<std::string>& {
     static const std::unordered_set<std::string> s_keywords = {
         "auto", "break", "case", "class", "const", "constexpr", "continue",
         "default", "delete", "do", "else", "enum", "explicit", "export",
@@ -53,7 +69,7 @@ const std::unordered_set<std::string>& GetKeywords() {
     return s_keywords;
 }
 
-const std::unordered_set<std::string>& GetKnownTypes() {
+auto GetKnownTypes() -> const std::unordered_set<std::string>& {
     static const std::unordered_set<std::string> s_types = {
         "int", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t",
         "uint32_t", "uint64_t", "size_t", "float", "double", "bool", "char",
@@ -72,83 +88,86 @@ const std::unordered_set<std::string>& GetKnownTypes() {
     return s_types;
 }
 
-std::vector<Token> TokenizeLine(compat::string_view line, bool& inBlockComment) {
+auto TokenizeLine(const compat::string_view line, bool& inBlockComment) -> std::vector<Token> {
     std::vector<Token> tokens;
-    size_t i = 0;
-    const size_t n = line.size();
+    std::size_t i = 0;
+    const std::size_t n = line.size();
 
     const auto& keywords = GetKeywords();
     const auto& types = GetKnownTypes();
 
     bool expectingClassName = false;
 
-    // 若上一行結尾仍在區塊註解內
+    // Continue block comment if still open from the previous line
+    // 若上一行結尾仍在區塊註解內，接續處理至結束標記
     if (inBlockComment) {
-        size_t endComment = line.find("*/");
+        const std::size_t endComment = line.find("*/");
         if (endComment == compat::string_view::npos) {
             tokens.push_back({ std::string(line), TokenType::Comment });
             return tokens;
-        } else {
-            tokens.push_back({ std::string(line.substr(0, endComment + 2)), TokenType::Comment });
-            i = endComment + 2;
-            inBlockComment = false;
         }
+        tokens.push_back({ std::string(line.substr(0, endComment + 2)), TokenType::Comment });
+        i = endComment + 2;
+        inBlockComment = false;
     }
 
     while (i < n) {
+        // Single-line comment //
         // 單行註解 //
         if (i + 1 < n && line[i] == '/' && line[i + 1] == '/') {
             tokens.push_back({ std::string(line.substr(i)), TokenType::Comment });
             break;
         }
 
+        // Multi-line block comment /* ... */
         // 多行註解起始 /* ... */
         if (i + 1 < n && line[i] == '/' && line[i + 1] == '*') {
-            size_t endComment = line.find("*/", i + 2);
+            const std::size_t endComment = line.find("*/", i + 2);
             if (endComment == compat::string_view::npos) {
                 tokens.push_back({ std::string(line.substr(i)), TokenType::Comment });
                 inBlockComment = true;
                 break;
-            } else {
-                tokens.push_back({ std::string(line.substr(i, endComment + 2 - i)), TokenType::Comment });
-                i = endComment + 2;
-                continue;
             }
+            tokens.push_back({ std::string(line.substr(i, endComment + 2 - i)), TokenType::Comment });
+            i = endComment + 2;
+            continue;
         }
 
+        // Preprocessor directives #include, #pragma, #define, etc.
         // 預處理器指令 #include, #pragma, #define 等
         if (line[i] == '#') {
-            size_t start = i++;
-            while (i < n && (std::isalnum(static_cast<unsigned char>(line[i])) || line[i] == '_')) {
+            const std::size_t start = i++;
+            while (i < n && (std::isalnum(static_cast<std::uint8_t>(line[i])) || line[i] == '_')) {
                 ++i;
             }
-            std::string directive(line.substr(start, i - start));
+            const std::string directive(line.substr(start, i - start));
             tokens.push_back({ directive, TokenType::Preprocessor });
 
-            // 若為 #include，接續處理標頭檔路徑 <...> 或 "..."
             if (directive == "#include") {
-                // 吃掉空白
-                while (i < n && std::isspace(static_cast<unsigned char>(line[i]))) {
+                while (i < n && std::isspace(static_cast<std::uint8_t>(line[i]))) {
                     tokens.push_back({ std::string(1, line[i]), TokenType::Other });
                     ++i;
                 }
                 if (i < n && (line[i] == '<' || line[i] == '"')) {
-                    char closing = (line[i] == '<') ? '>' : '"';
-                    size_t headerStart = i++;
+                    const char closing = (line[i] == '<') ? '>' : '"';
+                    const std::size_t headerStart = i++;
                     while (i < n && line[i] != closing) {
                         ++i;
                     }
                     if (i < n) ++i;
-                    tokens.push_back({ std::string(line.substr(headerStart, i - headerStart)),
-                                       closing == '>' ? TokenType::Preprocessor : TokenType::String });
+                    tokens.push_back({
+                        std::string(line.substr(headerStart, i - headerStart)),
+                        closing == '>' ? TokenType::Preprocessor : TokenType::String
+                    });
                 }
             }
             continue;
         }
 
+        // String literal "..."
         // 字串常面字 "..."
         if (line[i] == '"') {
-            size_t start = i++;
+            const std::size_t start = i++;
             while (i < n && line[i] != '"') {
                 if (line[i] == '\\' && i + 1 < n) {
                     i += 2;
@@ -161,16 +180,16 @@ std::vector<Token> TokenizeLine(compat::string_view line, bool& inBlockComment) 
             continue;
         }
 
+        // Identifier, keyword, or known type
         // 識別碼、關鍵字或型別
-        if (std::isalpha(static_cast<unsigned char>(line[i])) || line[i] == '_') {
-            size_t start = i++;
-            while (i < n && (std::isalnum(static_cast<unsigned char>(line[i])) || line[i] == '_')) {
+        if (std::isalpha(static_cast<std::uint8_t>(line[i])) || line[i] == '_') {
+            const std::size_t start = i++;
+            while (i < n && (std::isalnum(static_cast<std::uint8_t>(line[i])) || line[i] == '_')) {
                 ++i;
             }
             std::string word(line.substr(start, i - start));
 
             if (expectingClassName) {
-                // class 或 struct 後方的名稱識別碼高亮為 Type
                 tokens.push_back({ std::move(word), TokenType::Type });
                 expectingClassName = false;
             } else if (word == "class" || word == "struct") {
@@ -186,26 +205,29 @@ std::vector<Token> TokenizeLine(compat::string_view line, bool& inBlockComment) 
             continue;
         }
 
+        // Numeric literal
         // 數值常數
-        if (std::isdigit(static_cast<unsigned char>(line[i]))) {
-            size_t start = i++;
-            while (i < n && (std::isalnum(static_cast<unsigned char>(line[i])) || line[i] == '.' || line[i] == 'f')) {
+        if (std::isdigit(static_cast<std::uint8_t>(line[i]))) {
+            const std::size_t start = i++;
+            while (i < n && (std::isalnum(static_cast<std::uint8_t>(line[i])) || line[i] == '.' || line[i] == 'f')) {
                 ++i;
             }
             tokens.push_back({ std::string(line.substr(start, i - start)), TokenType::Number });
             continue;
         }
 
+        // Whitespace
         // 空白字元
-        if (std::isspace(static_cast<unsigned char>(line[i]))) {
-            size_t start = i++;
-            while (i < n && std::isspace(static_cast<unsigned char>(line[i]))) {
+        if (std::isspace(static_cast<std::uint8_t>(line[i]))) {
+            const std::size_t start = i++;
+            while (i < n && std::isspace(static_cast<std::uint8_t>(line[i]))) {
                 ++i;
             }
             tokens.push_back({ std::string(line.substr(start, i - start)), TokenType::Other });
             continue;
         }
 
+        // Single punctuation/symbol character
         // 其他單字符號
         tokens.push_back({ std::string(1, line[i]), TokenType::Other });
         ++i;
@@ -214,44 +236,40 @@ std::vector<Token> TokenizeLine(compat::string_view line, bool& inBlockComment) 
     return tokens;
 }
 
-core::Color GetColorForToken(TokenType type) {
+auto GetColorForToken(const TokenType type) noexcept -> core::Color {
     switch (type) {
-        case TokenType::Keyword:      return core::Color(86, 156, 214);  // 亮藍
-        case TokenType::Type:         return core::Color(78, 201, 176);  // 青綠
-        case TokenType::String:       return core::Color(206, 145, 120); // 暖橘
-        case TokenType::Number:       return core::Color(181, 206, 168); // 淺綠
-        case TokenType::Comment:      return core::Color(106, 153, 85);  // 草綠
-        case TokenType::Preprocessor: return core::Color(197, 134, 192); // 洋紫
-        case TokenType::Other:        return core::Color(215, 215, 215); // 灰白
+        case TokenType::Keyword:      return core::Color(86, 156, 214);  // Bright blue / 亮藍
+        case TokenType::Type:         return core::Color(78, 201, 176);  // Teal / 青綠
+        case TokenType::String:       return core::Color(206, 145, 120); // Warm orange / 暖橘
+        case TokenType::Number:       return core::Color(181, 206, 168); // Light green / 淺綠
+        case TokenType::Comment:      return core::Color(106, 153, 85);  // Moss green / 草綠
+        case TokenType::Preprocessor: return core::Color(197, 134, 192); // Magenta / 洋紫
+        case TokenType::Other:        return core::Color(215, 215, 215); // Light gray / 灰白
     }
     return core::Color(215, 215, 215);
 }
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-float GetConsolasCharWidth(float fontSize) {
+auto GetConsolasCharWidth(const float fontSize) -> float {
     static float s_cachedSize = 0.0f;
     static float s_cachedWidth = 7.4f;
     if (std::abs(s_cachedSize - fontSize) < 0.01f) {
         return s_cachedWidth;
     }
-    HDC hdc = GetDC(nullptr);
+    const HDC hdc = GetDC(nullptr);
     if (hdc) {
-        int32_t fontH = static_cast<int32_t>(fontSize);
-        HFONT hFont = CreateFontW(
+        const std::int32_t fontH = static_cast<std::int32_t>(fontSize);
+        const HFONT hFont = CreateFontW(
             fontH, 0, 0, 0,
             FW_NORMAL, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
             ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
             L"Consolas"
         );
-        HGDIOBJ old = SelectObject(hdc, hFont);
+        const HGDIOBJ old = SelectObject(hdc, hFont);
         SIZE sz = {};
-        std::wstring testStr(100, L'M');
-        if (GetTextExtentPoint32W(hdc, testStr.data(), static_cast<int>(testStr.size()), &sz) && sz.cx > 0) {
+        const std::wstring testStr(100, L'M');
+        if (GetTextExtentPoint32W(hdc, testStr.data(), static_cast<std::int32_t>(testStr.size()), &sz) && sz.cx > 0) {
             s_cachedWidth = static_cast<float>(sz.cx) / 100.0f;
             s_cachedSize = fontSize;
         }
@@ -263,23 +281,56 @@ float GetConsolasCharWidth(float fontSize) {
     return fontSize * 0.55f;
 }
 #else
-float GetConsolasCharWidth(float fontSize) {
+auto GetConsolasCharWidth(const float fontSize) noexcept -> float {
     return fontSize * 0.55f;
 }
 #endif
 
 } // anonymous namespace
 
-class CodeEditorControl : public controls::Control {
+/// <summary>
+/// Internal syntax-highlighted code editor viewport control hosted inside CodePreviewWindow.
+/// CodePreviewWindow 內部承載的語法高亮代碼檢視控制項。
+/// </summary>
+class CodeEditorControl final : public controls::Control {
 public:
-    explicit CodeEditorControl(CodePreviewWindow::Impl* hostImpl)
+    /// <summary>
+    /// Constructs a CodeEditorControl bound to the host window Impl.
+    /// 建構連結至主視窗 Impl 的代碼檢視控制項。
+    /// </summary>
+    /// <param name="hostImpl">Host CodePreviewWindow Impl pointer. / 主視窗 Impl 指標。</param>
+    explicit CodeEditorControl(CodePreviewWindow::Impl* const hostImpl)
         : m_host(hostImpl) {}
 
-    void OnRender(rendering::DrawingContext& dc) override;
-    void OnPointerPressedCore(input::PointerEventArgs& e) override;
-    void OnPointerMovedCore(input::PointerEventArgs& e) override;
-    void OnPointerReleasedCore(input::PointerEventArgs& e) override;
-    void OnPointerWheelCore(input::PointerEventArgs& e) override;
+    /// <summary>
+    /// Renders tabs, toolbar actions, line-number gutter, highlighted tokens, and scrollbar.
+    /// 繪製頁籤列、複製按鈕、行號槽、語法高亮區段與垂直捲軸。
+    /// </summary>
+    auto OnRender(rendering::DrawingContext& dc) -> void override;
+
+    /// <summary>
+    /// Handles clicks on copy button, format tabs, and scrollbar track.
+    /// 處理複製按鈕、分頁切換與捲軸軌道點擊。
+    /// </summary>
+    auto OnPointerPressedCore(input::PointerEventArgs& e) -> void override;
+
+    /// <summary>
+    /// Handles scrollbar thumb dragging.
+    /// 處理捲軸滑塊拖曳移動。
+    /// </summary>
+    auto OnPointerMovedCore(input::PointerEventArgs& e) -> void override;
+
+    /// <summary>
+    /// Ends scrollbar thumb dragging.
+    /// 結束捲軸滑塊拖曳。
+    /// </summary>
+    auto OnPointerReleasedCore(input::PointerEventArgs& e) -> void override;
+
+    /// <summary>
+    /// Handles wheel scrolling and Ctrl+Wheel font zoom.
+    /// 處理滑鼠滾輪捲動與 Ctrl+滾輪字型縮放。
+    /// </summary>
+    auto OnPointerWheelCore(input::PointerEventArgs& e) -> void override;
 
 private:
     CodePreviewWindow::Impl* m_host;
@@ -288,7 +339,7 @@ private:
     float m_dragStartScrollY = 0.0f;
 };
 
-struct CodePreviewWindow::Impl {
+struct CodePreviewWindow::Impl final {
     FormDocumentNode* document = nullptr;
     surface::SelectionModel* selectionModel = nullptr;
     PreviewViewMode viewMode = PreviewViewMode::FluentDsl;
@@ -299,7 +350,8 @@ struct CodePreviewWindow::Impl {
     std::vector<std::string> lines;
 
     float scrollY = 0.0f;
-    float codeFontSize = 13.5f; // 預設放大至 13.5pt，增強閱讀體驗
+    // Default zoomed to 13.5pt for readability / 預設放大至 13.5pt，增強閱讀體驗
+    float codeFontSize = 13.5f;
     std::shared_ptr<CodeEditorControl> editorView;
 
     core::LifetimeToken lifetimeToken{ core::LifetimeToken::Create() };
@@ -315,7 +367,7 @@ struct CodePreviewWindow::Impl {
         lifetimeToken.Invalidate();
     }
 
-    void DisconnectSignals() {
+    auto DisconnectSignals() -> void {
         propConn.Disconnect();
         nodeAddConn.Disconnect();
         nodeRemConn.Disconnect();
@@ -323,19 +375,19 @@ struct CodePreviewWindow::Impl {
         settingsConn.Disconnect();
     }
 
-    void ConnectSignals() {
+    auto ConnectSignals() -> void {
         DisconnectSignals();
 
         if (document) {
-            propConn = document->PropertyChangedSignal().Connect(lifetimeToken, [this](const PropertyChangedPayload&) { Refresh(); });
-            nodeAddConn = document->NodeAddedSignal().Connect(lifetimeToken, [this](const NodeAddedPayload&) { Refresh(); });
-            nodeRemConn = document->NodeRemovedSignal().Connect(lifetimeToken, [this](const NodeRemovedPayload&) { Refresh(); });
-            nodeMovConn = document->NodeMovedSignal().Connect(lifetimeToken, [this](const NodeMovedPayload&) { Refresh(); });
-            settingsConn = document->SettingsChangedSignal().Connect(lifetimeToken, [this](const FormSettingsChangedPayload&) { Refresh(); });
+            propConn = document->PropertyChangedSignal().Connect(lifetimeToken, [this](const PropertyChangedPayload&) -> void { Refresh(); });
+            nodeAddConn = document->NodeAddedSignal().Connect(lifetimeToken, [this](const NodeAddedPayload&) -> void { Refresh(); });
+            nodeRemConn = document->NodeRemovedSignal().Connect(lifetimeToken, [this](const NodeRemovedPayload&) -> void { Refresh(); });
+            nodeMovConn = document->NodeMovedSignal().Connect(lifetimeToken, [this](const NodeMovedPayload&) -> void { Refresh(); });
+            settingsConn = document->SettingsChangedSignal().Connect(lifetimeToken, [this](const FormSettingsChangedPayload&) -> void { Refresh(); });
         }
     }
 
-    void Refresh() {
+    auto Refresh() -> void {
         if (!document) {
             cachedResult = codegen::CodegenResult{};
             activeText.clear();
@@ -355,7 +407,7 @@ struct CodePreviewWindow::Impl {
         }
     }
 
-    void UpdateActiveText() {
+    auto UpdateActiveText() -> void {
         switch (viewMode) {
             case PreviewViewMode::FluentDsl:
                 activeText = cachedResult.fluentDslSnippet;
@@ -380,148 +432,151 @@ struct CodePreviewWindow::Impl {
         while (std::getline(stream, line)) {
             lines.push_back(line);
         }
-        scrollY = 0.0f; // 切換分頁時重設捲動位置至頂部
+        // Reset scroll to top on tab switch / 切換分頁時重設捲動位置至頂部
+        scrollY = 0.0f;
         if (editorView) editorView->InvalidateVisual();
     }
 };
 
-void CodeEditorControl::OnRender(rendering::DrawingContext& dc) {
+auto CodeEditorControl::OnRender(rendering::DrawingContext& dc) -> void {
+    // Stretch dynamically to current client area size
     // 依據目前客戶區大小動態展開 (Stretch)，隨視窗大小縮放適應
-    float w = GetActualSize().width > 0.0f ? GetActualSize().width : (GetWidth() > 0.0f ? GetWidth() : 940.0f);
-    float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 680.0f);
+    const float w = GetActualSize().width > 0.0f ? GetActualSize().width : (GetWidth() > 0.0f ? GetWidth() : 940.0f);
+    const float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 680.0f);
 
+    // 1. Top tab bar background
     // 1. 頂部頁籤欄背景 (TabBar)
-    const float tabHeight = 38.0f;
+    constexpr float tabHeight = 38.0f;
     dc.DrawRectangle(core::Rect(0.0f, 0.0f, w, tabHeight), core::Color(37, 37, 38));
     dc.DrawLine(core::Point(0.0f, tabHeight), core::Point(w, tabHeight), core::Color(51, 51, 51), 1.0f);
 
-    struct TabDef {
+    struct TabDef final {
         PreviewViewMode mode;
         const char* label;
     };
-    const TabDef tabs[] = {
+    constexpr std::array<TabDef, 5> tabs = {{
         { PreviewViewMode::FluentDsl,          "1. Fluent DSL (.hpp)" },
         { PreviewViewMode::ClassicDesignerHpp, "2. Designer (.designer.hpp)" },
         { PreviewViewMode::ClassicHeader,      "3. User Header (.hpp)" },
         { PreviewViewMode::ClassicSource,      "4. User Source (.cpp)" },
         { PreviewViewMode::CMakeLists,         "5. CMakeLists.txt" }
-    };
+    }};
 
     float tabX = 6.0f;
     for (const auto& tab : tabs) {
-        bool isActive = (m_host->viewMode == tab.mode);
-        float tabW = 155.0f;
-        core::Rect tabRect(tabX, 4.0f, tabW, tabHeight - 4.0f);
+        const bool isActive = (m_host->viewMode == tab.mode);
+        constexpr float tabW = 155.0f;
+        const core::Rect tabRect(tabX, 4.0f, tabW, tabHeight - 4.0f);
 
-        core::Color tabBg = isActive ? core::Color(30, 30, 30) : core::Color(45, 45, 48);
+        const core::Color tabBg = isActive ? core::Color(30, 30, 30) : core::Color(45, 45, 48);
         dc.DrawRoundedRectangle(tabRect, 3.0f, tabBg);
 
         if (isActive) {
-            // 標示作用中藍色指示條
+            // Active blue indicator bar / 標示作用中藍色指示條
             dc.DrawLine(core::Point(tabRect.x, 4.0f), core::Point(tabRect.x + tabRect.width, 4.0f), core::Color(0, 122, 204), 2.5f);
         }
 
-        core::Color textClr = isActive ? core::Color(255, 255, 255) : core::Color(180, 180, 180);
+        const core::Color textClr = isActive ? core::Color(255, 255, 255) : core::Color(180, 180, 180);
         dc.DrawText(tab.label, core::Point(tabRect.x + 8.0f, tabRect.y + 8.0f),
                     text::FontDescriptor("Segoe UI", 12.0f, isActive ? text::FontWeight::Bold : text::FontWeight::Normal),
                     textClr);
         tabX += tabW + 4.0f;
     }
 
+    // Top right: zoom indicator and copy button
     // 頂部右側：字型縮放提示與複製按鈕
-    std::string zoomLabel = std::to_string(static_cast<int32_t>(std::round(m_host->codeFontSize / 13.5f * 100.0f))) + "%";
+    const std::string zoomLabel = std::to_string(static_cast<std::int32_t>(std::round(m_host->codeFontSize / 13.5f * 100.0f))) + "%";
     dc.DrawText(zoomLabel, core::Point(w - 210.0f, 10.0f),
                 text::FontDescriptor("Segoe UI", 11.5f), core::Color(160, 160, 160));
 
-    core::Rect copyRect(w - 145.0f, 5.0f, 135.0f, 28.0f);
+    const core::Rect copyRect(w - 145.0f, 5.0f, 135.0f, 28.0f);
     dc.DrawRoundedRectangle(copyRect, 4.0f, core::Color(14, 110, 210));
     dc.DrawText("📋 複製代碼 (Copy)", core::Point(copyRect.x + 10.0f, copyRect.y + 5.0f),
                 text::FontDescriptor("Segoe UI", 12.0f, text::FontWeight::Bold),
                 core::Color(255, 255, 255));
 
+    // 2. Editor main background and left line-number gutter
     // 2. 編輯器主視窗底色與左側行號槽 (Gutter)
-    text::FontDescriptor codeFont("Consolas", m_host->codeFontSize);
-    // 使用精確 GDI 100 字元取樣量測，取得 100% 完全契合 GDI 渲染的等寬步進寬度
-    float charWidth = GetConsolasCharWidth(m_host->codeFontSize);
+    const text::FontDescriptor codeFont("Consolas", m_host->codeFontSize);
+    const float charWidth = GetConsolasCharWidth(m_host->codeFontSize);
     const float lineHeight = std::ceil(m_host->codeFontSize * 1.55f);
 
-    size_t lineCount = m_host->lines.size();
-    size_t digits = std::to_string(lineCount > 0 ? lineCount : 1).size();
-    float gutterWidth = (std::max)(50.0f, static_cast<float>(digits) * charWidth + 24.0f);
+    const std::size_t lineCount = m_host->lines.size();
+    const std::size_t digits = std::to_string(lineCount > 0 ? lineCount : 1).size();
+    const float gutterWidth = (std::max)(50.0f, static_cast<float>(digits) * charWidth + 24.0f);
 
-    core::Rect editorRect(0.0f, tabHeight + 1.0f, w, h - tabHeight - 1.0f);
+    const core::Rect editorRect(0.0f, tabHeight + 1.0f, w, h - tabHeight - 1.0f);
     dc.DrawRectangle(editorRect, core::Color(30, 30, 30));
 
-    core::Rect gutterRect(0.0f, tabHeight + 1.0f, gutterWidth, h - tabHeight - 1.0f);
+    const core::Rect gutterRect(0.0f, tabHeight + 1.0f, gutterWidth, h - tabHeight - 1.0f);
     dc.DrawRectangle(gutterRect, core::Color(37, 37, 38));
     dc.DrawLine(core::Point(gutterWidth, tabHeight + 1.0f), core::Point(gutterWidth, h), core::Color(51, 51, 51), 1.0f);
 
-    // 3. 代碼行號與高亮逐行渲染 (具備多行註解跨行狀態機)
-    float startY = tabHeight + 6.0f - m_host->scrollY;
+    // 3. Render line numbers and syntax-highlighted tokens with cross-line block comment state
+    // 3. 代碼行號與高亮逐行渲染（具備多行註解跨行狀態機）
+    const float startY = tabHeight + 6.0f - m_host->scrollY;
     bool inBlockComment = false;
 
-    for (size_t lineIdx = 0; lineIdx < m_host->lines.size(); ++lineIdx) {
-        float lineY = startY + static_cast<float>(lineIdx) * lineHeight;
+    for (std::size_t lineIdx = 0; lineIdx < m_host->lines.size(); ++lineIdx) {
+        const float lineY = startY + static_cast<float>(lineIdx) * lineHeight;
 
-        // 剖析該行 Tokens (更新 inBlockComment 狀態)
-        auto tokens = TokenizeLine(m_host->lines[lineIdx], inBlockComment);
+        const auto tokens = TokenizeLine(m_host->lines[lineIdx], inBlockComment);
 
         if (lineY + lineHeight < tabHeight || lineY > h) {
-            continue; // 超出可視區剪裁以優化效能
+            continue;
         }
 
-        // 行號繪製 (靠右對齊)
-        std::string lineNoStr = std::to_string(lineIdx + 1);
-        float lineNoX = gutterWidth - static_cast<float>(lineNoStr.size()) * (charWidth * 0.9f) - 10.0f;
+        // Right-aligned line number / 行號繪製（靠右對齊）
+        const std::string lineNoStr = std::to_string(lineIdx + 1);
+        const float lineNoX = gutterWidth - static_cast<float>(lineNoStr.size()) * (charWidth * 0.9f) - 10.0f;
         dc.DrawText(lineNoStr, core::Point(lineNoX, lineY + 1.0f),
                     text::FontDescriptor("Consolas", m_host->codeFontSize * 0.9f),
                     core::Color(133, 133, 133));
 
-        // 語法著色 Tokens 繪製 (依據 charWidth 精確等寬步進)
+        // Syntax-colored token drawing / 語法著色 Tokens 繪製
         float tokenX = gutterWidth + 12.0f;
         for (const auto& tok : tokens) {
-            core::Color clr = GetColorForToken(tok.type);
+            const core::Color clr = GetColorForToken(tok.type);
             dc.DrawText(tok.text, core::Point(tokenX, lineY), codeFont, clr);
             tokenX += static_cast<float>(tok.text.size()) * charWidth;
         }
     }
 
-    // 4. 右側垂直捲軸渲染 (Scrollbar)
-    const float scrollbarWidth = 12.0f;
+    // 4. Right vertical scrollbar / 右側垂直捲軸渲染 (Scrollbar)
+    constexpr float scrollbarWidth = 12.0f;
     const float scrollTrackH = h - tabHeight - 1.0f;
     const float totalContentH = static_cast<float>(m_host->lines.size()) * lineHeight + 40.0f;
 
     if (totalContentH > scrollTrackH && scrollTrackH > 30.0f) {
-        core::Rect trackRect(w - scrollbarWidth, tabHeight + 1.0f, scrollbarWidth, scrollTrackH);
+        const core::Rect trackRect(w - scrollbarWidth, tabHeight + 1.0f, scrollbarWidth, scrollTrackH);
         dc.DrawRectangle(trackRect, core::Color(35, 35, 36));
 
-        float thumbH = (std::max)(28.0f, scrollTrackH * (scrollTrackH / totalContentH));
-        float maxScroll = totalContentH - scrollTrackH;
-        float scrollRatio = m_host->scrollY / maxScroll;
-        scrollRatio = compat::clamp(scrollRatio, 0.0f, 1.0f);
-        float thumbY = tabHeight + 1.0f + scrollRatio * (scrollTrackH - thumbH);
+        const float thumbH = (std::max)(28.0f, scrollTrackH * (scrollTrackH / totalContentH));
+        const float maxScroll = totalContentH - scrollTrackH;
+        const float scrollRatio = compat::clamp(m_host->scrollY / maxScroll, 0.0f, 1.0f);
+        const float thumbY = tabHeight + 1.0f + scrollRatio * (scrollTrackH - thumbH);
 
-        core::Rect thumbRect(w - scrollbarWidth + 2.0f, thumbY, scrollbarWidth - 4.0f, thumbH);
+        const core::Rect thumbRect(w - scrollbarWidth + 2.0f, thumbY, scrollbarWidth - 4.0f, thumbH);
         dc.DrawRoundedRectangle(thumbRect, 3.0f, core::Color(90, 90, 95));
     }
 }
 
-void CodeEditorControl::OnPointerPressedCore(input::PointerEventArgs& e) {
-    core::Point pt = e.GetPosition(this);
-    float w = GetActualSize().width > 0.0f ? GetActualSize().width : (GetWidth() > 0.0f ? GetWidth() : 940.0f);
-    float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 680.0f);
-    const float tabHeight = 38.0f;
+auto CodeEditorControl::OnPointerPressedCore(input::PointerEventArgs& e) -> void {
+    const core::Point pt = e.GetPosition(this);
+    const float w = GetActualSize().width > 0.0f ? GetActualSize().width : (GetWidth() > 0.0f ? GetWidth() : 940.0f);
+    const float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 680.0f);
+    constexpr float tabHeight = 38.0f;
 
-    // 1. 複製按鈕點擊
-    core::Rect copyRect(w - 145.0f, 5.0f, 135.0f, 28.0f);
+    // 1. Copy button click / 複製按鈕點擊
+    const core::Rect copyRect(w - 145.0f, 5.0f, 135.0f, 28.0f);
     if (copyRect.Contains(pt)) {
         pal::Clipboard::SetText(m_host->activeText);
         e.SetHandled(true);
         return;
     }
 
-    // 2. 頁籤點擊
-    const PreviewViewMode modes[] = {
+    // 2. Format tab click / 頁籤點擊
+    constexpr std::array<PreviewViewMode, 5> modes = {
         PreviewViewMode::FluentDsl,
         PreviewViewMode::ClassicDesignerHpp,
         PreviewViewMode::ClassicHeader,
@@ -530,9 +585,9 @@ void CodeEditorControl::OnPointerPressedCore(input::PointerEventArgs& e) {
     };
 
     float tabX = 6.0f;
-    const float tabW = 155.0f;
-    for (PreviewViewMode m : modes) {
-        core::Rect tabRect(tabX, 4.0f, tabW, tabHeight - 4.0f);
+    constexpr float tabW = 155.0f;
+    for (const PreviewViewMode m : modes) {
+        const core::Rect tabRect(tabX, 4.0f, tabW, tabHeight - 4.0f);
         if (tabRect.Contains(pt)) {
             m_host->viewMode = m;
             m_host->UpdateActiveText();
@@ -543,8 +598,8 @@ void CodeEditorControl::OnPointerPressedCore(input::PointerEventArgs& e) {
         tabX += tabW + 4.0f;
     }
 
-    // 3. 點擊捲軸軌道或滑塊
-    const float scrollbarWidth = 14.0f;
+    // 3. Scrollbar track/thumb click / 點擊捲軸軌道或滑塊
+    constexpr float scrollbarWidth = 14.0f;
     if (pt.x >= w - scrollbarWidth && pt.y >= tabHeight && pt.y <= h) {
         m_isDraggingScrollbar = true;
         m_dragStartY = pt.y;
@@ -554,19 +609,19 @@ void CodeEditorControl::OnPointerPressedCore(input::PointerEventArgs& e) {
     }
 }
 
-void CodeEditorControl::OnPointerMovedCore(input::PointerEventArgs& e) {
+auto CodeEditorControl::OnPointerMovedCore(input::PointerEventArgs& e) -> void {
     if (m_isDraggingScrollbar) {
-        core::Point pt = e.GetPosition(this);
-        float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 680.0f);
-        const float tabHeight = 38.0f;
+        const core::Point pt = e.GetPosition(this);
+        const float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 680.0f);
+        constexpr float tabHeight = 38.0f;
         const float lineHeight = std::ceil(m_host->codeFontSize * 1.55f);
         const float scrollTrackH = h - tabHeight - 1.0f;
         const float totalContentH = static_cast<float>(m_host->lines.size()) * lineHeight + 40.0f;
 
         if (totalContentH > scrollTrackH && scrollTrackH > 30.0f) {
-            float maxScroll = totalContentH - scrollTrackH;
-            float dy = pt.y - m_dragStartY;
-            float scrollDelta = (dy / scrollTrackH) * totalContentH;
+            const float maxScroll = totalContentH - scrollTrackH;
+            const float dy = pt.y - m_dragStartY;
+            const float scrollDelta = (dy / scrollTrackH) * totalContentH;
             m_host->scrollY = compat::clamp(m_dragStartScrollY + scrollDelta, 0.0f, maxScroll);
             InvalidateVisual();
         }
@@ -574,17 +629,18 @@ void CodeEditorControl::OnPointerMovedCore(input::PointerEventArgs& e) {
     }
 }
 
-void CodeEditorControl::OnPointerReleasedCore(input::PointerEventArgs& e) {
+auto CodeEditorControl::OnPointerReleasedCore(input::PointerEventArgs& e) -> void {
     if (m_isDraggingScrollbar) {
         m_isDraggingScrollbar = false;
         e.SetHandled(true);
     }
 }
 
-void CodeEditorControl::OnPointerWheelCore(input::PointerEventArgs& e) {
-    int32_t delta = e.GetWheelDeltaY();
+auto CodeEditorControl::OnPointerWheelCore(input::PointerEventArgs& e) -> void {
+    const std::int32_t delta = e.GetWheelDeltaY();
     if (delta == 0) return;
 
+    // Ctrl + Wheel: zoom code font size (9.0f ~ 32.0f)
     // Ctrl + 滾輪：字型大小縮放 (9.0f ~ 32.0f)
     if (e.HasControl()) {
         if (delta > 0) {
@@ -597,15 +653,15 @@ void CodeEditorControl::OnPointerWheelCore(input::PointerEventArgs& e) {
         return;
     }
 
-    // 一般滾輪：垂直流暢捲動
-    float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 680.0f);
-    const float tabHeight = 38.0f;
+    // Standard wheel: smooth vertical scroll / 一般滾輪：垂直流暢捲動
+    const float h = GetActualSize().height > 0.0f ? GetActualSize().height : (GetHeight() > 0.0f ? GetHeight() : 680.0f);
+    constexpr float tabHeight = 38.0f;
     const float lineHeight = std::ceil(m_host->codeFontSize * 1.55f);
     const float scrollTrackH = h - tabHeight - 1.0f;
     const float totalContentH = static_cast<float>(m_host->lines.size()) * lineHeight + 40.0f;
-    float maxScroll = (std::max)(0.0f, totalContentH - scrollTrackH);
+    const float maxScroll = (std::max)(0.0f, totalContentH - scrollTrackH);
 
-    float scrollStep = lineHeight * 3.0f;
+    const float scrollStep = lineHeight * 3.0f;
     if (delta > 0) {
         m_host->scrollY = (std::max)(0.0f, m_host->scrollY - scrollStep);
     } else {
@@ -617,8 +673,8 @@ void CodeEditorControl::OnPointerWheelCore(input::PointerEventArgs& e) {
 }
 
 CodePreviewWindow::CodePreviewWindow(
-    FormDocumentNode* document,
-    surface::SelectionModel* selectionModel
+    FormDocumentNode* const document,
+    surface::SelectionModel* const selectionModel
 ) : m_impl(std::make_unique<Impl>()) {
     m_impl->document = document;
     m_impl->selectionModel = selectionModel;
@@ -627,7 +683,6 @@ CodePreviewWindow::CodePreviewWindow(
     SetFormSize(960, 700);
 
     m_impl->editorView = std::make_shared<CodeEditorControl>(m_impl.get());
-    // 設置拉伸對齊，隨視窗大小縮放自適應
     m_impl->editorView->SetHorizontalAlignment(layout::HorizontalAlignment::Stretch);
     m_impl->editorView->SetVerticalAlignment(layout::VerticalAlignment::Stretch);
     SetContent(m_impl->editorView);
@@ -638,30 +693,30 @@ CodePreviewWindow::CodePreviewWindow(
 
 CodePreviewWindow::~CodePreviewWindow() = default;
 
-void CodePreviewWindow::SetDocument(FormDocumentNode* document) {
+auto CodePreviewWindow::SetDocument(FormDocumentNode* const document) -> void {
     m_impl->document = document;
     m_impl->ConnectSignals();
     m_impl->Refresh();
 }
 
-void CodePreviewWindow::SetViewMode(PreviewViewMode mode) {
+auto CodePreviewWindow::SetViewMode(const PreviewViewMode mode) -> void {
     m_impl->viewMode = mode;
     m_impl->UpdateActiveText();
 }
 
-PreviewViewMode CodePreviewWindow::GetViewMode() const noexcept {
+auto CodePreviewWindow::GetViewMode() const noexcept -> PreviewViewMode {
     return m_impl->viewMode;
 }
 
-void CodePreviewWindow::RefreshCode() {
+auto CodePreviewWindow::RefreshCode() -> void {
     m_impl->Refresh();
 }
 
-compat::string_view CodePreviewWindow::GetCurrentCode() const noexcept {
+auto CodePreviewWindow::GetCurrentCode() const noexcept -> compat::string_view {
     return m_impl->activeText;
 }
 
-void CodePreviewWindow::CopyCodeToClipboard() {
+auto CodePreviewWindow::CopyCodeToClipboard() -> void {
     pal::Clipboard::SetText(m_impl->activeText);
 }
 

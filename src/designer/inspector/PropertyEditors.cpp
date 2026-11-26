@@ -1,16 +1,24 @@
+// filepath: src/designer/inspector/PropertyEditors.cpp
 /**
  * @file PropertyEditors.cpp
- * @brief 專屬型別屬性編輯器模型與格式驗證器實作
+ * @brief Implementation of specialized property editor formatting, parsing, and std::from_chars validators.
+ *        專屬型別屬性編輯器模型與格式驗證器實作。
  */
 
 #include "ui/designer/inspector/PropertyEditors.hpp"
 #include "ui/designer/ast/IdentifierValidator.hpp"
-#include <cmath>
-#include <cstdlib>
-#include <cctype>
-#include <sstream>
-#include <iomanip>
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <charconv>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <iomanip>
+#include <ranges>
+#include <sstream>
+#include <system_error>
 
 namespace cppui {
 namespace designer {
@@ -18,33 +26,33 @@ namespace inspector {
 
 namespace {
 
-std::string Trim(compat::string_view sv) {
-    size_t first = 0;
-    while (first < sv.size() && std::isspace(static_cast<unsigned char>(sv[first]))) {
-        first++;
+auto Trim(const compat::string_view sv) -> std::string {
+    std::size_t first = 0;
+    while (first < sv.size() && std::isspace(static_cast<std::uint8_t>(sv[first]))) {
+        ++first;
     }
     if (first >= sv.size()) {
         return "";
     }
-    size_t last = sv.size() - 1;
-    while (last > first && std::isspace(static_cast<unsigned char>(sv[last]))) {
-        last--;
+    std::size_t last = sv.size() - 1;
+    while (last > first && std::isspace(static_cast<std::uint8_t>(sv[last]))) {
+        --last;
     }
     return std::string(sv.substr(first, last - first + 1));
 }
 
-std::string ToLower(std::string s) {
-    for (char& c : s) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
+auto ToLower(std::string s) -> std::string {
+    std::ranges::transform(s, s.begin(), [](const char c) noexcept -> char {
+        return static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
+    });
     return s;
 }
 
-std::vector<std::string> SplitByCommaOrSpace(compat::string_view sv) {
+auto SplitByCommaOrSpace(const compat::string_view sv) -> std::vector<std::string> {
     std::vector<std::string> tokens;
     std::string current;
-    for (char c : sv) {
-        if (c == ',' || std::isspace(static_cast<unsigned char>(c))) {
+    for (const char c : sv) {
+        if (c == ',' || std::isspace(static_cast<std::uint8_t>(c))) {
             if (!current.empty()) {
                 tokens.push_back(current);
                 current.clear();
@@ -59,19 +67,28 @@ std::vector<std::string> SplitByCommaOrSpace(compat::string_view sv) {
     return tokens;
 }
 
+// Parses a two-character hexadecimal byte without heap allocation or exceptions
+// 解析兩個十六進位字元為位元組，無堆積配置亦無例外
+auto ParseHexByte(const char hi, const char lo) noexcept -> std::uint8_t {
+    const std::array<char, 2> buf = { hi, lo };
+    std::uint8_t value = 0;
+    [[maybe_unused]] const auto res = std::from_chars(buf.data(), buf.data() + buf.size(), value, 16);
+    return value;
+}
+
 } // anonymous namespace
 
-ValidationResult PropertyValidators::ValidateDouble(
-    compat::string_view text,
-    double minVal,
-    double maxVal
-) noexcept {
-    std::string s = Trim(text);
+auto PropertyValidators::ValidateDouble(
+    const compat::string_view text,
+    const double minVal,
+    const double maxVal
+) -> ValidationResult {
+    const std::string s = Trim(text);
     if (s.empty()) {
         return ValidationResult::Error("Value cannot be empty");
     }
 
-    std::string lower = ToLower(s);
+    const std::string lower = ToLower(s);
     if (lower == "nan" || lower == "inf" || lower == "+inf" || lower == "-inf" ||
         lower == "infinity" || lower == "+infinity" || lower == "-infinity") {
         return ValidationResult::Error("NaN or Infinity values are not permitted");
@@ -96,19 +113,32 @@ ValidationResult PropertyValidators::ValidateDouble(
     return ValidationResult::Ok();
 }
 
-ValidationResult PropertyValidators::ValidateInteger(
-    compat::string_view text,
-    int64_t minVal,
-    int64_t maxVal
-) noexcept {
-    std::string s = Trim(text);
+auto PropertyValidators::ValidateInteger(
+    const compat::string_view text,
+    const std::int64_t minVal,
+    const std::int64_t maxVal
+) -> ValidationResult {
+    const std::string s = Trim(text);
     if (s.empty()) {
         return ValidationResult::Error("Value cannot be empty");
     }
 
-    char* end = nullptr;
-    const long long val = std::strtoll(s.c_str(), &end, 10);
-    if (end == s.c_str() || *end != '\0') {
+    // std::from_chars does not accept a leading '+'; skip it when followed by a digit
+    // std::from_chars 不接受前導 '+' 號；若後接數字則跳過以維持語意一致
+    const char* first = s.data();
+    const char* const last = s.data() + s.size();
+    if (*first == '+' && (first + 1) < last && std::isdigit(static_cast<std::uint8_t>(first[1]))) {
+        ++first;
+    }
+
+    std::int64_t val = 0;
+    const auto [ptr, ec] = std::from_chars(first, last, val, 10);
+    if (ec == std::errc::result_out_of_range) {
+        std::ostringstream oss;
+        oss << "Integer " << s << " out of valid range [" << minVal << ", " << maxVal << "]";
+        return ValidationResult::Error(oss.str());
+    }
+    if (ec != std::errc{} || ptr != last) {
         return ValidationResult::Error("Invalid integer format: '" + s + "'");
     }
 
@@ -121,12 +151,12 @@ ValidationResult PropertyValidators::ValidateInteger(
     return ValidationResult::Ok();
 }
 
-ValidationResult PropertyValidators::ValidateDimension(compat::string_view text) noexcept {
+auto PropertyValidators::ValidateDimension(const compat::string_view text) -> ValidationResult {
     return ValidateDouble(text, 0.0, 100000.0);
 }
 
-ValidationResult PropertyValidators::ValidateThickness(compat::string_view text) noexcept {
-    auto tokens = SplitByCommaOrSpace(text);
+auto PropertyValidators::ValidateThickness(const compat::string_view text) -> ValidationResult {
+    const auto tokens = SplitByCommaOrSpace(text);
     if (tokens.empty()) {
         return ValidationResult::Error("Thickness string cannot be empty");
     }
@@ -135,7 +165,7 @@ ValidationResult PropertyValidators::ValidateThickness(compat::string_view text)
     }
 
     for (const auto& token : tokens) {
-        auto res = ValidateDouble(token, 0.0, 10000.0);
+        const auto res = ValidateDouble(token, 0.0, 10000.0);
         if (!res.isValid) {
             return res;
         }
@@ -143,7 +173,7 @@ ValidationResult PropertyValidators::ValidateThickness(compat::string_view text)
     return ValidationResult::Ok();
 }
 
-ValidationResult PropertyValidators::ValidateColorHex(compat::string_view text) noexcept {
+auto PropertyValidators::ValidateColorHex(const compat::string_view text) -> ValidationResult {
     std::string s = Trim(text);
     if (s.empty()) {
         return ValidationResult::Error("Color string cannot be empty");
@@ -157,8 +187,8 @@ ValidationResult PropertyValidators::ValidateColorHex(compat::string_view text) 
         return ValidationResult::Error("Hex color must have 3, 4, 6, or 8 characters (#RGB, #RGBA, #RRGGBB, #AARRGGBB)");
     }
 
-    for (char c : s) {
-        if (!std::isxdigit(static_cast<unsigned char>(c))) {
+    for (const char c : s) {
+        if (!std::isxdigit(static_cast<std::uint8_t>(c))) {
             return ValidationResult::Error("Invalid hex digit in color: " + std::string(1, c));
         }
     }
@@ -166,18 +196,18 @@ ValidationResult PropertyValidators::ValidateColorHex(compat::string_view text) 
     return ValidationResult::Ok();
 }
 
-ValidationResult PropertyValidators::ValidateIdentifier(compat::string_view name) noexcept {
-    auto res = IdentifierValidator::ValidateIdentifier(name);
+auto PropertyValidators::ValidateIdentifier(const compat::string_view name) -> ValidationResult {
+    const auto res = IdentifierValidator::ValidateIdentifier(name);
     if (!res.has_value()) {
         return ValidationResult::Error(res.error().message);
     }
     return ValidationResult::Ok();
 }
 
-std::string PropertyEditorModel::FormatDisplayString(
+auto PropertyEditorModel::FormatDisplayString(
     const PropertyValue& value,
-    bool isMixed
-) {
+    const bool isMixed
+) -> std::string {
     if (isMixed) {
         return "<Multiple Values>";
     }
@@ -187,7 +217,7 @@ std::string PropertyEditorModel::FormatDisplayString(
     }
 
     if (value.Is<ThemeTokenRef>()) {
-        auto token = value.Get<ThemeTokenRef>().value();
+        const auto token = value.Get<ThemeTokenRef>().value();
         return "@" + token.tokenName;
     }
 
@@ -195,19 +225,19 @@ std::string PropertyEditorModel::FormatDisplayString(
         return value.Get<bool>().value() ? "True" : "False";
     }
 
-    if (value.Is<int32_t>()) {
-        return std::to_string(value.Get<int32_t>().value());
+    if (value.Is<std::int32_t>()) {
+        return std::to_string(value.Get<std::int32_t>().value());
     }
 
-    if (value.Is<int64_t>()) {
-        return std::to_string(value.Get<int64_t>().value());
+    if (value.Is<std::int64_t>()) {
+        return std::to_string(value.Get<std::int64_t>().value());
     }
 
     if (value.Is<double>()) {
-        double d = value.Get<double>().value();
+        const double d = value.Get<double>().value();
         std::ostringstream oss;
         if (d == std::floor(d) && !std::isinf(d)) {
-            oss << static_cast<int64_t>(d);
+            oss << static_cast<std::int64_t>(d);
         } else {
             oss << d;
         }
@@ -219,9 +249,9 @@ std::string PropertyEditorModel::FormatDisplayString(
     }
 
     if (value.Is<core::Thickness>()) {
-        auto th = value.Get<core::Thickness>().value();
+        const auto th = value.Get<core::Thickness>().value();
         if (th.left == th.top && th.top == th.right && th.right == th.bottom) {
-            return std::to_string(static_cast<int32_t>(th.left));
+            return std::to_string(static_cast<std::int32_t>(th.left));
         }
         std::ostringstream oss;
         oss << th.left << ", " << th.top << ", " << th.right << ", " << th.bottom;
@@ -229,15 +259,15 @@ std::string PropertyEditorModel::FormatDisplayString(
     }
 
     if (value.Is<core::Color>()) {
-        auto c = value.Get<core::Color>().value();
+        const auto c = value.Get<core::Color>().value();
         std::ostringstream oss;
         oss << "#"
             << std::hex << std::uppercase << std::setfill('0')
-            << std::setw(2) << static_cast<int32_t>(c.r)
-            << std::setw(2) << static_cast<int32_t>(c.g)
-            << std::setw(2) << static_cast<int32_t>(c.b);
+            << std::setw(2) << static_cast<std::int32_t>(c.r)
+            << std::setw(2) << static_cast<std::int32_t>(c.g)
+            << std::setw(2) << static_cast<std::int32_t>(c.b);
         if (c.a != 255) {
-            oss << std::setw(2) << static_cast<int32_t>(c.a);
+            oss << std::setw(2) << static_cast<std::int32_t>(c.a);
         }
         return oss.str();
     }
@@ -276,10 +306,10 @@ std::string PropertyEditorModel::FormatDisplayString(
     return value.ToString();
 }
 
-compat::expected<PropertyValue, std::string> PropertyEditorModel::ParseBool(
-    compat::string_view text
-) noexcept {
-    std::string s = ToLower(Trim(text));
+auto PropertyEditorModel::ParseBool(
+    const compat::string_view text
+) -> compat::expected<PropertyValue, std::string> {
+    const std::string s = ToLower(Trim(text));
     if (s == "true" || s == "1" || s == "yes") {
         return PropertyValue(true);
     }
@@ -289,60 +319,70 @@ compat::expected<PropertyValue, std::string> PropertyEditorModel::ParseBool(
     return compat::unexpected(std::string("Cannot parse boolean from '") + std::string(text) + "'");
 }
 
-compat::expected<PropertyValue, std::string> PropertyEditorModel::ParseNumber(
-    compat::string_view text,
-    bool isInteger
-) noexcept {
+auto PropertyEditorModel::ParseNumber(
+    const compat::string_view text,
+    const bool isInteger
+) -> compat::expected<PropertyValue, std::string> {
     if (isInteger) {
-        auto valRes = PropertyValidators::ValidateInteger(text);
+        const auto valRes = PropertyValidators::ValidateInteger(text);
         if (!valRes.isValid) {
             return compat::unexpected(valRes.errorMessage);
         }
-        long long val = std::strtoll(Trim(text).c_str(), nullptr, 10);
-        return PropertyValue(static_cast<int32_t>(val));
+        const std::string s = Trim(text);
+        const char* first = s.data();
+        const char* const last = s.data() + s.size();
+        if (*first == '+') {
+            ++first;
+        }
+        std::int64_t val = 0;
+        const auto [ptr, ec] = std::from_chars(first, last, val, 10);
+        if (ec != std::errc{} || ptr != last) {
+            return compat::unexpected("Invalid integer format: '" + s + "'");
+        }
+        return PropertyValue(static_cast<std::int32_t>(val));
     }
 
-    auto valRes = PropertyValidators::ValidateDouble(text);
+    const auto valRes = PropertyValidators::ValidateDouble(text);
     if (!valRes.isValid) {
         return compat::unexpected(valRes.errorMessage);
     }
-    double val = std::strtod(Trim(text).c_str(), nullptr);
+    const double val = std::strtod(Trim(text).c_str(), nullptr);
     return PropertyValue(val);
 }
 
-compat::expected<PropertyValue, std::string> PropertyEditorModel::ParseThickness(
-    compat::string_view text
-) noexcept {
-    auto valRes = PropertyValidators::ValidateThickness(text);
+auto PropertyEditorModel::ParseThickness(
+    const compat::string_view text
+) -> compat::expected<PropertyValue, std::string> {
+    const auto valRes = PropertyValidators::ValidateThickness(text);
     if (!valRes.isValid) {
         return compat::unexpected(valRes.errorMessage);
     }
 
-    auto tokens = SplitByCommaOrSpace(text);
+    const auto tokens = SplitByCommaOrSpace(text);
     if (tokens.size() == 1) {
-        float v = static_cast<float>(std::strtod(tokens[0].c_str(), nullptr));
+        const float v = static_cast<float>(std::strtod(tokens[0].c_str(), nullptr));
         return PropertyValue(core::Thickness(v, v, v, v));
     }
     if (tokens.size() == 2) {
-        float h = static_cast<float>(std::strtod(tokens[0].c_str(), nullptr));
-        float v = static_cast<float>(std::strtod(tokens[1].c_str(), nullptr));
+        const float h = static_cast<float>(std::strtod(tokens[0].c_str(), nullptr));
+        const float v = static_cast<float>(std::strtod(tokens[1].c_str(), nullptr));
         return PropertyValue(core::Thickness(h, v, h, v));
     }
     if (tokens.size() == 4) {
-        float l = static_cast<float>(std::strtod(tokens[0].c_str(), nullptr));
-        float t = static_cast<float>(std::strtod(tokens[1].c_str(), nullptr));
-        float r = static_cast<float>(std::strtod(tokens[2].c_str(), nullptr));
-        float b = static_cast<float>(std::strtod(tokens[3].c_str(), nullptr));
+        const float l = static_cast<float>(std::strtod(tokens[0].c_str(), nullptr));
+        const float t = static_cast<float>(std::strtod(tokens[1].c_str(), nullptr));
+        const float r = static_cast<float>(std::strtod(tokens[2].c_str(), nullptr));
+        const float b = static_cast<float>(std::strtod(tokens[3].c_str(), nullptr));
         return PropertyValue(core::Thickness(l, t, r, b));
     }
 
     return compat::unexpected(std::string("Invalid thickness component count"));
 }
 
-compat::expected<PropertyValue, std::string> PropertyEditorModel::ParseColor(
-    compat::string_view hex
-) noexcept {
-    auto valRes = PropertyValidators::ValidateColorHex(hex);
+auto PropertyEditorModel::ParseColor(
+    const compat::string_view hex
+) -> compat::expected<PropertyValue, std::string> {
+    const auto valRes = PropertyValidators::ValidateColorHex(hex);
     if (!valRes.isValid) {
         return compat::unexpected(valRes.errorMessage);
     }
@@ -352,35 +392,39 @@ compat::expected<PropertyValue, std::string> PropertyEditorModel::ParseColor(
         s = s.substr(1);
     }
 
-    uint8_t r = 0, g = 0, b = 0, a = 255;
+    std::uint8_t r = 0;
+    std::uint8_t g = 0;
+    std::uint8_t b = 0;
+    std::uint8_t a = 255;
+
     if (s.length() == 3) {
-        r = static_cast<uint8_t>(std::stoi(std::string(2, s[0]), nullptr, 16));
-        g = static_cast<uint8_t>(std::stoi(std::string(2, s[1]), nullptr, 16));
-        b = static_cast<uint8_t>(std::stoi(std::string(2, s[2]), nullptr, 16));
+        r = ParseHexByte(s[0], s[0]);
+        g = ParseHexByte(s[1], s[1]);
+        b = ParseHexByte(s[2], s[2]);
     } else if (s.length() == 4) {
-        r = static_cast<uint8_t>(std::stoi(std::string(2, s[0]), nullptr, 16));
-        g = static_cast<uint8_t>(std::stoi(std::string(2, s[1]), nullptr, 16));
-        b = static_cast<uint8_t>(std::stoi(std::string(2, s[2]), nullptr, 16));
-        a = static_cast<uint8_t>(std::stoi(std::string(2, s[3]), nullptr, 16));
+        r = ParseHexByte(s[0], s[0]);
+        g = ParseHexByte(s[1], s[1]);
+        b = ParseHexByte(s[2], s[2]);
+        a = ParseHexByte(s[3], s[3]);
     } else if (s.length() == 6) {
-        r = static_cast<uint8_t>(std::stoi(s.substr(0, 2), nullptr, 16));
-        g = static_cast<uint8_t>(std::stoi(s.substr(2, 2), nullptr, 16));
-        b = static_cast<uint8_t>(std::stoi(s.substr(4, 2), nullptr, 16));
+        r = ParseHexByte(s[0], s[1]);
+        g = ParseHexByte(s[2], s[3]);
+        b = ParseHexByte(s[4], s[5]);
     } else if (s.length() == 8) {
-        r = static_cast<uint8_t>(std::stoi(s.substr(0, 2), nullptr, 16));
-        g = static_cast<uint8_t>(std::stoi(s.substr(2, 2), nullptr, 16));
-        b = static_cast<uint8_t>(std::stoi(s.substr(4, 2), nullptr, 16));
-        a = static_cast<uint8_t>(std::stoi(s.substr(6, 2), nullptr, 16));
+        r = ParseHexByte(s[0], s[1]);
+        g = ParseHexByte(s[2], s[3]);
+        b = ParseHexByte(s[4], s[5]);
+        a = ParseHexByte(s[6], s[7]);
     }
 
     return PropertyValue(core::Color{ r, g, b, a });
 }
 
-compat::expected<PropertyValue, std::string> PropertyEditorModel::ParseEnum(
-    compat::string_view propName,
-    compat::string_view text
-) noexcept {
-    std::string s = Trim(text);
+auto PropertyEditorModel::ParseEnum(
+    const compat::string_view propName,
+    const compat::string_view text
+) -> compat::expected<PropertyValue, std::string> {
+    const std::string s = Trim(text);
     if (propName == "HorizontalAlignment") {
         if (s == "Left") return PropertyValue(layout::HorizontalAlignment::Left);
         if (s == "Center") return PropertyValue(layout::HorizontalAlignment::Center);
@@ -399,23 +443,23 @@ compat::expected<PropertyValue, std::string> PropertyEditorModel::ParseEnum(
         if (s == "Hidden") return PropertyValue(layout::Visibility::Hidden);
         if (s == "Collapsed") return PropertyValue(layout::Visibility::Collapsed);
     } else if (propName == "FontWeight") {
-        if (s == "Thin") return PropertyValue(int32_t(100));
-        if (s == "ExtraLight") return PropertyValue(int32_t(200));
-        if (s == "Light") return PropertyValue(int32_t(300));
-        if (s == "Normal" || s == "Regular") return PropertyValue(int32_t(400));
-        if (s == "Medium") return PropertyValue(int32_t(500));
-        if (s == "SemiBold") return PropertyValue(int32_t(600));
-        if (s == "Bold") return PropertyValue(int32_t(700));
-        if (s == "ExtraBold") return PropertyValue(int32_t(800));
-        if (s == "Black") return PropertyValue(int32_t(900));
+        if (s == "Thin") return PropertyValue(std::int32_t(100));
+        if (s == "ExtraLight") return PropertyValue(std::int32_t(200));
+        if (s == "Light") return PropertyValue(std::int32_t(300));
+        if (s == "Normal" || s == "Regular") return PropertyValue(std::int32_t(400));
+        if (s == "Medium") return PropertyValue(std::int32_t(500));
+        if (s == "SemiBold") return PropertyValue(std::int32_t(600));
+        if (s == "Bold") return PropertyValue(std::int32_t(700));
+        if (s == "ExtraBold") return PropertyValue(std::int32_t(800));
+        if (s == "Black") return PropertyValue(std::int32_t(900));
     }
     return compat::unexpected("Unknown enum value '" + s + "' for property '" + std::string(propName) + "'");
 }
 
-PropertyValue PropertyEditorModel::CreateThemeTokenValue(
-    ThemeTokenType tokenType,
-    compat::string_view tokenName
-) {
+auto PropertyEditorModel::CreateThemeTokenValue(
+    const ThemeTokenType tokenType,
+    const compat::string_view tokenName
+) -> PropertyValue {
     ThemeTokenRef ref;
     ref.tokenType = tokenType;
     ref.tokenName = std::string(tokenName);

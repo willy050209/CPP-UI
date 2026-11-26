@@ -1,6 +1,8 @@
+// filepath: src/dialogs/FileDialog.cpp
 /**
  * @file FileDialog.cpp
- * @brief 實作檔案對話框抽象基底類別 (FileDialog) 通用屬性與重設行為
+ * @brief Implements the abstract FileDialog base class common properties and reset behavior.
+ *        實作檔案對話框抽象基底類別 (FileDialog) 通用屬性與重設行為。
  */
 
 #include "ui/dialogs/FileDialog.hpp"
@@ -12,27 +14,27 @@ FileDialog::FileDialog() {
     Reset();
 }
 
-void FileDialog::SetTitle(compat::string_view title) {
+auto FileDialog::SetTitle(const compat::string_view title) -> void {
     m_title = std::string(title);
 }
 
-void FileDialog::SetInitialDirectory(compat::string_view dir) {
+auto FileDialog::SetInitialDirectory(const compat::string_view dir) -> void {
     m_initialDirectory = std::string(dir);
 }
 
-void FileDialog::SetFileName(compat::string_view name) {
+auto FileDialog::SetFileName(const compat::string_view name) -> void {
     m_fileName = std::string(name);
 }
 
-void FileDialog::SetFilter(compat::string_view filter) {
+auto FileDialog::SetFilter(const compat::string_view filter) -> void {
     m_filter = std::string(filter);
 }
 
-void FileDialog::SetDefaultExt(compat::string_view ext) {
+auto FileDialog::SetDefaultExt(const compat::string_view ext) -> void {
     m_defaultExt = std::string(ext);
 }
 
-void FileDialog::Reset() {
+auto FileDialog::Reset() -> void {
     m_title.clear();
     m_initialDirectory.clear();
     m_fileName.clear();

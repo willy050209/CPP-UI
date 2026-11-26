@@ -1,19 +1,23 @@
-/*
- * File: VirtualizingStackPanel.cpp
- * Purpose: Implements VirtualizingStackPanel layout panel.
+// filepath: src/layout/VirtualizingStackPanel.cpp
+/**
+ * @file VirtualizingStackPanel.cpp
+ * @brief Implements VirtualizingStackPanel viewport calculation, container recycling,
+ *        and Measure/Arrange passes using declarative ranges views.
+ *        實作 VirtualizingStackPanel 視區範圍計算、容器回收機制與雙階段排版管線。
  */
 
 #include "ui/layout/VirtualizingStackPanel.hpp"
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace cppui {
 namespace layout {
 
-VirtualizingStackPanel::VirtualizingStackPanel(Orientation orientation)
+VirtualizingStackPanel::VirtualizingStackPanel(const Orientation orientation) noexcept
     : m_orientation(orientation) {}
 
-void VirtualizingStackPanel::SetOrientation(Orientation orientation) {
+auto VirtualizingStackPanel::SetOrientation(const Orientation orientation) -> void {
     if (m_orientation != orientation) {
         m_orientation = orientation;
         InvalidateMeasure();
@@ -21,7 +25,7 @@ void VirtualizingStackPanel::SetOrientation(Orientation orientation) {
     }
 }
 
-void VirtualizingStackPanel::SetItemCount(size_t count) {
+auto VirtualizingStackPanel::SetItemCount(const std::size_t count) -> void {
     if (m_itemCount != count) {
         m_itemCount = count;
         InvalidateMeasure();
@@ -29,7 +33,7 @@ void VirtualizingStackPanel::SetItemCount(size_t count) {
     }
 }
 
-void VirtualizingStackPanel::SetItemExtent(float extent) {
+auto VirtualizingStackPanel::SetItemExtent(const float extent) -> void {
     if (extent > 0.0f && m_itemExtent != extent) {
         m_itemExtent = extent;
         InvalidateMeasure();
@@ -37,16 +41,16 @@ void VirtualizingStackPanel::SetItemExtent(float extent) {
     }
 }
 
-void VirtualizingStackPanel::SetContainerGenerator(ContainerGenerator generator) {
+auto VirtualizingStackPanel::SetContainerGenerator(ContainerGenerator generator) -> void {
     m_generator = std::move(generator);
     ResetContainers();
 }
 
-void VirtualizingStackPanel::SetContainerRecycler(ContainerRecycler recycler) {
+auto VirtualizingStackPanel::SetContainerRecycler(ContainerRecycler recycler) -> void {
     m_recycler = std::move(recycler);
 }
 
-void VirtualizingStackPanel::UpdateViewport(float scrollOffset, float viewportSize) {
+auto VirtualizingStackPanel::UpdateViewport(const float scrollOffset, const float viewportSize) -> void {
     m_scrollOffset = (std::max)(0.0f, scrollOffset);
     m_viewportSize = (std::max)(0.0f, viewportSize);
     RealizeContainers();
@@ -54,7 +58,7 @@ void VirtualizingStackPanel::UpdateViewport(float scrollOffset, float viewportSi
     InvalidateArrange();
 }
 
-void VirtualizingStackPanel::ResetContainers() {
+auto VirtualizingStackPanel::ResetContainers() -> void {
     ClearChildren();
     m_activeContainers.clear();
     m_recycledPool.clear();
@@ -62,52 +66,60 @@ void VirtualizingStackPanel::ResetContainers() {
     InvalidateArrange();
 }
 
-void VirtualizingStackPanel::RealizeContainers() {
+auto VirtualizingStackPanel::RealizeContainers() -> void {
     if (m_itemCount == 0 || m_itemExtent <= 0.0f) {
-        for (auto& pair : m_activeContainers) {
+        compat::ranges::for_each(m_activeContainers, [this](const auto& pair) -> void {
             RemoveChild(pair.second);
             m_recycledPool.push_back(pair.second);
-        }
+        });
         m_activeContainers.clear();
         m_firstVisibleIndex = 0;
         m_lastVisibleIndex = 0;
         return;
     }
 
-    float effectiveVp = (m_viewportSize > 0.0f) ? m_viewportSize : 600.0f;
-    float maxOffset = (std::max)(0.0f, static_cast<float>(m_itemCount) * m_itemExtent - effectiveVp);
-    float clampedOffset = compat::clamp(m_scrollOffset, 0.0f, maxOffset);
+    const float effectiveVp = (m_viewportSize > 0.0f) ? m_viewportSize : 600.0f;
+    const float maxOffset = (std::max)(0.0f, static_cast<float>(m_itemCount) * m_itemExtent - effectiveVp);
+    const float clampedOffset = compat::clamp(m_scrollOffset, 0.0f, maxOffset);
 
-    int64_t rawFirst = static_cast<int64_t>(clampedOffset / m_itemExtent);
-    int64_t buffer = 2; // 上下多緩衝 2 個項目，滾動時零閃爍
-    size_t first = static_cast<size_t>((std::max)(int64_t{0}, rawFirst - buffer));
-    int64_t visibleItems = static_cast<int64_t>(std::ceil(effectiveVp / m_itemExtent)) + 1;
-    size_t last = static_cast<size_t>((std::min)(static_cast<int64_t>(m_itemCount - 1), rawFirst + visibleItems + buffer));
+    const std::int64_t rawFirst = static_cast<std::int64_t>(clampedOffset / m_itemExtent);
+    const std::int64_t buffer = 2; // Buffer 2 extra items on both ends to prevent flicker / 上下多緩衝 2 個項目，滾動時零閃爍
+    const std::size_t first = static_cast<std::size_t>((std::max)(std::int64_t{0}, rawFirst - buffer));
+    const std::int64_t visibleItems = static_cast<std::int64_t>(std::ceil(effectiveVp / m_itemExtent)) + 1;
+    const std::size_t last = static_cast<std::size_t>(
+        (std::min)(static_cast<std::int64_t>(m_itemCount - 1), rawFirst + visibleItems + buffer)
+    );
 
     m_firstVisibleIndex = first;
     m_lastVisibleIndex = last;
 
-    // 1. 回收超出當前視區的舊容器
-    std::vector<size_t> toRemove;
-    for (auto& pair : m_activeContainers) {
-        size_t idx = pair.first;
-        if (idx < first || idx > last) {
-            toRemove.push_back(idx);
-        }
-    }
-    for (size_t idx : toRemove) {
+    // 1. Collect and recycle containers that moved outside the visible range / 回收超出當前視區的舊容器
+    std::vector<std::size_t> toRemove;
+    auto outOfRangeKeys = m_activeContainers
+        | compat::views::filter([first, last](const auto& pair) noexcept -> bool {
+            return pair.first < first || pair.first > last;
+        })
+        | compat::views::transform([](const auto& pair) noexcept -> std::size_t {
+            return pair.first;
+        });
+    compat::ranges::for_each(outOfRangeKeys, [&toRemove](const std::size_t idx) -> void {
+        toRemove.push_back(idx);
+    });
+
+    compat::ranges::for_each(toRemove, [this](const std::size_t idx) -> void {
         auto container = m_activeContainers[idx];
         m_activeContainers.erase(idx);
         RemoveChild(container);
         m_recycledPool.push_back(std::move(container));
-    }
+    });
 
-    // 2. 為新進入可見範圍的索引產生或重用容器
-    for (size_t idx = first; idx <= last; ++idx) {
-        if (m_activeContainers.find(idx) != m_activeContainers.end()) {
-            continue; // 已存在於視區
-        }
+    // 2. Realize or recycle containers for newly visible indices / 為新進入可見範圍的索引產生或重用容器
+    auto missingIndices = compat::views::iota(first, last + 1)
+        | compat::views::filter([this](const std::size_t idx) -> bool {
+            return m_activeContainers.find(idx) == m_activeContainers.end();
+        });
 
+    compat::ranges::for_each(missingIndices, [this](const std::size_t idx) -> void {
         std::shared_ptr<core::UIElement> container;
         if (!m_recycledPool.empty()) {
             container = m_recycledPool.back();
@@ -123,46 +135,56 @@ void VirtualizingStackPanel::RealizeContainers() {
             AddChild(container);
             m_activeContainers[idx] = std::move(container);
         }
-    }
+    });
 }
 
-core::Size VirtualizingStackPanel::MeasureOverride(core::Size availableSize) {
+auto VirtualizingStackPanel::MeasureOverride(const core::Size availableSize) -> core::Size {
     RealizeContainers();
 
-    if (m_orientation == Orientation::Vertical) {
-        core::Size itemConstraint(availableSize.width, m_itemExtent);
-        for (auto& pair : m_activeContainers) {
-            if (pair.second) {
-                pair.second->Measure(itemConstraint);
-            }
-        }
-        float totalH = static_cast<float>(m_itemCount) * m_itemExtent;
-        return core::Size((availableSize.width > 0.0f && availableSize.width < 1e9f) ? availableSize.width : 120.0f, (std::max)(24.0f, totalH));
-    } else {
-        core::Size itemConstraint(m_itemExtent, availableSize.height);
-        for (auto& pair : m_activeContainers) {
-            if (pair.second) {
-                pair.second->Measure(itemConstraint);
-            }
-        }
-        float totalW = static_cast<float>(m_itemCount) * m_itemExtent;
-        return core::Size((std::max)(24.0f, totalW), (availableSize.height > 0.0f && availableSize.height < 1e9f) ? availableSize.height : 30.0f);
+    const bool isVertical = (m_orientation == Orientation::Vertical);
+    const core::Size itemConstraint = isVertical
+        ? core::Size(availableSize.width, m_itemExtent)
+        : core::Size(m_itemExtent, availableSize.height);
+
+    auto activeElements = m_activeContainers
+        | compat::views::filter([](const auto& pair) noexcept -> bool { return pair.second != nullptr; })
+        | compat::views::transform([](const auto& pair) noexcept -> const std::shared_ptr<core::UIElement>& {
+            return pair.second;
+        });
+
+    compat::ranges::for_each(activeElements, [&itemConstraint](const std::shared_ptr<core::UIElement>& container) -> void {
+        container->Measure(itemConstraint);
+    });
+
+    const float totalExtent = static_cast<float>(m_itemCount) * m_itemExtent;
+    if (isVertical) {
+        const float desiredW = (availableSize.width > 0.0f && availableSize.width < 1e9f)
+            ? availableSize.width
+            : 120.0f;
+        return core::Size(desiredW, (std::max)(24.0f, totalExtent));
     }
+
+    const float desiredH = (availableSize.height > 0.0f && availableSize.height < 1e9f)
+        ? availableSize.height
+        : 30.0f;
+    return core::Size((std::max)(24.0f, totalExtent), desiredH);
 }
 
-void VirtualizingStackPanel::ArrangeOverride(core::Size finalSize) {
-    for (auto& pair : m_activeContainers) {
-        size_t idx = pair.first;
-        auto& container = pair.second;
-        if (!container) continue;
+auto VirtualizingStackPanel::ArrangeOverride(const core::Size finalSize) -> void {
+    const bool isVertical = (m_orientation == Orientation::Vertical);
+    auto activePairs = m_activeContainers | compat::views::filter(
+        [](const auto& pair) noexcept -> bool { return pair.second != nullptr; }
+    );
 
-        float pos = static_cast<float>(idx) * m_itemExtent;
-        if (m_orientation == Orientation::Vertical) {
-            container->Arrange(core::Rect(0.0f, pos, finalSize.width, m_itemExtent));
+    compat::ranges::for_each(activePairs, [this, isVertical, &finalSize](const auto& pair) -> void {
+        const std::size_t idx = pair.first;
+        const float pos = static_cast<float>(idx) * m_itemExtent;
+        if (isVertical) {
+            pair.second->Arrange(core::Rect(0.0f, pos, finalSize.width, m_itemExtent));
         } else {
-            container->Arrange(core::Rect(pos, 0.0f, m_itemExtent, finalSize.height));
+            pair.second->Arrange(core::Rect(pos, 0.0f, m_itemExtent, finalSize.height));
         }
-    }
+    });
 }
 
 } // namespace layout

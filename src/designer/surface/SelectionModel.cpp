@@ -1,34 +1,59 @@
+// filepath: src/designer/surface/SelectionModel.cpp
 /**
  * @file SelectionModel.cpp
- * @brief 設計表面選取模型實作
+ * @brief Implementation of the design surface selection state machine with Pimpl and zero-allocation lookups.
+ *        設計表面選取模型實作，採用 Pimpl 封裝與零配置透明雜湊查詢。
  */
 
 #include "ui/designer/surface/SelectionModel.hpp"
-#include <unordered_set>
 #include <algorithm>
+#include <functional>
+#include <string_view>
+#include <unordered_set>
+#include <utility>
 
 namespace cppui {
 namespace designer {
 namespace surface {
 
-struct SelectionModel::Impl {
+namespace {
+
+// Transparent hash functor enabling zero-allocation string_view lookups
+// 透明雜湊函式物件，支援對 unordered_set 進行零配置 string_view 查詢
+struct StringHash final {
+    using is_transparent = void;
+
+    [[nodiscard]] auto operator()(const compat::string_view sv) const noexcept -> std::size_t {
+        return std::hash<std::string_view>{}(std::string_view(sv.data(), sv.size()));
+    }
+};
+
+} // anonymous namespace
+
+struct SelectionModel::Impl final {
+    // Ordered list of selected widget UUIDs (back is primary) / 依序排列之選取節點 UUID 清單（尾端為主要選取）
     std::vector<std::string> selectedUuids;
-    std::unordered_set<std::string> selectedSet;
+    // Fast lookup set with transparent string_view hashing / 支援透明 string_view 查詢之快速雜湊集合
+    std::unordered_set<std::string, StringHash, std::equal_to<>> selectedSet;
+    // Reactive change bus / 反應式選取變更訊號匯流排
     DesignerEvent<std::vector<std::string>> selectionChangedSignal;
 
-    void NotifyChanged() {
+    auto NotifyChanged() -> void {
         selectionChangedSignal.Notify(selectedUuids);
     }
 };
 
 SelectionModel::SelectionModel() : m_impl(std::make_unique<Impl>()) {}
+
+// Out-of-line destructor and move operations where Impl is complete
+// 於 Impl 為完整型別處定義解構子與移動操作
 SelectionModel::~SelectionModel() = default;
 SelectionModel::SelectionModel(SelectionModel&& other) noexcept = default;
-SelectionModel& SelectionModel::operator=(SelectionModel&& other) noexcept = default;
+auto SelectionModel::operator=(SelectionModel&& other) noexcept -> SelectionModel& = default;
 
-void SelectionModel::SetSelection(std::string nodeUuid) {
+auto SelectionModel::SetSelection(std::string nodeUuid) -> void {
     if (m_impl->selectedUuids.size() == 1 && m_impl->selectedUuids[0] == nodeUuid) {
-        return; // 無變更
+        return; // Unchanged / 無變更
     }
 
     m_impl->selectedUuids.clear();
@@ -42,8 +67,8 @@ void SelectionModel::SetSelection(std::string nodeUuid) {
     m_impl->NotifyChanged();
 }
 
-void SelectionModel::AddToSelection(std::string nodeUuid) {
-    if (nodeUuid.empty() || m_impl->selectedSet.count(nodeUuid) > 0) {
+auto SelectionModel::AddToSelection(std::string nodeUuid) -> void {
+    if (nodeUuid.empty() || m_impl->selectedSet.contains(nodeUuid)) {
         return;
     }
 
@@ -52,23 +77,19 @@ void SelectionModel::AddToSelection(std::string nodeUuid) {
     m_impl->NotifyChanged();
 }
 
-void SelectionModel::RemoveFromSelection(compat::string_view nodeUuid) {
-    std::string key(nodeUuid.data(), nodeUuid.size());
-    auto it = m_impl->selectedSet.find(key);
+auto SelectionModel::RemoveFromSelection(const compat::string_view nodeUuid) -> void {
+    const auto it = m_impl->selectedSet.find(nodeUuid);
     if (it == m_impl->selectedSet.end()) {
         return;
     }
 
     m_impl->selectedSet.erase(it);
-    m_impl->selectedUuids.erase(
-        std::remove(m_impl->selectedUuids.begin(), m_impl->selectedUuids.end(), key),
-        m_impl->selectedUuids.end()
-    );
+    std::erase(m_impl->selectedUuids, nodeUuid);
 
     m_impl->NotifyChanged();
 }
 
-void SelectionModel::ClearSelection() {
+auto SelectionModel::ClearSelection() -> void {
     if (m_impl->selectedUuids.empty()) {
         return;
     }
@@ -78,7 +99,7 @@ void SelectionModel::ClearSelection() {
     m_impl->NotifyChanged();
 }
 
-void SelectionModel::SetSelectionRange(const std::vector<std::string>& uuids) {
+auto SelectionModel::SetSelectionRange(const std::vector<std::string>& uuids) -> void {
     m_impl->selectedUuids.clear();
     m_impl->selectedSet.clear();
 
@@ -91,27 +112,26 @@ void SelectionModel::SetSelectionRange(const std::vector<std::string>& uuids) {
     m_impl->NotifyChanged();
 }
 
-bool SelectionModel::IsSelected(compat::string_view nodeUuid) const noexcept {
-    std::string key(nodeUuid.data(), nodeUuid.size());
-    return m_impl->selectedSet.count(key) > 0;
+auto SelectionModel::IsSelected(const compat::string_view nodeUuid) const noexcept -> bool {
+    return m_impl->selectedSet.contains(nodeUuid);
 }
 
-const std::vector<std::string>& SelectionModel::GetSelectedUuids() const noexcept {
+auto SelectionModel::GetSelectedUuids() const noexcept -> const std::vector<std::string>& {
     return m_impl->selectedUuids;
 }
 
-compat::optional<std::string> SelectionModel::GetPrimarySelection() const noexcept {
+auto SelectionModel::GetPrimarySelection() const -> compat::optional<std::string> {
     if (m_impl->selectedUuids.empty()) {
         return compat::nullopt;
     }
     return m_impl->selectedUuids.back();
 }
 
-size_t SelectionModel::GetSelectionCount() const noexcept {
+auto SelectionModel::GetSelectionCount() const noexcept -> std::size_t {
     return m_impl->selectedUuids.size();
 }
 
-DesignerEvent<std::vector<std::string>>& SelectionModel::SelectionChangedSignal() noexcept {
+auto SelectionModel::SelectionChangedSignal() noexcept -> DesignerEvent<std::vector<std::string>>& {
     return m_impl->selectionChangedSignal;
 }
 

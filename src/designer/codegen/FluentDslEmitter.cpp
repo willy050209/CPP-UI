@@ -1,14 +1,19 @@
+// filepath: src/designer/codegen/FluentDslEmitter.cpp
 /**
  * @file FluentDslEmitter.cpp
- * @brief 現代 C++20 宣告式 Fluent RAD DSL 發射器實作
+ * @brief Implementation of FluentDslEmitter transforming widget AST subtrees
+ *        into chained declarative Fluent DSL C++ code.
+ *        現代 C++ 宣告式 Fluent RAD DSL 發射器實作。
  */
 
 #include "ui/designer/codegen/FluentDslEmitter.hpp"
 #include "ui/designer/metadata/PropertyDescriptor.hpp"
-#include <cstdio>
-#include <sstream>
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <map>
+#include <sstream>
 
 namespace cppui {
 namespace designer {
@@ -16,8 +21,8 @@ namespace codegen {
 
 namespace {
 
-static std::string FormatFloat(double val) {
-    char buf[64];
+static auto formatFloat(const double val) -> std::string {
+    char buf[64]{};
     std::snprintf(buf, sizeof(buf), "%.4g", val);
     std::string s = buf;
     if (s.find('.') == std::string::npos && s.find('e') == std::string::npos) {
@@ -27,10 +32,10 @@ static std::string FormatFloat(double val) {
     return s;
 }
 
-static std::string EscapeString(compat::string_view str) {
+static auto escapeString(const compat::string_view str) -> std::string {
     std::string res;
     res.reserve(str.size() + 2);
-    for (char c : str) {
+    for (const char c : str) {
         if (c == '"') res += "\\\"";
         else if (c == '\\') res += "\\\\";
         else if (c == '\n') res += "\\n";
@@ -41,45 +46,45 @@ static std::string EscapeString(compat::string_view str) {
     return res;
 }
 
-static std::string FormatPropertyValue(const PropertyValue& val) {
+static auto formatPropertyValue(const PropertyValue& val) -> std::string {
     if (val.Is<bool>()) {
         return val.Get<bool>().value() ? "true" : "false";
     }
-    if (val.Is<int32_t>()) {
-        return std::to_string(val.Get<int32_t>().value());
+    if (val.Is<std::int32_t>()) {
+        return std::to_string(val.Get<std::int32_t>().value());
     }
-    if (val.Is<int64_t>()) {
-        return std::to_string(val.Get<int64_t>().value()) + "LL";
+    if (val.Is<std::int64_t>()) {
+        return std::to_string(val.Get<std::int64_t>().value()) + "LL";
     }
     if (val.Is<double>()) {
-        return FormatFloat(val.Get<double>().value());
+        return formatFloat(val.Get<double>().value());
     }
     if (val.Is<std::string>()) {
-        return "\"" + EscapeString(val.Get<std::string>().value()) + "\"";
+        return "\"" + escapeString(val.Get<std::string>().value()) + "\"";
     }
     if (val.Is<core::Point>()) {
-        auto pt = val.Get<core::Point>().value();
-        return "cppui::core::Point(" + FormatFloat(pt.x) + ", " + FormatFloat(pt.y) + ")";
+        const auto pt = val.Get<core::Point>().value();
+        return "cppui::core::Point(" + formatFloat(pt.x) + ", " + formatFloat(pt.y) + ")";
     }
     if (val.Is<core::Size>()) {
-        auto sz = val.Get<core::Size>().value();
-        return "cppui::core::Size(" + FormatFloat(sz.width) + ", " + FormatFloat(sz.height) + ")";
+        const auto sz = val.Get<core::Size>().value();
+        return "cppui::core::Size(" + formatFloat(sz.width) + ", " + formatFloat(sz.height) + ")";
     }
     if (val.Is<core::Rect>()) {
-        auto rc = val.Get<core::Rect>().value();
-        return "cppui::core::Rect(" + FormatFloat(rc.x) + ", " + FormatFloat(rc.y) + ", " +
-               FormatFloat(rc.width) + ", " + FormatFloat(rc.height) + ")";
+        const auto rc = val.Get<core::Rect>().value();
+        return "cppui::core::Rect(" + formatFloat(rc.x) + ", " + formatFloat(rc.y) + ", " +
+               formatFloat(rc.width) + ", " + formatFloat(rc.height) + ")";
     }
     if (val.Is<core::Thickness>()) {
-        auto th = val.Get<core::Thickness>().value();
+        const auto th = val.Get<core::Thickness>().value();
         if (th.left == th.top && th.top == th.right && th.right == th.bottom) {
-            return FormatFloat(th.left);
+            return formatFloat(th.left);
         }
         if (th.left == th.right && th.top == th.bottom) {
-            return "cppui::core::Thickness(" + FormatFloat(th.left) + ", " + FormatFloat(th.top) + ")";
+            return "cppui::core::Thickness(" + formatFloat(th.left) + ", " + formatFloat(th.top) + ")";
         }
-        return "cppui::core::Thickness(" + FormatFloat(th.left) + ", " + FormatFloat(th.top) + ", " +
-               FormatFloat(th.right) + ", " + FormatFloat(th.bottom) + ")";
+        return "cppui::core::Thickness(" + formatFloat(th.left) + ", " + formatFloat(th.top) + ", " +
+               formatFloat(th.right) + ", " + formatFloat(th.bottom) + ")";
     }
     if (val.Is<layout::HorizontalAlignment>()) {
         switch (val.Get<layout::HorizontalAlignment>().value()) {
@@ -111,18 +116,18 @@ static std::string FormatPropertyValue(const PropertyValue& val) {
         }
     }
     if (val.Is<core::Color>()) {
-        auto c = val.Get<core::Color>().value();
+        const auto c = val.Get<core::Color>().value();
         return "cppui::core::Color(" + std::to_string(c.r) + ", " + std::to_string(c.g) + ", " +
                std::to_string(c.b) + ", " + std::to_string(c.a) + ")";
     }
     if (val.Is<BrushDescriptor>()) {
-        auto brush = val.Get<BrushDescriptor>().value();
-        auto c = brush.color;
+        const auto brush = val.Get<BrushDescriptor>().value();
+        const auto c = brush.color;
         return "cppui::core::Color(" + std::to_string(c.r) + ", " + std::to_string(c.g) + ", " +
                std::to_string(c.b) + ", " + std::to_string(c.a) + ")";
     }
     if (val.Is<ThemeTokenRef>()) {
-        auto token = val.Get<ThemeTokenRef>().value();
+        const auto token = val.Get<ThemeTokenRef>().value();
         return "cppui::theme::Tokens::" + token.tokenName;
     }
     return "\"\"";
@@ -131,66 +136,70 @@ static std::string FormatPropertyValue(const PropertyValue& val) {
 } // anonymous namespace
 
 struct FluentDslEmitter::Impl {
-    std::string EmitNodeInternal(const WidgetNode& node, const CodegenOptions& options, size_t indentLevel) const {
+    static auto emitNodeInternal(
+        const WidgetNode& node,
+        const CodegenOptions& options,
+        const std::size_t indentLevel
+    ) -> std::string {
         std::ostringstream ss;
-        std::string indent = options.GetIndent(indentLevel);
+        const std::string indent = options.GetIndent(indentLevel);
 
-        // 檢查是否有特殊 factory 參數
+        // Check special factory arguments / 檢查是否有特殊 factory 參數
         bool handledTextInFactory = false;
         bool handledOrientationInFactory = false;
         std::string factoryPrefix;
 
-        NodeType type = node.GetType();
+        const NodeType type = node.GetType();
 
         if (type == NodeType::Button) {
-            auto textProp = node.GetProperty("Text");
+            const auto textProp = node.GetProperty("Text");
             if (textProp && textProp->Is<std::string>()) {
-                factoryPrefix = "Button(\"" + EscapeString(textProp->Get<std::string>().value()) + "\")";
+                factoryPrefix = "Button(\"" + escapeString(textProp->Get<std::string>().value()) + "\")";
                 handledTextInFactory = true;
             } else {
                 factoryPrefix = "Button()";
             }
         } else if (type == NodeType::Label) {
-            auto textProp = node.GetProperty("Text");
+            const auto textProp = node.GetProperty("Text");
             if (textProp && textProp->Is<std::string>()) {
-                factoryPrefix = "Label(\"" + EscapeString(textProp->Get<std::string>().value()) + "\")";
+                factoryPrefix = "Label(\"" + escapeString(textProp->Get<std::string>().value()) + "\")";
                 handledTextInFactory = true;
             } else {
                 factoryPrefix = "Label()";
             }
         } else if (type == NodeType::TextBlock) {
-            auto textProp = node.GetProperty("Text");
+            const auto textProp = node.GetProperty("Text");
             if (textProp && textProp->Is<std::string>()) {
-                factoryPrefix = "TextBlock(\"" + EscapeString(textProp->Get<std::string>().value()) + "\")";
+                factoryPrefix = "TextBlock(\"" + escapeString(textProp->Get<std::string>().value()) + "\")";
                 handledTextInFactory = true;
             } else {
                 factoryPrefix = "TextBlock()";
             }
         } else if (type == NodeType::CheckBox) {
-            auto textProp = node.GetProperty("Text");
+            const auto textProp = node.GetProperty("Text");
             if (textProp && textProp->Is<std::string>()) {
-                factoryPrefix = "CheckBox(\"" + EscapeString(textProp->Get<std::string>().value()) + "\")";
+                factoryPrefix = "CheckBox(\"" + escapeString(textProp->Get<std::string>().value()) + "\")";
                 handledTextInFactory = true;
             } else {
                 factoryPrefix = "CheckBox()";
             }
         } else if (type == NodeType::RadioButton) {
-            auto textProp = node.GetProperty("Text");
+            const auto textProp = node.GetProperty("Text");
             if (textProp && textProp->Is<std::string>()) {
-                factoryPrefix = "RadioButton(\"" + EscapeString(textProp->Get<std::string>().value()) + "\")";
+                factoryPrefix = "RadioButton(\"" + escapeString(textProp->Get<std::string>().value()) + "\")";
                 handledTextInFactory = true;
             } else {
                 factoryPrefix = "RadioButton()";
             }
         } else if (type == NodeType::TextBox) {
-            auto phProp = node.GetProperty("Placeholder");
+            const auto phProp = node.GetProperty("Placeholder");
             if (phProp && phProp->Is<std::string>()) {
-                factoryPrefix = "TextBox(\"" + EscapeString(phProp->Get<std::string>().value()) + "\")";
+                factoryPrefix = "TextBox(\"" + escapeString(phProp->Get<std::string>().value()) + "\")";
             } else {
                 factoryPrefix = "TextBox()";
             }
         } else if (type == NodeType::StackPanel) {
-            auto oriProp = node.GetProperty("Orientation");
+            const auto oriProp = node.GetProperty("Orientation");
             bool isHorizontal = false;
             if (oriProp && oriProp->Is<layout::Orientation>() &&
                 oriProp->Get<layout::Orientation>().value() == layout::Orientation::Horizontal) {
@@ -198,14 +207,14 @@ struct FluentDslEmitter::Impl {
             }
             handledOrientationInFactory = true;
 
-            std::string funcName = isHorizontal ? "HStack" : "VStack";
+            const std::string funcName = isHorizontal ? "HStack" : "VStack";
             if (node.GetChildCount() == 0) {
                 factoryPrefix = funcName + "({})";
             } else {
                 factoryPrefix = funcName + "({\n";
-                for (size_t i = 0; i < node.GetChildCount(); ++i) {
-                    const auto* child = node.GetChild(i);
-                    factoryPrefix += EmitNodeInternal(*child, options, indentLevel + 1);
+                for (std::size_t i = 0; i < node.GetChildCount(); ++i) {
+                    const auto* const child = node.GetChild(i);
+                    factoryPrefix += emitNodeInternal(*child, options, indentLevel + 1);
                     if (i + 1 < node.GetChildCount()) {
                         factoryPrefix += ",\n";
                     } else {
@@ -219,9 +228,9 @@ struct FluentDslEmitter::Impl {
                 factoryPrefix = "Grid({})";
             } else {
                 factoryPrefix = "Grid({\n";
-                for (size_t i = 0; i < node.GetChildCount(); ++i) {
-                    const auto* child = node.GetChild(i);
-                    factoryPrefix += EmitNodeInternal(*child, options, indentLevel + 1);
+                for (std::size_t i = 0; i < node.GetChildCount(); ++i) {
+                    const auto* const child = node.GetChild(i);
+                    factoryPrefix += emitNodeInternal(*child, options, indentLevel + 1);
                     if (i + 1 < node.GetChildCount()) {
                         factoryPrefix += ",\n";
                     } else {
@@ -232,8 +241,8 @@ struct FluentDslEmitter::Impl {
             }
         } else if (type == NodeType::Border) {
             if (node.GetChildCount() == 1) {
-                const auto* child = node.GetChild(0);
-                factoryPrefix = "Border(\n" + EmitNodeInternal(*child, options, indentLevel + 1) + "\n" + indent + ")";
+                const auto* const child = node.GetChild(0);
+                factoryPrefix = "Border(\n" + emitNodeInternal(*child, options, indentLevel + 1) + "\n" + indent + ")";
             } else {
                 factoryPrefix = "Border()";
             }
@@ -253,7 +262,7 @@ struct FluentDslEmitter::Impl {
 
         ss << indent << factoryPrefix;
 
-        // 收集並排序屬性
+        // Collect and deterministically sort properties / 收集並排序屬性
         std::map<std::string, PropertyValue> sortedProps;
         for (const auto& kv : node.GetAllProperties()) {
             sortedProps.insert(kv);
@@ -277,15 +286,15 @@ struct FluentDslEmitter::Impl {
                 continue;
             }
 
-            // 輸出屬性鏈式呼叫
+            // Emit chained property setter / 輸出屬性鏈式呼叫
             std::string setterName = propName;
             if (propName == "IsEnabled") setterName = "Enabled";
             if (propName == "IsChecked") setterName = "Checked";
 
-            ss << "\n" << indent << options.GetIndent(1) << "." << setterName << "(" << FormatPropertyValue(val) << ")";
+            ss << "\n" << indent << options.GetIndent(1) << "." << setterName << "(" << formatPropertyValue(val) << ")";
         }
 
-        // 附加屬性 (Attached Properties)
+        // Attached properties / 附加屬性 (Attached Properties)
         std::map<std::string, PropertyValue> sortedAttached;
         for (const auto& kv : node.GetAllAttachedProperties()) {
             sortedAttached.insert(kv);
@@ -296,28 +305,28 @@ struct FluentDslEmitter::Impl {
             const PropertyValue& val = kv.second;
 
             if (attName == "Grid.Row") {
-                if (val.Is<int32_t>()) {
-                    ss << "\n" << indent << options.GetIndent(1) << ".Row(" << val.Get<int32_t>().value() << ")";
+                if (val.Is<std::int32_t>()) {
+                    ss << "\n" << indent << options.GetIndent(1) << ".Row(" << val.Get<std::int32_t>().value() << ")";
                 }
             } else if (attName == "Grid.Column") {
-                if (val.Is<int32_t>()) {
-                    ss << "\n" << indent << options.GetIndent(1) << ".Column(" << val.Get<int32_t>().value() << ")";
+                if (val.Is<std::int32_t>()) {
+                    ss << "\n" << indent << options.GetIndent(1) << ".Column(" << val.Get<std::int32_t>().value() << ")";
                 }
             } else if (attName == "Grid.RowSpan") {
-                if (val.Is<int32_t>()) {
-                    ss << "\n" << indent << options.GetIndent(1) << ".RowSpan(" << val.Get<int32_t>().value() << ")";
+                if (val.Is<std::int32_t>()) {
+                    ss << "\n" << indent << options.GetIndent(1) << ".RowSpan(" << val.Get<std::int32_t>().value() << ")";
                 }
             } else if (attName == "Grid.ColumnSpan") {
-                if (val.Is<int32_t>()) {
-                    ss << "\n" << indent << options.GetIndent(1) << ".ColumnSpan(" << val.Get<int32_t>().value() << ")";
+                if (val.Is<std::int32_t>()) {
+                    ss << "\n" << indent << options.GetIndent(1) << ".ColumnSpan(" << val.Get<std::int32_t>().value() << ")";
                 }
             } else if (attName == "Canvas.Left") {
                 if (val.Is<double>()) {
-                    ss << "\n" << indent << options.GetIndent(1) << ".Left(" << FormatFloat(val.Get<double>().value()) << ")";
+                    ss << "\n" << indent << options.GetIndent(1) << ".Left(" << formatFloat(val.Get<double>().value()) << ")";
                 }
             } else if (attName == "Canvas.Top") {
                 if (val.Is<double>()) {
-                    ss << "\n" << indent << options.GetIndent(1) << ".Top(" << FormatFloat(val.Get<double>().value()) << ")";
+                    ss << "\n" << indent << options.GetIndent(1) << ".Top(" << formatFloat(val.Get<double>().value()) << ")";
                 }
             }
         }
@@ -329,21 +338,21 @@ struct FluentDslEmitter::Impl {
 FluentDslEmitter::FluentDslEmitter() : m_impl(std::make_unique<Impl>()) {}
 FluentDslEmitter::~FluentDslEmitter() = default;
 FluentDslEmitter::FluentDslEmitter(FluentDslEmitter&& other) noexcept = default;
-FluentDslEmitter& FluentDslEmitter::operator=(FluentDslEmitter&& other) noexcept = default;
+auto FluentDslEmitter::operator=(FluentDslEmitter&& other) noexcept -> FluentDslEmitter& = default;
 
-std::string FluentDslEmitter::EmitNode(
+auto FluentDslEmitter::EmitNode(
     const WidgetNode& node,
     const CodegenOptions& options,
-    size_t indentLevel
-) const {
-    return m_impl->EmitNodeInternal(node, options, indentLevel);
+    const std::size_t indentLevel
+) const -> std::string {
+    return m_impl->emitNodeInternal(node, options, indentLevel);
 }
 
-std::string FluentDslEmitter::EmitDocument(
+auto FluentDslEmitter::EmitDocument(
     const FormDocumentNode& document,
     const CodegenOptions& options
-) const {
-    const WidgetNode* root = document.GetRoot();
+) const -> std::string {
+    const WidgetNode* const root = document.GetRoot();
     if (!root) {
         return "// Empty Document\n";
     }
@@ -352,16 +361,14 @@ std::string FluentDslEmitter::EmitDocument(
     ss << "/**\n"
        << " * Automatically generated by CPPUI Visual Form Designer.\n"
        << " */\n\n"
-       << "#include \"ui/dsl/Fluent.hpp\"\n\n"
-       << "using namespace cppui;\n"
-       << "using namespace cppui::dsl;\n\n";
+       << "#include \"ui/dsl/Fluent.hpp\"\n\n";
 
     if (!options.rootNamespace.empty()) {
         ss << "namespace " << options.rootNamespace << " {\n\n";
     }
 
     ss << "inline auto BuildFormUI() {\n"
-       << "    return " << m_impl->EmitNodeInternal(*root, options, 1).substr(options.GetIndent(1).size()) << ";\n"
+       << "    return " << m_impl->emitNodeInternal(*root, options, 1).substr(options.GetIndent(1).size()) << ";\n"
        << "}\n\n";
 
     if (!options.rootNamespace.empty()) {

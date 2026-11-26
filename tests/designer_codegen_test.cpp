@@ -1,92 +1,114 @@
+// filepath: tests/designer_codegen_test.cpp
 /**
  * @file designer_codegen_test.cpp
- * @brief CPPUI Designer 階段 2 程式碼生成引擎 (Codegen Engine) 完整單元測試
+ * @brief Unit tests for CPPUI Designer Phase 2 Codegen Engine covering identifier formatting,
+ *        Fluent DSL emission, Form partial class trio generation, SourceMap lookups, and AutoSize codegen.
+ *        CPPUI Designer 階段 2 程式碼生成引擎 (Codegen Engine) 完整單元測試。
  */
 
-#include <cassert>
-#include <iostream>
-#include <string>
 #include "compat/Compat.hpp"
 #include "ui/Designer.hpp"
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
 
-using namespace cppui;
-using namespace cppui::designer;
-using namespace cppui::designer::codegen;
+namespace {
 
-static void TestNamingAndStyles() {
+/// <summary>
+/// Verifies identifier formatting styles and widget type/factory mappings.
+/// 驗證識別字命名風格轉換與控制項型別/DSL 工廠對應。
+/// </summary>
+static auto TestNamingAndStyles() -> void {
+    namespace designer = cppui::designer;
+    namespace codegen = cppui::designer::codegen;
     compat::println("[Test 1] Identifier Formatting & Naming Styles...");
 
-    assert(FormatIdentifier("submit_button", NamingStyle::CamelCase) == "submitButton");
-    assert(FormatIdentifier("submit_button", NamingStyle::PascalCase) == "SubmitButton");
-    assert(FormatIdentifier("submit_button", NamingStyle::SnakeCase) == "submit_button");
-    assert(FormatIdentifier("submit_button", NamingStyle::MemberMStyle) == "m_submitButton");
+    assert(codegen::FormatIdentifier("submit_button", codegen::NamingStyle::CamelCase) == "submitButton");
+    assert(codegen::FormatIdentifier("submit_button", codegen::NamingStyle::PascalCase) == "SubmitButton");
+    assert(codegen::FormatIdentifier("submit_button", codegen::NamingStyle::SnakeCase) == "submit_button");
+    assert(codegen::FormatIdentifier("submit_button", codegen::NamingStyle::MemberMStyle) == "m_submitButton");
 
-    assert(FormatIdentifier("btn-click-me", NamingStyle::CamelCase) == "btnClickMe");
-    assert(FormatIdentifier("m_txtName", NamingStyle::CamelCase) == "txtName");
-    assert(FormatIdentifier("m_txtName", NamingStyle::MemberMStyle) == "m_txtName");
+    assert(codegen::FormatIdentifier("btn-click-me", codegen::NamingStyle::CamelCase) == "btnClickMe");
+    assert(codegen::FormatIdentifier("m_txtName", codegen::NamingStyle::CamelCase) == "txtName");
+    assert(codegen::FormatIdentifier("m_txtName", codegen::NamingStyle::MemberMStyle) == "m_txtName");
 
-    assert(GetWidgetCppType(NodeType::Button) == "cppui::controls::Button");
-    assert(GetWidgetCppType(NodeType::Grid) == "cppui::layout::Grid");
-    assert(GetWidgetDslFactory(NodeType::Button) == "Button");
+    assert(codegen::GetWidgetCppType(designer::NodeType::Button) == "cppui::controls::Button");
+    assert(codegen::GetWidgetCppType(designer::NodeType::Grid) == "cppui::layout::Grid");
+    assert(codegen::GetWidgetDslFactory(designer::NodeType::Button) == "Button");
 
     compat::println("  [PASS] Naming styles and widget type mappings verified.");
 }
 
-static void TestFluentDslGeneration() {
+/// <summary>
+/// Verifies Fluent DSL code generation, child nesting, and Grid attached properties.
+/// 驗證 Fluent DSL 程式碼生成、預設值剔除、子節點巢狀與 Grid 附加屬性。
+/// </summary>
+static auto TestFluentDslGeneration() -> void {
+    namespace core = cppui::core;
+    namespace layout = cppui::layout;
+    namespace designer = cppui::designer;
+    namespace codegen = cppui::designer::codegen;
     compat::println("[Test 2] Fluent DSL Generation & Default Elision...");
 
-    FluentDslEmitter emitter;
-    CodegenOptions opts;
+    codegen::FluentDslEmitter emitter;
+    codegen::CodegenOptions opts;
     opts.elideDefaults = true;
 
+    // 1. Single Button
     // 1. 單一 Button
-    auto btn = std::make_unique<WidgetNode>(NodeType::Button, "myButton");
+    const auto btn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "myButton");
     btn->SetProperty("Text", std::string("Click Me"));
     btn->SetProperty("Width", 150.0);
     btn->SetProperty("Height", 40.0);
     btn->SetProperty("Background", core::Color(255, 0, 0, 255));
 
-    std::string dslBtn = emitter.EmitNode(*btn, opts, 0);
+    [[maybe_unused]] const std::string dslBtn = emitter.EmitNode(*btn, opts, 0);
     assert(dslBtn.find("Button(\"Click Me\")") != std::string::npos);
     assert(dslBtn.find(".Width(150.0f)") != std::string::npos);
     assert(dslBtn.find(".Height(40.0f)") != std::string::npos);
     assert(dslBtn.find(".Background(cppui::core::Color(255, 0, 0, 255))") != std::string::npos);
 
+    // 2. Nested StackPanel (VStack containing Button and Label)
     // 2. 巢狀 StackPanel (VStack 持有 Button 與 Label)
-    auto vstack = std::make_unique<WidgetNode>(NodeType::StackPanel, "mainStack");
+    const auto vstack = std::make_unique<designer::WidgetNode>(designer::NodeType::StackPanel, "mainStack");
     vstack->SetProperty("Orientation", layout::Orientation::Vertical);
     vstack->SetProperty("Spacing", 10.0);
 
-    auto lbl = std::make_unique<WidgetNode>(NodeType::Label, "titleLabel");
+    auto lbl = std::make_unique<designer::WidgetNode>(designer::NodeType::Label, "titleLabel");
     lbl->SetProperty("Text", std::string("Welcome"));
 
-    auto btn2 = std::make_unique<WidgetNode>(NodeType::Button, "okBtn");
+    auto btn2 = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "okBtn");
     btn2->SetProperty("Text", std::string("OK"));
 
-    auto addLblRes = vstack->AddChild(std::move(lbl));
+    [[maybe_unused]] const auto addLblRes = vstack->AddChild(std::move(lbl));
     assert(addLblRes.has_value());
-    auto addBtnRes = vstack->AddChild(std::move(btn2));
+    [[maybe_unused]] const auto addBtnRes = vstack->AddChild(std::move(btn2));
     assert(addBtnRes.has_value());
 
-    std::string dslStack = emitter.EmitNode(*vstack, opts, 0);
+    [[maybe_unused]] const std::string dslStack = emitter.EmitNode(*vstack, opts, 0);
     assert(dslStack.find("VStack({") != std::string::npos);
     assert(dslStack.find("Label(\"Welcome\")") != std::string::npos);
     assert(dslStack.find("Button(\"OK\")") != std::string::npos);
     assert(dslStack.find(".Spacing(10.0f)") != std::string::npos);
 
+    // 3. Grid attached properties
     // 3. Grid 附加屬性
-    auto grid = std::make_unique<WidgetNode>(NodeType::Grid, "mainGrid");
-    auto gridChild = std::make_unique<WidgetNode>(NodeType::Button, "cellBtn");
+    const auto grid = std::make_unique<designer::WidgetNode>(designer::NodeType::Grid, "mainGrid");
+    auto gridChild = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "cellBtn");
     gridChild->SetProperty("Text", std::string("In Grid"));
-    gridChild->SetAttachedProperty("Grid.Row", int32_t(1));
-    gridChild->SetAttachedProperty("Grid.Column", int32_t(2));
-    gridChild->SetAttachedProperty("Grid.RowSpan", int32_t(2));
-    gridChild->SetAttachedProperty("Grid.ColumnSpan", int32_t(3));
+    gridChild->SetAttachedProperty("Grid.Row", std::int32_t(1));
+    gridChild->SetAttachedProperty("Grid.Column", std::int32_t(2));
+    gridChild->SetAttachedProperty("Grid.RowSpan", std::int32_t(2));
+    gridChild->SetAttachedProperty("Grid.ColumnSpan", std::int32_t(3));
 
-    auto addGridChildRes = grid->AddChild(std::move(gridChild));
+    [[maybe_unused]] const auto addGridChildRes = grid->AddChild(std::move(gridChild));
     assert(addGridChildRes.has_value());
 
-    std::string dslGrid = emitter.EmitNode(*grid, opts, 0);
+    [[maybe_unused]] const std::string dslGrid = emitter.EmitNode(*grid, opts, 0);
     assert(dslGrid.find("Grid({") != std::string::npos);
     assert(dslGrid.find(".Row(1)") != std::string::npos);
     assert(dslGrid.find(".Column(2)") != std::string::npos);
@@ -96,58 +118,71 @@ static void TestFluentDslGeneration() {
     compat::println("  [PASS] Fluent DSL emitted with correct chaining and attached properties.");
 }
 
-static void TestFormPartialClassGeneration() {
+/// <summary>
+/// Verifies Form partial class trio generation (designer.hpp, UserHeader, UserSource) and CMake snippet.
+/// 驗證 Form Partial Class (Code-Behind) 三檔與 CMake 片段生成。
+/// </summary>
+static auto TestFormPartialClassGeneration() -> void {
+    namespace core = cppui::core;
+    namespace layout = cppui::layout;
+    namespace designer = cppui::designer;
+    namespace codegen = cppui::designer::codegen;
     compat::println("[Test 3] Form Partial Class (Code-Behind) Trio Generation...");
 
-    FormDocumentNode doc;
-    FormSettings settings;
+    designer::FormDocumentNode doc;
+    designer::FormSettings settings;
     settings.className = "UserRegistrationForm";
     settings.targetNamespace = "test_app";
     settings.title = "User Registration";
     settings.initialSize = core::Size(800.0f, 600.0f);
     doc.SetSettings(settings);
 
+    // Root Grid container
     // 根容器 Grid
-    auto rootGrid = std::make_unique<WidgetNode>(NodeType::Grid, "layoutRoot");
+    auto rootGrid = std::make_unique<designer::WidgetNode>(designer::NodeType::Grid, "layoutRoot");
     std::vector<layout::RowDefinition> rows;
     rows.emplace_back(layout::GridLength::Pixel(50.0f));
     rows.emplace_back(layout::GridLength::Star(1.0f));
     rootGrid->SetRowDefinitions(rows);
 
+    // Child 1: Named TextBox with TextChanged event
     // 子元件 1: TextBox (具名且有 TextChanged 事件)
-    auto txtUser = std::make_unique<WidgetNode>(NodeType::TextBox, "txtUsername");
+    auto txtUser = std::make_unique<designer::WidgetNode>(designer::NodeType::TextBox, "txtUsername");
     txtUser->SetProperty("Placeholder", std::string("Enter your name"));
     txtUser->SetProperty("Width", 200.0);
-    txtUser->SetAttachedProperty("Grid.Row", int32_t(0));
-    txtUser->SetAttachedProperty("Grid.Column", int32_t(0));
-    txtUser->AddEventBinding(EventBindingDescriptor{ "TextChanged", "OnUsernameChanged" });
+    txtUser->SetAttachedProperty("Grid.Row", std::int32_t(0));
+    txtUser->SetAttachedProperty("Grid.Column", std::int32_t(0));
+    txtUser->AddEventBinding(designer::EventBindingDescriptor{ "TextChanged", "OnUsernameChanged" });
 
+    // Child 2: Named Button with Click event
     // 子元件 2: Button (具名且有 Click 事件)
-    auto btnSubmit = std::make_unique<WidgetNode>(NodeType::Button, "btnRegister");
+    auto btnSubmit = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "btnRegister");
     btnSubmit->SetProperty("Text", std::string("Register Now"));
     btnSubmit->SetProperty("Width", 120.0);
-    btnSubmit->SetAttachedProperty("Grid.Row", int32_t(1));
-    btnSubmit->SetAttachedProperty("Grid.Column", int32_t(0));
-    btnSubmit->AddEventBinding(EventBindingDescriptor{ "Click", "OnRegisterClicked" });
+    btnSubmit->SetAttachedProperty("Grid.Row", std::int32_t(1));
+    btnSubmit->SetAttachedProperty("Grid.Column", std::int32_t(0));
+    btnSubmit->AddEventBinding(designer::EventBindingDescriptor{ "Click", "OnRegisterClicked" });
 
-    auto r1 = rootGrid->AddChild(std::move(txtUser));
+    [[maybe_unused]] const auto r1 = rootGrid->AddChild(std::move(txtUser));
     assert(r1.has_value());
-    auto r2 = rootGrid->AddChild(std::move(btnSubmit));
+    [[maybe_unused]] const auto r2 = rootGrid->AddChild(std::move(btnSubmit));
     assert(r2.has_value());
 
     doc.SetRoot(std::move(rootGrid));
 
+    // Run FormCodegenPipeline
     // 使用 FormCodegenPipeline 執行生成
-    FormCodegenPipeline pipeline;
-    CodegenOptions opts;
+    codegen::FormCodegenPipeline pipeline;
+    codegen::CodegenOptions opts;
     opts.formClassName = "UserRegistrationForm";
     opts.rootNamespace = "test_app";
 
-    auto genRes = pipeline.Generate(doc, opts);
+    const auto genRes = pipeline.Generate(doc, opts);
     assert(genRes.has_value());
 
-    const auto& res = genRes.value();
+    [[maybe_unused]] const auto& res = genRes.value();
 
+    // Verify designer.hpp
     // 檢驗 designer.hpp
     assert(res.designerHeader.find("class UserRegistrationForm_Designer : public cppui::app::Form") != std::string::npos);
     assert(res.designerHeader.find("std::shared_ptr<cppui::controls::TextBox> m_txtUsername;") != std::string::npos);
@@ -161,17 +196,20 @@ static void TestFormPartialClassGeneration() {
     assert(res.designerHeader.find("m_btnRegister->OnClick") != std::string::npos);
     assert(res.designerHeader.find("SetContent(m_layoutRoot);") != std::string::npos);
 
+    // Verify UserHeader (UserRegistrationForm.hpp)
     // 檢驗 UserHeader (UserRegistrationForm.hpp)
     assert(res.userHeader.find("class UserRegistrationForm : public UserRegistrationForm_Designer") != std::string::npos);
     assert(res.userHeader.find("void OnUsernameChanged(compat::string_view text) override;") != std::string::npos);
     assert(res.userHeader.find("void OnRegisterClicked(const cppui::input::PointerEventArgs& e) override;") != std::string::npos);
 
+    // Verify UserSource (UserRegistrationForm.cpp)
     // 檢驗 UserSource (UserRegistrationForm.cpp)
     assert(res.userSource.find("UserRegistrationForm::UserRegistrationForm() {") != std::string::npos);
     assert(res.userSource.find("InitializeComponent();") != std::string::npos);
     assert(res.userSource.find("void UserRegistrationForm::OnRegisterClicked") != std::string::npos);
     assert(res.userSource.find("void UserRegistrationForm::OnUsernameChanged") != std::string::npos);
 
+    // Verify CMake Snippet
     // 檢驗 CMake Snippet
     assert(res.cmakeSnippet.find("add_executable(UserRegistrationForm") != std::string::npos);
     assert(res.cmakeSnippet.find("target_link_libraries(UserRegistrationForm PRIVATE cppui)") != std::string::npos);
@@ -179,89 +217,110 @@ static void TestFormPartialClassGeneration() {
     compat::println("  [PASS] Form partial class trio and CMake snippet verified.");
 }
 
-static void TestSourceMapLookup() {
+/// <summary>
+/// Verifies bidirectional SourceMap lookup by UUID, variable name, and line number.
+/// 驗證 SourceMap 依 UUID、變數名稱與行號之雙向反查。
+/// </summary>
+static auto TestSourceMapLookup() -> void {
+    namespace designer = cppui::designer;
+    namespace codegen = cppui::designer::codegen;
     compat::println("[Test 4] SourceMap Bidirectional Lookup...");
 
-    FormDocumentNode doc;
-    auto root = std::make_unique<WidgetNode>(NodeType::StackPanel, "myRoot");
-    auto btn = std::make_unique<WidgetNode>(NodeType::Button, "myTestBtn");
-    std::string btnUuid = btn->GetUuid();
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::StackPanel, "myRoot");
+    auto btn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "myTestBtn");
+    const std::string btnUuid = btn->GetUuid();
 
-    auto addRes = root->AddChild(std::move(btn));
+    [[maybe_unused]] const auto addRes = root->AddChild(std::move(btn));
     assert(addRes.has_value());
     doc.SetRoot(std::move(root));
 
-    FormCodegenPipeline pipeline;
-    CodegenOptions opts;
+    codegen::FormCodegenPipeline pipeline;
+    codegen::CodegenOptions opts;
     opts.formClassName = "MyWindow";
 
-    auto genRes = pipeline.Generate(doc, opts);
+    const auto genRes = pipeline.Generate(doc, opts);
     assert(genRes.has_value());
 
     const auto& sm = genRes.value().sourceMap;
 
+    // 1. Lookup symbol by node UUID
     // 1. 依 UUID 反查符號
-    auto symByUuid = sm.FindByNodeUuid(btnUuid);
+    const auto symByUuid = sm.FindByNodeUuid(btnUuid);
     assert(symByUuid.has_value());
     assert(symByUuid->memberName == "m_myTestBtn");
     assert(symByUuid->typeName == "cppui::controls::Button");
     assert(symByUuid->spanInDesignerHpp.startLine > 0);
 
+    // 2. Lookup symbol by variable name
     // 2. 依變數名稱反查符號
-    auto symByName = sm.FindByVariableName("m_myTestBtn");
+    [[maybe_unused]] const auto symByName = sm.FindByVariableName("m_myTestBtn");
     assert(symByName.has_value());
     assert(symByName->nodeUuid == btnUuid);
 
+    // 3. Lookup symbol by line number
     // 3. 依行號反查符號
-    size_t declLine = symByUuid->spanInDesignerHpp.startLine;
-    auto symByLine = sm.FindByLine(declLine);
+    const std::size_t declLine = symByUuid->spanInDesignerHpp.startLine;
+    [[maybe_unused]] const auto symByLine = sm.FindByLine(declLine);
     assert(symByLine.has_value());
     assert(symByLine->nodeUuid == btnUuid);
 
     compat::println("  [PASS] SourceMap UUID, variable name, and line lookups verified.");
 }
 
-static void TestErrorHandlingAndEmptyDocs() {
+/// <summary>
+/// Verifies graceful error handling when generating code from an empty or malformed AST.
+/// 驗證無效 AST（缺少根節點）之優雅錯誤處理。
+/// </summary>
+static auto TestErrorHandlingAndEmptyDocs() -> void {
+    namespace designer = cppui::designer;
+    namespace codegen = cppui::designer::codegen;
     compat::println("[Test 5] Error Handling on Malformed AST...");
 
-    FormDocumentNode emptyDoc; // 無根節點
-    FormCodegenPipeline pipeline;
+    const designer::FormDocumentNode emptyDoc; // No root node / 無根節點
+    codegen::FormCodegenPipeline pipeline;
 
-    auto res = pipeline.Generate(emptyDoc);
+    [[maybe_unused]] const auto res = pipeline.Generate(emptyDoc);
     assert(!res.has_value());
-    assert(res.error().code == DesignerErrorCode::InvalidNode);
+    assert(res.error().code == designer::DesignerErrorCode::InvalidNode);
 
     compat::println("  [PASS] Error handled gracefully for invalid AST.");
 }
 
 /// <summary>
+/// Verifies AutoSize and AutoSizeMode code emission in both Fluent DSL and Form partial class emitters.
 /// 驗證 AutoSize 與 AutoSizeMode 於 Fluent DSL 與 Form Partial Class 發射器中的程式碼生成。
 /// </summary>
-static void TestAutoSizeCodegen() {
+static auto TestAutoSizeCodegen() -> void {
+    namespace core = cppui::core;
+    namespace designer = cppui::designer;
+    namespace codegen = cppui::designer::codegen;
     compat::println("[Test 6] AutoSize & AutoSizeMode Codegen Integration...");
 
+    // 1. Fluent DSL test (AutoSize = true and AutoSize = false)
     // 1. Fluent DSL 測試 (包含 AutoSize = true 與 AutoSize = false)
-    FluentDslEmitter dslEmitter;
-    CodegenOptions opts;
+    codegen::FluentDslEmitter dslEmitter;
+    codegen::CodegenOptions opts;
     opts.elideDefaults = true;
 
-    auto btnAuto = std::make_unique<WidgetNode>(NodeType::Button, "autoBtn");
+    const auto btnAuto = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "autoBtn");
     btnAuto->SetProperty("Text", std::string("Auto"));
     btnAuto->SetProperty("AutoSize", true);
 
-    std::string dslAuto = dslEmitter.EmitNode(*btnAuto, opts, 0);
+    [[maybe_unused]] const std::string dslAuto = dslEmitter.EmitNode(*btnAuto, opts, 0);
     assert(dslAuto.find(".AutoSize(true)") != std::string::npos);
 
-    auto btnFixed = std::make_unique<WidgetNode>(NodeType::Button, "fixedBtn");
+    const auto btnFixed = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "fixedBtn");
     btnFixed->SetProperty("Text", std::string("Fixed"));
     btnFixed->SetProperty("AutoSize", false);
 
-    std::string dslFixed = dslEmitter.EmitNode(*btnFixed, opts, 0);
+    [[maybe_unused]] const std::string dslFixed = dslEmitter.EmitNode(*btnFixed, opts, 0);
     assert(dslFixed.find(".AutoSize") == std::string::npos);
 
+    // 2. Form Partial Class test (Form level and Control level)
     // 2. Form Partial Class 測試 (Form 層級與 Control 層級)
-    FormDocumentNode doc;
-    FormSettings settings;
+    designer::FormDocumentNode doc;
+    designer::FormSettings settings;
     settings.className = "AutoSizeTestForm";
     settings.targetNamespace = "test_app";
     settings.title = "AutoSize Demo";
@@ -270,33 +329,41 @@ static void TestAutoSizeCodegen() {
     settings.autoSizeMode = "GrowOnly";
     doc.SetSettings(settings);
 
-    auto rootCanvas = std::make_unique<WidgetNode>(NodeType::Canvas, "rootCanvas");
-    auto label = std::make_unique<WidgetNode>(NodeType::Label, "statusLabel");
+    auto rootCanvas = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "rootCanvas");
+    auto label = std::make_unique<designer::WidgetNode>(designer::NodeType::Label, "statusLabel");
     label->SetProperty("Text", std::string("Ready"));
     label->SetProperty("AutoSize", true);
 
-    auto addRes = rootCanvas->AddChild(std::move(label));
+    [[maybe_unused]] const auto addRes = rootCanvas->AddChild(std::move(label));
     assert(addRes.has_value());
     doc.SetRoot(std::move(rootCanvas));
 
-    FormCodegenPipeline pipeline;
+    codegen::FormCodegenPipeline pipeline;
     opts.formClassName = "AutoSizeTestForm";
     opts.rootNamespace = "test_app";
 
-    auto genRes = pipeline.Generate(doc, opts);
+    const auto genRes = pipeline.Generate(doc, opts);
     assert(genRes.has_value());
 
-    const auto& res = genRes.value();
+    [[maybe_unused]] const auto& res = genRes.value();
+    // Verify Form AutoSize initialization
     // 驗證 Form AutoSize 初始化
     assert(res.designerHeader.find("SetAutoSize(true);") != std::string::npos);
     assert(res.designerHeader.find("SetAutoSizeMode(cppui::app::AutoSizeMode::GrowOnly);") != std::string::npos);
-    // 驗證 控制項 AutoSize 生成
+    // Verify control AutoSize emission
+    // 驗證控制項 AutoSize 生成
     assert(res.designerHeader.find("m_statusLabel->SetAutoSize(true);") != std::string::npos);
 
     compat::println("  [PASS] AutoSize and AutoSizeMode Fluent DSL & Form class codegen verified.");
 }
 
+} // anonymous namespace
+
 int main() {
+    // Configure unbuffered stdout for immediate crash diagnostics
+    // 設定無緩衝標準輸出以確保崩潰前診斷訊息立即輸出
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+
     compat::println("=================================================");
     compat::println(" [CPPUI Designer Phase 2] Codegen Engine Unit Tests");
     compat::println("=================================================");

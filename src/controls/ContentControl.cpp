@@ -1,14 +1,32 @@
-/*
- * File: ContentControl.cpp
- * Purpose: Implements ContentControl child hosting, measurement, and layout.
+// filepath: src/controls/ContentControl.cpp
+/**
+ * @file ContentControl.cpp
+ * @brief Implementation of ContentControl child hosting, typography forwarding, measurement, and layout.
+ *        實作 ContentControl 之子內容託管、字型同步轉發、測量與排版配置。
  */
 
 #include "ui/controls/ContentControl.hpp"
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace cppui {
 namespace controls {
+
+namespace {
+
+// Forwards style or font mutations uniformly to TextBlock or nested Control content
+// 將樣式或字型變更統一轉發至 TextBlock 或巢狀 Control 內容節點
+template <typename Fn>
+auto DispatchToContent(const std::shared_ptr<core::UIElement>& content, Fn&& fn) -> void {
+    if (auto* const tb = dynamic_cast<TextBlock*>(content.get())) {
+        fn(*tb);
+    } else if (auto* const ctrl = dynamic_cast<Control*>(content.get())) {
+        fn(*ctrl);
+    }
+}
+
+} // namespace
 
 ContentControl::ContentControl() = default;
 
@@ -20,11 +38,13 @@ ContentControl::ContentControl(std::shared_ptr<core::UIElement> content) {
     SetContent(std::move(content));
 }
 
-void ContentControl::SetContent(std::shared_ptr<core::UIElement> content) {
+auto ContentControl::SetContent(std::shared_ptr<core::UIElement> content) -> void {
     if (!content) {
         throw std::invalid_argument("ContentControl::SetContent: content cannot be null.");
     }
-    if (m_content == content) return;
+    if (m_content == content) {
+        return;
+    }
 
     if (m_content) {
         RemoveVisualChild(m_content);
@@ -39,97 +59,86 @@ void ContentControl::SetContent(std::shared_ptr<core::UIElement> content) {
     InvalidateMeasure();
 }
 
-void ContentControl::SetContent(compat::string_view text) {
+auto ContentControl::SetContent(compat::string_view text) -> void {
     auto textBlock = std::make_shared<TextBlock>(text);
     textBlock->SetForeground(m_foreground);
     textBlock->SetFontFamily(GetFontFamily());
     textBlock->SetFontSize(GetFontSize());
     textBlock->SetFontWeight(GetFontWeight());
     textBlock->SetFontStyle(GetFontStyle());
-    textBlock->SetHitTestVisible(false); // 穿透至本控制項
+    // Pass hit testing through to this hosting control / 穿透至本控制項
+    textBlock->SetHitTestVisible(false);
     SetContent(std::move(textBlock));
 }
 
-compat::string_view ContentControl::GetContentText() const noexcept {
-    if (auto* tb = dynamic_cast<TextBlock*>(m_content.get())) {
+auto ContentControl::GetContentText() const noexcept -> compat::string_view {
+    if (const auto* const tb = dynamic_cast<const TextBlock*>(m_content.get())) {
         return tb->GetText();
     }
     return {};
 }
 
-void ContentControl::SetContentText(compat::string_view text) {
-    if (auto* tb = dynamic_cast<TextBlock*>(m_content.get())) {
+auto ContentControl::SetContentText(compat::string_view text) -> void {
+    if (auto* const tb = dynamic_cast<TextBlock*>(m_content.get())) {
         tb->SetText(text);
     } else {
         SetContent(text);
     }
 }
 
-compat::string_view ContentControl::GetText() const noexcept {
+auto ContentControl::GetText() const noexcept -> compat::string_view {
     return GetContentText();
 }
 
-void ContentControl::SetText(compat::string_view text) {
+auto ContentControl::SetText(compat::string_view text) -> void {
     SetContentText(text);
     Control::SetText(text);
 }
 
-void ContentControl::SetFontFamily(compat::string_view family) {
+auto ContentControl::SetFontFamily(compat::string_view family) -> void {
     Control::SetFontFamily(family);
-    if (auto* tb = dynamic_cast<TextBlock*>(m_content.get())) {
-        tb->SetFontFamily(family);
-    } else if (auto* ctrl = dynamic_cast<Control*>(m_content.get())) {
-        ctrl->SetFontFamily(family);
-    }
+    DispatchToContent(m_content, [family](auto& target) -> void {
+        target.SetFontFamily(family);
+    });
 }
 
-void ContentControl::SetFontSize(float size) {
+auto ContentControl::SetFontSize(const float size) -> void {
     Control::SetFontSize(size);
-    if (auto* tb = dynamic_cast<TextBlock*>(m_content.get())) {
-        tb->SetFontSize(size);
-    } else if (auto* ctrl = dynamic_cast<Control*>(m_content.get())) {
-        ctrl->SetFontSize(size);
-    }
+    DispatchToContent(m_content, [size](auto& target) -> void {
+        target.SetFontSize(size);
+    });
 }
 
-void ContentControl::SetFontWeight(text::FontWeight weight) {
+auto ContentControl::SetFontWeight(const text::FontWeight weight) -> void {
     Control::SetFontWeight(weight);
-    if (auto* tb = dynamic_cast<TextBlock*>(m_content.get())) {
-        tb->SetFontWeight(weight);
-    } else if (auto* ctrl = dynamic_cast<Control*>(m_content.get())) {
-        ctrl->SetFontWeight(weight);
-    }
+    DispatchToContent(m_content, [weight](auto& target) -> void {
+        target.SetFontWeight(weight);
+    });
 }
 
-void ContentControl::SetFontStyle(text::FontStyle style) {
+auto ContentControl::SetFontStyle(const text::FontStyle style) -> void {
     Control::SetFontStyle(style);
-    if (auto* tb = dynamic_cast<TextBlock*>(m_content.get())) {
-        tb->SetFontStyle(style);
-    } else if (auto* ctrl = dynamic_cast<Control*>(m_content.get())) {
-        ctrl->SetFontStyle(style);
-    }
+    DispatchToContent(m_content, [style](auto& target) -> void {
+        target.SetFontStyle(style);
+    });
 }
 
-void ContentControl::SetFont(const text::FontDescriptor& font) {
+auto ContentControl::SetFont(const text::FontDescriptor& font) -> void {
     Control::SetFont(font);
-    if (auto* tb = dynamic_cast<TextBlock*>(m_content.get())) {
-        tb->SetFont(font);
-    } else if (auto* ctrl = dynamic_cast<Control*>(m_content.get())) {
-        ctrl->SetFont(font);
-    }
+    DispatchToContent(m_content, [&font](auto& target) -> void {
+        target.SetFont(font);
+    });
 }
 
-void ContentControl::SetForeground(core::Color fg) {
+auto ContentControl::SetForeground(const core::Color fg) -> void {
     Control::SetForeground(fg);
-    if (auto* tb = dynamic_cast<TextBlock*>(m_content.get())) {
-        tb->SetForeground(fg);
-    } else if (auto* ctrl = dynamic_cast<Control*>(m_content.get())) {
-        ctrl->SetForeground(fg);
-    }
+    DispatchToContent(m_content, [fg](auto& target) -> void {
+        target.SetForeground(fg);
+    });
 }
 
-core::Size ContentControl::MeasureOverride(core::Size availableSize) {
-    core::Size deflated = DeflateSize(availableSize);
+auto ContentControl::MeasureOverride(const core::Size availableSize) -> core::Size {
+    const core::Size deflated = DeflateSize(availableSize);
     core::Size contentDesired(0.0f, 0.0f);
 
     if (m_content) {
@@ -140,19 +149,21 @@ core::Size ContentControl::MeasureOverride(core::Size availableSize) {
     return InflateSize(contentDesired);
 }
 
-void ContentControl::ArrangeOverride(core::Size finalSize) {
-    if (!m_content) return;
+auto ContentControl::ArrangeOverride(const core::Size finalSize) -> void {
+    if (!m_content) {
+        return;
+    }
 
-    float left = m_padding.left + m_borderThickness.left;
-    float top = m_padding.top + m_borderThickness.top;
-    float w = (std::max)(0.0f, finalSize.width - (m_padding.Horizontal() + m_borderThickness.Horizontal()));
-    float h = (std::max)(0.0f, finalSize.height - (m_padding.Vertical() + m_borderThickness.Vertical()));
+    const float left = m_padding.left + m_borderThickness.left;
+    const float top = m_padding.top + m_borderThickness.top;
+    const float w = (std::max)(0.0f, finalSize.width - (m_padding.Horizontal() + m_borderThickness.Horizontal()));
+    const float h = (std::max)(0.0f, finalSize.height - (m_padding.Vertical() + m_borderThickness.Vertical()));
 
     m_content->Arrange(core::Rect(left, top, w, h));
 }
 
-void ContentControl::OnRender(rendering::DrawingContext& dc) {
-    RenderBackgroundAndBorder(dc, core::Rect(core::Point(0, 0), GetRenderBounds().GetSize()));
+auto ContentControl::OnRender(rendering::DrawingContext& dc) -> void {
+    RenderBackgroundAndBorder(dc, core::Rect(core::Point(0.0f, 0.0f), GetRenderBounds().GetSize()));
 }
 
 } // namespace controls

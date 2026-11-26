@@ -1,6 +1,8 @@
+// filepath: include/ui/Dialogs.hpp
 /**
  * @file Dialogs.hpp
- * @brief CPPUI 對話方塊系統 (MessageBox, FileDialog) 聚合標頭檔
+ * @brief Umbrella header aggregating CPPUI dialog subsystem types (MessageBox, FileDialog, OpenFileDialog, SaveFileDialog).
+ *        CPPUI 對話方塊系統 (MessageBox, FileDialog) 聚合標頭檔。
  */
 
 #pragma once

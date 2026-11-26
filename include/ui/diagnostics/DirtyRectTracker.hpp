@@ -1,13 +1,16 @@
+// filepath: include/ui/diagnostics/DirtyRectTracker.hpp
 /**
  * @file DirtyRectTracker.hpp
- * @brief 局部重繪區域追蹤器與 FPS 統計疊加層宣告
+ * @brief Declares DirtyRectTracker for tracking invalidated regions and rendering FPS/dirty-rect overlays
+ *        using Pimpl encapsulation.
+ *        宣告局部重繪區域追蹤器與 FPS 統計疊加層（採用 Pimpl 封裝）。
  */
 
 #pragma once
 
-#include <vector>
-#include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include "compat/Compat.hpp"
 #include "ui/core/Geometry.hpp"
 #include "ui/diagnostics/DiagnosticsOptions.hpp"
@@ -17,83 +20,85 @@ namespace cppui {
 namespace diagnostics {
 
 /// <summary>
-/// 局部重繪區域追蹤器 (DirtyRectTracker)
-/// 追蹤所有無效化邊界並在幀繪製末端疊加半透明閃爍高亮與 FPS 統計。
+/// Dirty rectangle tracker recording invalidated bounds and rendering translucent fade-out overlays and FPS HUD.
+/// 局部重繪區域追蹤器 (DirtyRectTracker)，追蹤無效化邊界並在幀繪製末端疊加半透明閃爍高亮與 FPS 統計。
 /// </summary>
 class DirtyRectTracker {
 public:
     /// <summary>
+    /// Gets the global DirtyRectTracker singleton instance.
     /// 取得 DirtyRectTracker 單例。
     /// </summary>
-    /// <returns>單例引用。</returns>
-    static DirtyRectTracker& Get() noexcept;
+    /// <returns>Reference to the singleton instance. / 單例引用。</returns>
+    static auto Get() noexcept -> DirtyRectTracker&;
 
     /// <summary>
+    /// Sets global diagnostics options.
     /// 設定全域診斷選項。
     /// </summary>
-    /// <param name="options">診斷選項。</param>
-    void SetOptions(const DiagnosticsOptions& options);
+    /// <param name="options">Diagnostics options configuration. / 診斷選項。</param>
+    auto SetOptions(const DiagnosticsOptions& options) -> void;
 
     /// <summary>
+    /// Gets the current global diagnostics options.
     /// 取得全域診斷選項。
     /// </summary>
-    /// <returns>診斷選項常數引用。</returns>
-    COMPAT_NODISCARD const DiagnosticsOptions& GetOptions() const noexcept { return m_options; }
+    /// <returns>Const reference to DiagnosticsOptions. / 診斷選項常數引用。</returns>
+    COMPAT_NODISCARD auto GetOptions() const noexcept -> const DiagnosticsOptions&;
 
     /// <summary>
+    /// Records an invalidated dirty rectangle if overlay tracking is enabled.
     /// 記錄重繪區域。
     /// </summary>
-    /// <param name="rect">無效化矩形區域。</param>
-    void RecordDirtyRect(const core::Rect& rect);
+    /// <param name="rect">Invalidated rectangular bounds. / 無效化矩形區域。</param>
+    auto RecordDirtyRect(const core::Rect& rect) -> void;
 
     /// <summary>
+    /// Clears all recorded dirty rectangles.
     /// 清除所有歷史記錄之重繪區域。
     /// </summary>
-    void ClearDirtyRects();
+    auto ClearDirtyRects() -> void;
 
     /// <summary>
+    /// Gets the number of currently tracked dirty rectangles.
     /// 取得記錄的重繪區域數量。
     /// </summary>
-    /// <returns>矩形數量。</returns>
-    COMPAT_NODISCARD size_t GetDirtyRectCount() const noexcept;
+    /// <returns>Number of tracked rectangles. / 矩形數量。</returns>
+    COMPAT_NODISCARD auto GetDirtyRectCount() const noexcept -> std::size_t;
 
     /// <summary>
+    /// Renders diagnostic overlays (dirty-rect fade-out boxes and FPS HUD) onto the drawing context.
     /// 於繪圖上下文渲染診斷覆蓋層 (含重繪高亮框與 FPS 計數器)。
     /// </summary>
-    /// <param name="dc">繪圖上下文。</param>
-    /// <param name="windowWidth">視窗寬度。</param>
-    /// <param name="windowHeight">視窗高度。</param>
-    void RenderOverlay(rendering::DrawingContext& dc, float windowWidth, float windowHeight);
+    /// <param name="dc">Target drawing context. / 繪圖上下文。</param>
+    /// <param name="windowWidth">Viewport window width in pixels. / 視窗寬度。</param>
+    /// <param name="windowHeight">Viewport window height in pixels. / 視窗高度。</param>
+    auto RenderOverlay(rendering::DrawingContext& dc, float windowWidth, float windowHeight) -> void;
 
     /// <summary>
+    /// Updates the frame rate statistics using the elapsed frame time.
     /// 更新幀率統計。
     /// </summary>
-    /// <param name="frameDeltaSeconds">單幀經過秒數。</param>
-    void UpdateFps(float frameDeltaSeconds);
+    /// <param name="frameDeltaSeconds">Elapsed frame time in seconds. / 單幀經過秒數。</param>
+    auto UpdateFps(float frameDeltaSeconds) -> void;
 
     /// <summary>
+    /// Gets the current estimated frames per second (FPS).
     /// 取得當前每秒幀數 (FPS)。
     /// </summary>
-    /// <returns>目前 FPS 估算值。</returns>
-    COMPAT_NODISCARD float GetCurrentFps() const noexcept { return m_currentFps; }
+    /// <returns>Estimated FPS value. / 目前 FPS 估算值。</returns>
+    COMPAT_NODISCARD auto GetCurrentFps() const noexcept -> float;
 
 private:
     DirtyRectTracker();
-    ~DirtyRectTracker() = default;
+    ~DirtyRectTracker();
 
     DirtyRectTracker(const DirtyRectTracker&) = delete;
-    DirtyRectTracker& operator=(const DirtyRectTracker&) = delete;
+    auto operator=(const DirtyRectTracker&) -> DirtyRectTracker& = delete;
 
-    struct TimedRect {
-        core::Rect rect;
-        std::chrono::steady_clock::time_point timestamp;
-    };
-
-    DiagnosticsOptions m_options;
-    std::vector<TimedRect> m_dirtyRects;
-    float m_currentFps = 60.0f;
-    float m_fpsAccumulator = 0.0f;
-    uint32_t m_frameCount = 0;
+    struct Impl;
+    // Deep-const Pimpl pointer / 具深層常數傳播之 Pimpl 指標
+    compat::propagate_const<std::unique_ptr<Impl>> m_impl;
 };
 
 } // namespace diagnostics

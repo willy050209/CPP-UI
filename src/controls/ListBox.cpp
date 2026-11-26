@@ -1,16 +1,23 @@
+// filepath: src/controls/ListBox.cpp
 /**
  * @file ListBox.cpp
- * @brief 清單方塊控制項實作
+ * @brief Implements ListBox item management, virtualized rendering, pointer selection, and keyboard navigation.
+ *        實作 ListBox 清單方塊控制項之項目管理、虛擬化切片繪製、滑鼠選取與鍵盤導航。
  */
 
 #include "ui/controls/ListBox.hpp"
 #include "ui/input/FocusManager.hpp"
-#include "ui/input/PointerEventArgs.hpp"
 #include "ui/input/KeyEventArgs.hpp"
-#include "ui/theme/ThemeManager.hpp"
+#include "ui/input/PointerEventArgs.hpp"
 #include "ui/theme/Theme.hpp"
+#include "ui/theme/ThemeManager.hpp"
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <iterator>
+#include <ranges>
 #include <stdexcept>
+#include <utility>
 
 namespace cppui {
 namespace controls {
@@ -35,41 +42,47 @@ ListBox::ListBox() {
     InitializeHandlers();
 }
 
-void ListBox::InitializeHandlers() {
+auto ListBox::InitializeHandlers() -> void {
     SetFocusable(true);
     SetTabStop(true);
 
-    OnPointerPressed([this](input::PointerEventArgs& e) {
-        if (!m_enabled || !e.IsLeftButton()) return;
+    OnPointerPressed([this](input::PointerEventArgs& e) -> void {
+        if (!m_enabled || !e.IsLeftButton()) {
+            return;
+        }
         input::FocusManager::Get().SetFocus(this);
 
-        core::Point pt = e.GetPosition(this);
-        float topOffset = m_padding.top + m_borderThickness.top;
-        float relY = pt.y - topOffset + m_scrollOffset;
+        const core::Point pt = e.GetPosition(this);
+        const float topOffset = m_padding.top + m_borderThickness.top;
+        const float relY = pt.y - topOffset + m_scrollOffset;
 
         if (relY >= 0.0f) {
-            int32_t idx = static_cast<int32_t>(relY / m_itemHeight);
-            if (idx >= 0 && idx < static_cast<int32_t>(m_items.size())) {
+            const std::int32_t idx = static_cast<std::int32_t>(relY / m_itemHeight);
+            if (idx >= 0 && idx < static_cast<std::int32_t>(m_items.size())) {
                 SetSelectedIndex(idx);
             }
         }
         e.SetHandled(true);
     });
 
-    OnPointerWheel([this](input::PointerEventArgs& e) {
-        if (!m_enabled) return;
-        float delta = static_cast<float>(e.GetWheelDeltaY());
+    OnPointerWheel([this](input::PointerEventArgs& e) -> void {
+        if (!m_enabled) {
+            return;
+        }
+        const float delta = static_cast<float>(e.GetWheelDeltaY());
         if (delta != 0.0f) {
             SetScrollOffset(m_scrollOffset - delta * 0.5f);
             e.SetHandled(true);
         }
     });
 
-    OnKeyDown([this](input::KeyEventArgs& e) {
-        if (!m_enabled) return;
-        input::Key key = e.GetKey();
+    OnKeyDown([this](input::KeyEventArgs& e) -> void {
+        if (!m_enabled) {
+            return;
+        }
+        const input::Key key = e.GetKey();
 
-        if (key == input::Key::Up) { // Up
+        if (key == input::Key::Up) {
             if (m_selectedIndex > 0) {
                 SetSelectedIndex(m_selectedIndex - 1);
                 ScrollIntoView(m_selectedIndex);
@@ -79,8 +92,8 @@ void ListBox::InitializeHandlers() {
                 ScrollIntoView(0);
                 e.SetHandled(true);
             }
-        } else if (key == input::Key::Down) { // Down
-            if (m_selectedIndex + 1 < static_cast<int32_t>(m_items.size())) {
+        } else if (key == input::Key::Down) {
+            if (m_selectedIndex + 1 < static_cast<std::int32_t>(m_items.size())) {
                 SetSelectedIndex(m_selectedIndex + 1);
                 ScrollIntoView(m_selectedIndex);
                 e.SetHandled(true);
@@ -89,15 +102,15 @@ void ListBox::InitializeHandlers() {
                 ScrollIntoView(0);
                 e.SetHandled(true);
             }
-        } else if (key == input::Key::Home) { // Home
+        } else if (key == input::Key::Home) {
             if (!m_items.empty()) {
                 SetSelectedIndex(0);
                 ScrollIntoView(0);
                 e.SetHandled(true);
             }
-        } else if (key == input::Key::End) { // End
+        } else if (key == input::Key::End) {
             if (!m_items.empty()) {
-                SetSelectedIndex(static_cast<int32_t>(m_items.size() - 1));
+                SetSelectedIndex(static_cast<std::int32_t>(m_items.size() - 1));
                 ScrollIntoView(m_selectedIndex);
                 e.SetHandled(true);
             }
@@ -105,41 +118,41 @@ void ListBox::InitializeHandlers() {
     });
 }
 
-void ListBox::AddItem(compat::string_view item) {
+auto ListBox::AddItem(const compat::string_view item) -> void {
     m_items.emplace_back(item.data(), item.size());
     InvalidateMeasure();
     InvalidateVisual();
 }
 
-void ListBox::InsertItem(size_t index, compat::string_view item) {
+auto ListBox::InsertItem(const std::size_t index, const compat::string_view item) -> void {
     if (index > m_items.size()) {
         throw std::out_of_range("ListBox::InsertItem: index out of range");
     }
-    m_items.insert(m_items.begin() + index, std::string(item.data(), item.size()));
-    if (m_selectedIndex >= static_cast<int32_t>(index)) {
+    m_items.insert(m_items.begin() + static_cast<std::ptrdiff_t>(index), std::string(item.data(), item.size()));
+    if (m_selectedIndex >= static_cast<std::int32_t>(index)) {
         m_selectedIndex++;
     }
     InvalidateMeasure();
     InvalidateVisual();
 }
 
-void ListBox::RemoveItem(size_t index) {
+auto ListBox::RemoveItem(const std::size_t index) -> void {
     if (index >= m_items.size()) {
         throw std::out_of_range("ListBox::RemoveItem: index out of range");
     }
-    m_items.erase(m_items.begin() + index);
+    m_items.erase(m_items.begin() + static_cast<std::ptrdiff_t>(index));
 
-    if (m_selectedIndex == static_cast<int32_t>(index)) {
+    if (m_selectedIndex == static_cast<std::int32_t>(index)) {
         if (m_items.empty()) {
             m_selectedIndex = -1;
             RaiseSelectedIndexChanged();
-        } else if (m_selectedIndex >= static_cast<int32_t>(m_items.size())) {
-            m_selectedIndex = static_cast<int32_t>(m_items.size()) - 1;
+        } else if (m_selectedIndex >= static_cast<std::int32_t>(m_items.size())) {
+            m_selectedIndex = static_cast<std::int32_t>(m_items.size()) - 1;
             RaiseSelectedIndexChanged();
         } else {
             RaiseSelectedIndexChanged();
         }
-    } else if (m_selectedIndex > static_cast<int32_t>(index)) {
+    } else if (m_selectedIndex > static_cast<std::int32_t>(index)) {
         m_selectedIndex--;
     }
 
@@ -147,7 +160,7 @@ void ListBox::RemoveItem(size_t index) {
     InvalidateVisual();
 }
 
-void ListBox::ClearItems() {
+auto ListBox::ClearItems() -> void {
     m_items.clear();
     if (m_selectedIndex != -1) {
         m_selectedIndex = -1;
@@ -157,15 +170,15 @@ void ListBox::ClearItems() {
     InvalidateVisual();
 }
 
-compat::string_view ListBox::GetItem(size_t index) const {
+auto ListBox::GetItem(const std::size_t index) const -> compat::string_view {
     if (index >= m_items.size()) {
         throw std::out_of_range("ListBox::GetItem: index out of range");
     }
     return m_items[index];
 }
 
-void ListBox::SetSelectedIndex(int32_t index) {
-    if (index < -1 || index >= static_cast<int32_t>(m_items.size())) {
+auto ListBox::SetSelectedIndex(const std::int32_t index) -> void {
+    if (index < -1 || index >= static_cast<std::int32_t>(m_items.size())) {
         throw std::out_of_range("ListBox::SetSelectedIndex: index out of range");
     }
     if (m_selectedIndex != index) {
@@ -175,24 +188,23 @@ void ListBox::SetSelectedIndex(int32_t index) {
     }
 }
 
-compat::string_view ListBox::GetSelectedItem() const noexcept {
-    if (m_selectedIndex >= 0 && m_selectedIndex < static_cast<int32_t>(m_items.size())) {
-        return m_items[static_cast<size_t>(m_selectedIndex)];
+auto ListBox::GetSelectedItem() const noexcept -> compat::string_view {
+    if (m_selectedIndex >= 0 && m_selectedIndex < static_cast<std::int32_t>(m_items.size())) {
+        return m_items[static_cast<std::size_t>(m_selectedIndex)];
     }
     return compat::string_view{};
 }
 
-void ListBox::SetSelectedItem(compat::string_view item) {
-    for (size_t i = 0; i < m_items.size(); ++i) {
-        if (m_items[i] == item) {
-            SetSelectedIndex(static_cast<int32_t>(i));
-            return;
-        }
+auto ListBox::SetSelectedItem(const compat::string_view item) -> void {
+    const auto it = std::ranges::find(m_items, item);
+    if (it != m_items.end()) {
+        SetSelectedIndex(static_cast<std::int32_t>(std::distance(m_items.begin(), it)));
+        return;
     }
     SetSelectedIndex(-1);
 }
 
-void ListBox::SetItemHeight(float height) {
+auto ListBox::SetItemHeight(const float height) -> void {
     if (height <= 0.0f) {
         throw std::invalid_argument("ListBox::SetItemHeight: height must be positive");
     }
@@ -203,29 +215,33 @@ void ListBox::SetItemHeight(float height) {
     }
 }
 
-void ListBox::SetVirtualizationEnabled(bool enable) {
+auto ListBox::SetVirtualizationEnabled(const bool enable) -> void {
     if (m_virtualizationEnabled != enable) {
         m_virtualizationEnabled = enable;
         InvalidateVisual();
     }
 }
 
-void ListBox::SetScrollOffset(float offset) {
-    float contentH = (std::max)(0.0f, GetRenderBounds().height - (m_padding.Vertical() + m_borderThickness.Vertical()));
-    float maxScroll = (std::max)(0.0f, static_cast<float>(m_items.size()) * m_itemHeight - contentH);
-    float clamped = compat::clamp(offset, 0.0f, maxScroll);
+auto ListBox::SetScrollOffset(const float offset) -> void {
+    const float contentH = (std::max)(0.0f, GetRenderBounds().height - (m_padding.Vertical() + m_borderThickness.Vertical()));
+    const float maxScroll = (std::max)(0.0f, static_cast<float>(m_items.size()) * m_itemHeight - contentH);
+    const float clamped = compat::clamp(offset, 0.0f, maxScroll);
     if (m_scrollOffset != clamped) {
         m_scrollOffset = clamped;
         InvalidateVisual();
     }
 }
 
-void ListBox::ScrollIntoView(int32_t index) {
-    if (index < 0 || index >= static_cast<int32_t>(m_items.size())) return;
-    float itemTop = static_cast<float>(index) * m_itemHeight;
-    float itemBottom = itemTop + m_itemHeight;
+auto ListBox::ScrollIntoView(const std::int32_t index) -> void {
+    if (index < 0 || index >= static_cast<std::int32_t>(m_items.size())) {
+        return;
+    }
+    const float itemTop = static_cast<float>(index) * m_itemHeight;
+    const float itemBottom = itemTop + m_itemHeight;
     float viewH = GetRenderBounds().height - (m_padding.Vertical() + m_borderThickness.Vertical());
-    if (viewH <= 0.0f) viewH = 200.0f;
+    if (viewH <= 0.0f) {
+        viewH = 200.0f;
+    }
 
     if (itemTop < m_scrollOffset) {
         SetScrollOffset(itemTop);
@@ -234,29 +250,30 @@ void ListBox::ScrollIntoView(int32_t index) {
     }
 }
 
-void ListBox::OnSelectedIndexChanged(std::function<void(int32_t)> handler) {
-    AddHandler(SelectedIndexChangedEvent, [handler, this](input::RoutedEventArgs&) {
+auto ListBox::OnSelectedIndexChanged(std::function<void(std::int32_t)> handler) -> void {
+    AddHandler(SelectedIndexChangedEvent, [handler = std::move(handler), this](input::RoutedEventArgs&) -> void {
         if (handler) {
             handler(m_selectedIndex);
         }
     });
 }
 
-void ListBox::RaiseSelectedIndexChanged() {
+auto ListBox::RaiseSelectedIndexChanged() -> void {
     input::RoutedEventArgs args(SelectedIndexChangedEvent, this);
     RaiseEvent(args);
 }
 
-core::Size ListBox::MeasureOverride(core::Size availableSize) {
-    (void)availableSize;
-    float width = 120.0f;
-    float height = m_padding.Vertical() + m_borderThickness.Vertical() + m_itemHeight * static_cast<float>(m_items.size());
+auto ListBox::MeasureOverride([[maybe_unused]] const core::Size availableSize) -> core::Size {
+    constexpr float width = 120.0f;
+    const float height = m_padding.Vertical() + m_borderThickness.Vertical() + m_itemHeight * static_cast<float>(m_items.size());
     return core::Size(width, (std::max)(24.0f, height));
 }
 
-void ListBox::OnRender(rendering::DrawingContext& dc) {
-    core::Rect bounds(core::Point(0, 0), GetRenderBounds().GetSize());
-    if (bounds.width <= 0.0f || bounds.height <= 0.0f) return;
+auto ListBox::OnRender(rendering::DrawingContext& dc) -> void {
+    const core::Rect bounds(core::Point(0.0f, 0.0f), GetRenderBounds().GetSize());
+    if (bounds.width <= 0.0f || bounds.height <= 0.0f) {
+        return;
+    }
 
     if (m_cornerRadius > 0.0f) {
         dc.DrawRoundedRectangle(bounds, m_cornerRadius, m_background);
@@ -271,46 +288,53 @@ void ListBox::OnRender(rendering::DrawingContext& dc) {
         dc.DrawLine(core::Point(bounds.Right(), bounds.y), core::Point(bounds.Right(), bounds.Bottom()), m_borderBrush, m_borderThickness.right);
     }
 
-    float contentX = bounds.x + m_padding.left + m_borderThickness.left;
-    float contentY = bounds.y + m_padding.top + m_borderThickness.top;
-    float contentW = (std::max)(0.0f, bounds.width - (m_padding.Horizontal() + m_borderThickness.Horizontal()));
-    float contentH = (std::max)(0.0f, bounds.height - (m_padding.Vertical() + m_borderThickness.Vertical()));
+    const float contentX = bounds.x + m_padding.left + m_borderThickness.left;
+    const float contentY = bounds.y + m_padding.top + m_borderThickness.top;
+    const float contentW = (std::max)(0.0f, bounds.width - (m_padding.Horizontal() + m_borderThickness.Horizontal()));
+    const float contentH = (std::max)(0.0f, bounds.height - (m_padding.Vertical() + m_borderThickness.Vertical()));
 
-    if (contentW <= 0.0f || contentH <= 0.0f) return;
+    if (contentW <= 0.0f || contentH <= 0.0f) {
+        return;
+    }
 
     dc.PushClip(core::Rect(contentX, contentY, contentW, contentH));
 
-    float maxScroll = (std::max)(0.0f, static_cast<float>(m_items.size()) * m_itemHeight - contentH);
+    const float maxScroll = (std::max)(0.0f, static_cast<float>(m_items.size()) * m_itemHeight - contentH);
     m_scrollOffset = compat::clamp(m_scrollOffset, 0.0f, maxScroll);
 
-    size_t first = 0;
-    size_t last = m_items.size();
-    if (m_virtualizationEnabled && m_itemHeight > 0.0f) {
-        first = static_cast<size_t>(m_scrollOffset / m_itemHeight);
-        size_t visibleCount = static_cast<size_t>(std::ceil(contentH / m_itemHeight)) + 2;
-        last = (std::min)(m_items.size(), first + visibleCount);
-    }
+    const std::size_t first = (m_virtualizationEnabled && m_itemHeight > 0.0f)
+        ? static_cast<std::size_t>(m_scrollOffset / m_itemHeight)
+        : std::size_t{0};
+    const std::size_t last = (m_virtualizationEnabled && m_itemHeight > 0.0f)
+        ? (std::min)(m_items.size(), first + static_cast<std::size_t>(std::ceil(contentH / m_itemHeight)) + 2)
+        : m_items.size();
 
-    for (size_t i = first; i < last; ++i) {
-        float itemY = contentY + static_cast<float>(i) * m_itemHeight - m_scrollOffset;
+    const text::FontDescriptor font = GetFont();
+    const float fontLineHeight = font.GetSize() * 1.25f;
+
+    // Render only the visible virtualized slice
+    // 僅繪製視區內虛擬化切片項目
+    for (const std::size_t i : std::views::iota(first, last)) {
+        const float itemY = contentY + static_cast<float>(i) * m_itemHeight - m_scrollOffset;
         if (itemY + m_itemHeight < contentY || itemY > contentY + contentH) {
             continue;
         }
 
-        core::Rect itemRect(contentX, itemY, contentW, m_itemHeight);
-        if (static_cast<int32_t>(i) == m_selectedIndex) {
+        const core::Rect itemRect(contentX, itemY, contentW, m_itemHeight);
+        const bool isSelected = (static_cast<std::int32_t>(i) == m_selectedIndex);
+        if (isSelected) {
             dc.DrawRectangle(itemRect, m_selectionColor);
         }
 
-        core::Color textColor = (static_cast<int32_t>(i) == m_selectedIndex) ? m_selectionTextColor : m_foreground;
-        float textY = itemY + (m_itemHeight - GetFont().GetSize() * 1.25f) * 0.5f;
-        dc.DrawText(m_items[i], core::Point(contentX + 4.0f, textY), GetFont(), textColor);
+        const core::Color textColor = isSelected ? m_selectionTextColor : m_foreground;
+        const float textY = itemY + (m_itemHeight - fontLineHeight) * 0.5f;
+        dc.DrawText(m_items[i], core::Point(contentX + 4.0f, textY), font, textColor);
     }
 
     dc.PopClip();
 }
 
-void ListBox::ApplyTheme(const theme::Theme& theme) {
+auto ListBox::ApplyTheme(const theme::Theme& theme) -> void {
     Control::ApplyTheme(theme);
     if (!m_hasExplicitBackground) {
         m_background = theme.Colors().surfaceBackground;

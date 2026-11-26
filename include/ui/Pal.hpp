@@ -1,6 +1,8 @@
+// filepath: include/ui/Pal.hpp
 /**
  * @file Pal.hpp
- * @brief CPPUI 平台抽象層 (PAL) 與系統剪貼簿聚合標頭檔
+ * @brief Umbrella header aggregating the CPPUI Platform Abstraction Layer (PAL) and system clipboard interfaces.
+ *        CPPUI 平台抽象層 (PAL) 與系統剪貼簿聚合標頭檔。
  */
 
 #pragma once

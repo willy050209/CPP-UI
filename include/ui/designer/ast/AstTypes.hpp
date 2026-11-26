@@ -1,6 +1,9 @@
+// filepath: include/ui/designer/ast/AstTypes.hpp
 /**
  * @file AstTypes.hpp
- * @brief CPPUI Designer AST 核心節點類型、容器分類與結構化錯誤定義
+ * @brief Core AST node types, container categories, and structured error definitions
+ *        for the CPPUI Visual Form Designer.
+ *        CPPUI Designer AST 核心節點類型、容器分類與結構化錯誤定義。
  */
 
 #pragma once
@@ -14,30 +17,31 @@ namespace cppui {
 namespace designer {
 
 /// <summary>
-/// AST 控制項與容器節點型別列舉
+/// Enumeration of AST control and container node types.
+/// AST 控制項與容器節點型別列舉。
 /// </summary>
-enum class NodeType : uint32_t {
-    // 根節點
+enum class NodeType : std::uint32_t {
+    // Root node / 根節點
     FormDocument = 0,
 
-    // 多子元素佈局面板 (MultiChildPanel)
+    // Multi-child layout panels / 多子元素佈局面板 (MultiChildPanel)
     Canvas,
     StackPanel,
     VirtualizingStackPanel,
     Grid,
 
-    // 單一子元素裝飾/內容容器 (SingleChildContainer)
+    // Single-child decorator/content containers / 單一子元素裝飾/內容容器 (SingleChildContainer)
     Border,
     ContentControl,
     ScrollViewer,
     Popup,
 
-    // 階層式項目容器 (HierarchicalContainer)
+    // Hierarchical item containers / 階層式項目容器 (HierarchicalContainer)
     TreeView,
     ContextMenu,
     MenuItem,
 
-    // 葉節點控制項 (LeafControl)
+    // Leaf controls / 葉節點控制項 (LeafControl)
     Button,
     CheckBox,
     ComboBox,
@@ -52,7 +56,7 @@ enum class NodeType : uint32_t {
     TextBlock,
     TextBox,
 
-    // 非視覺元件與對話方塊 (Non-Visual Components & Dialogs)
+    // Non-visual components and dialogs / 非視覺元件與對話方塊 (Non-Visual Components & Dialogs)
     Timer,
     OpenFileDialog,
     SaveFileDialog,
@@ -60,22 +64,24 @@ enum class NodeType : uint32_t {
 };
 
 /// <summary>
-/// 容器節點約束分類
+/// Container cardinality constraint category.
+/// 容器節點約束分類。
 /// </summary>
-enum class ContainerCategory : uint8_t {
-    RootDocument = 0, // 恰好持有 1 個根容器
-    MultiChild   = 1, // 0 ~ N 個子節點
-    SingleChild  = 2, // 0 ~ 1 個子節點
-    Hierarchical = 3, // 0 ~ N 個特定型別子節點
-    Leaf         = 4  // 0 個子節點 (禁止子元素)
+enum class ContainerCategory : std::uint8_t {
+    RootDocument = 0, // Holds exactly 1 root container / 恰好持有 1 個根容器
+    MultiChild   = 1, // 0 ~ N child nodes / 0 ~ N 個子節點
+    SingleChild  = 2, // 0 ~ 1 child node / 0 ~ 1 個子節點
+    Hierarchical = 3, // 0 ~ N typed child nodes / 0 ~ N 個特定型別子節點
+    Leaf         = 4  // 0 child nodes (children forbidden) / 0 個子節點 (禁止子元素)
 };
 
 /// <summary>
-/// 取得指定節點型別之容器分類
+/// Gets the container category for the given node type.
+/// 取得指定節點型別之容器分類。
 /// </summary>
-/// <param name="type">節點型別。</param>
-/// <returns>容器分類列舉值。</returns>
-COMPAT_NODISCARD inline ContainerCategory GetContainerCategory(NodeType type) noexcept {
+/// <param name="type">Node type. / 節點型別。</param>
+/// <returns>Container category enum value. / 容器分類列舉值。</returns>
+COMPAT_NODISCARD COMPAT_CONSTEXPR_14 inline auto GetContainerCategory(NodeType type) noexcept -> ContainerCategory {
     switch (type) {
         case NodeType::FormDocument:
             return ContainerCategory::RootDocument;
@@ -99,11 +105,12 @@ COMPAT_NODISCARD inline ContainerCategory GetContainerCategory(NodeType type) no
 }
 
 /// <summary>
-/// 取得節點型別標準字串名稱
+/// Gets the canonical string name for a node type.
+/// 取得節點型別標準字串名稱。
 /// </summary>
-/// <param name="type">節點型別。</param>
-/// <returns>字串視圖。</returns>
-COMPAT_NODISCARD inline compat::string_view NodeTypeName(NodeType type) noexcept {
+/// <param name="type">Node type. / 節點型別。</param>
+/// <returns>Canonical string view. / 字串視圖。</returns>
+COMPAT_NODISCARD COMPAT_CONSTEXPR_14 inline auto NodeTypeName(NodeType type) noexcept -> compat::string_view {
     switch (type) {
         case NodeType::FormDocument:           return "FormDocument";
         case NodeType::Canvas:                 return "Canvas";
@@ -139,11 +146,12 @@ COMPAT_NODISCARD inline compat::string_view NodeTypeName(NodeType type) noexcept
 }
 
 /// <summary>
-/// 從字串名稱解析節點型別
+/// Parses a node type from its canonical string name.
+/// 從字串名稱解析節點型別。
 /// </summary>
-/// <param name="str">節點名稱字串。</param>
-/// <returns>解析成功之 NodeType，若未知則為 nullopt。</returns>
-COMPAT_NODISCARD inline compat::optional<NodeType> NodeTypeFromString(compat::string_view str) noexcept {
+/// <param name="str">Node type name string. / 節點名稱字串。</param>
+/// <returns>Parsed NodeType if recognized, or nullopt otherwise. / 解析成功之 NodeType，若未知則為 nullopt。</returns>
+COMPAT_NODISCARD inline auto NodeTypeFromString(compat::string_view str) noexcept -> compat::optional<NodeType> {
     if (str == "FormDocument")           return NodeType::FormDocument;
     if (str == "Canvas")                 return NodeType::Canvas;
     if (str == "StackPanel")             return NodeType::StackPanel;
@@ -177,9 +185,10 @@ COMPAT_NODISCARD inline compat::optional<NodeType> NodeTypeFromString(compat::st
 }
 
 /// <summary>
-/// 結構化錯誤代碼列舉
+/// Structured error codes for designer operations.
+/// 結構化錯誤代碼列舉。
 /// </summary>
-enum class DesignerErrorCode : uint32_t {
+enum class DesignerErrorCode : std::uint32_t {
     Success = 0,
     InvalidNode,
     NodeNotFound,
@@ -201,58 +210,88 @@ enum class DesignerErrorCode : uint32_t {
 };
 
 /// <summary>
-/// Designer 結構化錯誤資訊描述項
+/// Structured error descriptor for designer operations.
+/// Designer 結構化錯誤資訊描述項。
 /// </summary>
 struct DesignerError {
     DesignerErrorCode code = DesignerErrorCode::Success;
     std::string message;
-    std::string jsonPointer; // 例如 "/root/children/2/properties/Width"
+    std::string jsonPointer; // e.g. "/root/children/2/properties/Width" / 例如 "/root/children/2/properties/Width"
 
-    /// <summary>檢查操作是否成功。</summary>
-    COMPAT_NODISCARD bool IsSuccess() const noexcept {
+    /// <summary>
+    /// Checks whether the operation succeeded.
+    /// 檢查操作是否成功。
+    /// </summary>
+    /// <returns>True if code equals Success. / 若錯誤碼為 Success 則回傳 true。</returns>
+    COMPAT_NODISCARD auto IsSuccess() const noexcept -> bool {
         return code == DesignerErrorCode::Success;
     }
 
-    /// <summary>相等性比較運算子。</summary>
-    COMPAT_NODISCARD bool operator==(const DesignerError& other) const noexcept {
+    /// <summary>
+    /// Equality comparison operator.
+    /// 相等性比較運算子。
+    /// </summary>
+    /// <param name="other">Other error descriptor. / 另一個錯誤描述項。</param>
+    /// <returns>True if all fields match. / 若所有欄位皆相等則回傳 true。</returns>
+    COMPAT_NODISCARD auto operator==(const DesignerError& other) const noexcept -> bool {
         return code == other.code && message == other.message && jsonPointer == other.jsonPointer;
     }
 
-    /// <summary>不相等性比較運算子。</summary>
-    COMPAT_NODISCARD bool operator!=(const DesignerError& other) const noexcept {
+    /// <summary>
+    /// Inequality comparison operator.
+    /// 不相等性比較運算子。
+    /// </summary>
+    /// <param name="other">Other error descriptor. / 另一個錯誤描述項。</param>
+    /// <returns>True if any field differs. / 若有任何欄位不同則回傳 true。</returns>
+    COMPAT_NODISCARD auto operator!=(const DesignerError& other) const noexcept -> bool {
         return !(*this == other);
     }
 };
 
 /// <summary>
-/// 資料綁定模式 (OneWay / TwoWay)
+/// Data binding mode (OneWay / TwoWay).
+/// 資料綁定模式 (OneWay / TwoWay)。
 /// </summary>
-enum class BindingMode : uint8_t {
+enum class BindingMode : std::uint8_t {
     OneWay = 0,
     TwoWay = 1
 };
 
 /// <summary>
-/// 事件路由綁定描述項
+/// Event routing binding descriptor.
+/// 事件路由綁定描述項。
 /// </summary>
 struct EventBindingDescriptor {
-    std::string eventName;   // 例如 "Click", "TextChanged"
-    std::string handlerName; // 例如 "OnSubmitClicked"
+    std::string eventName;   // e.g. "Click", "TextChanged" / 例如 "Click", "TextChanged"
+    std::string handlerName; // e.g. "OnSubmitClicked" / 例如 "OnSubmitClicked"
 
-    COMPAT_NODISCARD bool operator==(const EventBindingDescriptor& other) const noexcept {
+    /// <summary>
+    /// Equality comparison operator.
+    /// 相等性比較運算子。
+    /// </summary>
+    /// <param name="other">Other event binding descriptor. / 另一個事件綁定描述項。</param>
+    /// <returns>True if eventName and handlerName match. / 若事件名稱與處理函式名稱皆相等則回傳 true。</returns>
+    COMPAT_NODISCARD auto operator==(const EventBindingDescriptor& other) const noexcept -> bool {
         return eventName == other.eventName && handlerName == other.handlerName;
     }
 };
 
 /// <summary>
-/// MVVM 響應式屬性綁定描述項
+/// MVVM reactive property binding descriptor.
+/// MVVM 響應式屬性綁定描述項。
 /// </summary>
 struct DataBindingDescriptor {
-    std::string propertyName; // 例如 "Text", "Value"
-    std::string sourcePath;   // 例如 "ViewModel.Status"
+    std::string propertyName; // e.g. "Text", "Value" / 例如 "Text", "Value"
+    std::string sourcePath;   // e.g. "ViewModel.Status" / 例如 "ViewModel.Status"
     BindingMode mode = BindingMode::OneWay;
 
-    COMPAT_NODISCARD bool operator==(const DataBindingDescriptor& other) const noexcept {
+    /// <summary>
+    /// Equality comparison operator.
+    /// 相等性比較運算子。
+    /// </summary>
+    /// <param name="other">Other data binding descriptor. / 另一個資料綁定描述項。</param>
+    /// <returns>True if all fields match. / 若所有欄位皆相等則回傳 true。</returns>
+    COMPAT_NODISCARD auto operator==(const DataBindingDescriptor& other) const noexcept -> bool {
         return propertyName == other.propertyName && sourcePath == other.sourcePath && mode == other.mode;
     }
 };

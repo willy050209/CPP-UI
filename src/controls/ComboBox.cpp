@@ -1,14 +1,19 @@
-/*
- * File: ComboBox.cpp
- * Purpose: Implements ComboBox dropdown selection control.
+// filepath: src/controls/ComboBox.cpp
+/**
+ * @file ComboBox.cpp
+ * @brief Implements ComboBox item management, popup dropdown synchronization, and rendering.
+ *        實作 ComboBox 下拉選單控制項之項目管理、浮層同步與視覺繪製。
  */
 
 #include "ui/controls/ComboBox.hpp"
 #include "ui/controls/MenuItem.hpp"
-#include "ui/layout/StackPanel.hpp"
 #include "ui/layout/Border.hpp"
+#include "ui/layout/StackPanel.hpp"
 #include <algorithm>
+#include <cstddef>
+#include <ranges>
 #include <stdexcept>
+#include <utility>
 
 namespace cppui {
 namespace controls {
@@ -33,22 +38,22 @@ ComboBox::ComboBox() {
     border->SetPadding(core::Thickness(2.0f));
     border->SetChild(m_dropdownPanel);
 
-    m_dropdownPopup = std::make_shared<Popup>(border);
+    m_dropdownPopup = std::make_shared<Popup>(std::move(border));
     m_dropdownPopup->SetPlacementTarget(this);
     m_dropdownPopup->SetPlacementMode(PlacementMode::Bottom);
     m_dropdownPopup->SetStaysOpen(false);
 
-    OnPointerEntered([this](input::PointerEventArgs&) {
+    OnPointerEntered([this](input::PointerEventArgs&) -> void {
         m_isHovered = true;
         InvalidateVisual();
     });
 
-    OnPointerExited([this](input::PointerEventArgs&) {
+    OnPointerExited([this](input::PointerEventArgs&) -> void {
         m_isHovered = false;
         InvalidateVisual();
     });
 
-    OnPointerPressed([this](input::PointerEventArgs& e) {
+    OnPointerPressed([this](input::PointerEventArgs& e) -> void {
         SetIsDropDownOpen(!IsDropDownOpen());
         e.SetHandled(true);
     });
@@ -60,7 +65,7 @@ ComboBox::~ComboBox() {
     }
 }
 
-void ComboBox::AddItem(compat::string_view text) {
+auto ComboBox::AddItem(const compat::string_view text) -> void {
     m_items.emplace_back(text.data(), text.size());
     if (m_selectedIndex == -1 && !m_items.empty()) {
         m_selectedIndex = 0;
@@ -70,11 +75,9 @@ void ComboBox::AddItem(compat::string_view text) {
     InvalidateVisual();
 }
 
-void ComboBox::InsertItem(size_t index, compat::string_view text) {
-    if (index > m_items.size()) {
-        index = m_items.size();
-    }
-    m_items.emplace(m_items.begin() + static_cast<ptrdiff_t>(index), text.data(), text.size());
+auto ComboBox::InsertItem(const std::size_t index, const compat::string_view text) -> void {
+    const std::size_t clampedIndex = (std::min)(index, m_items.size());
+    m_items.emplace(m_items.begin() + static_cast<std::ptrdiff_t>(clampedIndex), text.data(), text.size());
     if (m_selectedIndex == -1 && !m_items.empty()) {
         m_selectedIndex = 0;
     }
@@ -83,18 +86,20 @@ void ComboBox::InsertItem(size_t index, compat::string_view text) {
     InvalidateVisual();
 }
 
-void ComboBox::RemoveItem(size_t index) {
-    if (index >= m_items.size()) return;
-    m_items.erase(m_items.begin() + static_cast<ptrdiff_t>(index));
-    if (m_selectedIndex >= static_cast<int32_t>(m_items.size())) {
-        m_selectedIndex = static_cast<int32_t>(m_items.size()) - 1;
+auto ComboBox::RemoveItem(const std::size_t index) -> void {
+    if (index >= m_items.size()) {
+        return;
+    }
+    m_items.erase(m_items.begin() + static_cast<std::ptrdiff_t>(index));
+    if (m_selectedIndex >= static_cast<std::int32_t>(m_items.size())) {
+        m_selectedIndex = static_cast<std::int32_t>(m_items.size()) - 1;
     }
     RebuildDropdownItems();
     InvalidateMeasure();
     InvalidateVisual();
 }
 
-void ComboBox::ClearItems() {
+auto ComboBox::ClearItems() -> void {
     m_items.clear();
     m_selectedIndex = -1;
     RebuildDropdownItems();
@@ -102,15 +107,15 @@ void ComboBox::ClearItems() {
     InvalidateVisual();
 }
 
-compat::string_view ComboBox::GetItem(size_t index) const {
+auto ComboBox::GetItem(const std::size_t index) const -> compat::string_view {
     if (index >= m_items.size()) {
         return {};
     }
     return m_items[index];
 }
 
-void ComboBox::SetSelectedIndex(int32_t index) {
-    if (index < -1 || (index >= 0 && static_cast<size_t>(index) >= m_items.size())) {
+auto ComboBox::SetSelectedIndex(const std::int32_t index) -> void {
+    if (index < -1 || (index >= 0 && static_cast<std::size_t>(index) >= m_items.size())) {
         return;
     }
     if (m_selectedIndex != index) {
@@ -124,23 +129,25 @@ void ComboBox::SetSelectedIndex(int32_t index) {
     }
 }
 
-compat::string_view ComboBox::GetSelectedItem() const {
-    if (m_selectedIndex >= 0 && static_cast<size_t>(m_selectedIndex) < m_items.size()) {
-        return m_items[static_cast<size_t>(m_selectedIndex)];
+auto ComboBox::GetSelectedItem() const -> compat::string_view {
+    if (m_selectedIndex >= 0 && static_cast<std::size_t>(m_selectedIndex) < m_items.size()) {
+        return m_items[static_cast<std::size_t>(m_selectedIndex)];
     }
     return {};
 }
 
-bool ComboBox::IsDropDownOpen() const noexcept {
+auto ComboBox::IsDropDownOpen() const noexcept -> bool {
     return m_dropdownPopup && m_dropdownPopup->IsOpen();
 }
 
-void ComboBox::SetIsDropDownOpen(bool open) {
-    if (!m_dropdownPopup) return;
+auto ComboBox::SetIsDropDownOpen(const bool open) -> void {
+    if (!m_dropdownPopup) {
+        return;
+    }
     if (m_dropdownPopup->IsOpen() != open) {
         if (open) {
             RebuildDropdownItems();
-            float minWidth = (std::max)(m_visualBounds.width, 140.0f);
+            const float minWidth = (std::max)(m_visualBounds.width, 140.0f);
             m_dropdownPopup->SetWidth(minWidth);
         }
         m_dropdownPopup->SetIsOpen(open);
@@ -148,22 +155,26 @@ void ComboBox::SetIsDropDownOpen(bool open) {
     }
 }
 
-void ComboBox::AddSelectionChangedHandler(SelectionChangedHandler handler) {
+auto ComboBox::AddSelectionChangedHandler(SelectionChangedHandler handler) -> void {
     if (handler) {
         m_selectionHandlers.push_back(std::move(handler));
     }
 }
 
-void ComboBox::RebuildDropdownItems() {
-    if (!m_dropdownPanel) return;
+auto ComboBox::RebuildDropdownItems() -> void {
+    if (!m_dropdownPanel) {
+        return;
+    }
     m_dropdownPanel->ClearChildren();
 
-    auto token = GetLifetimeToken();
-    for (size_t i = 0; i < m_items.size(); ++i) {
+    const auto token = GetLifetimeToken();
+    for (const std::size_t i : std::views::iota(std::size_t{0}, m_items.size())) {
         auto item = std::make_shared<MenuItem>(m_items[i]);
-        int32_t idx = static_cast<int32_t>(i);
-        item->AddClickHandler([this, idx, token](MenuItem&) {
-            if (!token.IsAlive()) return;
+        const std::int32_t idx = static_cast<std::int32_t>(i);
+        item->AddClickHandler([this, idx, token](MenuItem&) -> void {
+            if (!token.IsAlive()) {
+                return;
+            }
             SetSelectedIndex(idx);
             SetIsDropDownOpen(false);
         });
@@ -171,19 +182,19 @@ void ComboBox::RebuildDropdownItems() {
     }
 }
 
-core::Size ComboBox::MeasureOverride(core::Size availableSize) {
-    (void)availableSize;
-    float w = GetWidth() > 0.0f ? GetWidth() : 140.0f;
-    float h = GetHeight() > 0.0f ? GetHeight() : 30.0f;
+auto ComboBox::MeasureOverride([[maybe_unused]] const core::Size availableSize) -> core::Size {
+    const float w = GetWidth() > 0.0f ? GetWidth() : 140.0f;
+    const float h = GetHeight() > 0.0f ? GetHeight() : 30.0f;
     return core::Size(w, h);
 }
 
-void ComboBox::OnRender(rendering::DrawingContext& dc) {
-    core::Rect rect(0.0f, 0.0f, m_visualBounds.width, m_visualBounds.height);
+auto ComboBox::OnRender(rendering::DrawingContext& dc) -> void {
+    const core::Rect rect(0.0f, 0.0f, m_visualBounds.width, m_visualBounds.height);
 
+    // Draw background and border
     // 框體底色與邊框
     dc.DrawRectangle(rect, m_background);
-    core::Color borderColor = m_isHovered ? core::Color(100, 140, 210, 255) : m_borderBrush;
+    const core::Color borderColor = m_isHovered ? core::Color(100, 140, 210, 255) : m_borderBrush;
     if (borderColor.a > 0 && m_borderThickness.top > 0.0f) {
         dc.DrawLine(core::Point(rect.x, rect.y), core::Point(rect.Right(), rect.y), borderColor, m_borderThickness.top);
         dc.DrawLine(core::Point(rect.x, rect.Bottom()), core::Point(rect.Right(), rect.Bottom()), borderColor, m_borderThickness.bottom);
@@ -191,18 +202,20 @@ void ComboBox::OnRender(rendering::DrawingContext& dc) {
         dc.DrawLine(core::Point(rect.Right(), rect.y), core::Point(rect.Right(), rect.Bottom()), borderColor, m_borderThickness.right);
     }
 
-    text::FontDescriptor font = GetFont();
+    const text::FontDescriptor font = GetFont();
 
+    // Render currently selected item text or placeholder
     // 當前選中文字
-    compat::string_view selected = GetSelectedItem();
+    const compat::string_view selected = GetSelectedItem();
     if (!selected.empty()) {
         dc.DrawText(selected, core::Point(m_padding.left, m_padding.top + 2.0f), font, m_foreground);
     } else {
         dc.DrawText("(Select...)", core::Point(m_padding.left, m_padding.top + 2.0f), font, core::Color(140, 150, 165, 255));
     }
 
+    // Render dropdown indicator glyph
     // 下拉倒三角箭頭標記
-    float arrowX = m_visualBounds.width - m_padding.right - 10.0f;
+    const float arrowX = m_visualBounds.width - m_padding.right - 10.0f;
     dc.DrawText("v", core::Point(arrowX, m_padding.top + 2.0f), font, m_foreground);
 }
 

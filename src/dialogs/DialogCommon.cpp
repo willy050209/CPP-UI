@@ -1,52 +1,55 @@
+// filepath: src/dialogs/DialogCommon.cpp
 /**
  * @file DialogCommon.cpp
- * @brief 實作檔案對話框篩選器解析、樣式匹配、大小格式化與全域後端管理者
+ * @brief Implements file dialog filter parsing, wildcard pattern matching, extension normalization, size formatting, and global backend management.
+ *        實作檔案對話框篩選器解析、樣式匹配、副檔名補齊、大小格式化與全域後端管理者。
  */
 
 #include "ui/dialogs/DialogCommon.hpp"
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
-#include <sstream>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
 
 namespace cppui {
 namespace dialogs {
 
 namespace {
 
-// 全域預設對話框後端模式
+// Global default dialog backend mode / 全域預設對話框後端模式
 DialogBackendMode s_defaultBackendMode = DialogBackendMode::Auto;
 
-// 輔助函式：去除字串前後空白
-static std::string TrimString(compat::string_view str) {
-    size_t start = 0;
-    while (start < str.size() && std::isspace(static_cast<uint8_t>(str[start]))) {
+// Helper function: trims leading and trailing ASCII whitespace / 輔助函式：去除字串前後空白
+static auto TrimString(const compat::string_view str) -> std::string {
+    std::size_t start = 0;
+    while (start < str.size() && std::isspace(static_cast<std::uint8_t>(str[start]))) {
         ++start;
     }
-    size_t end = str.size();
-    while (end > start && std::isspace(static_cast<uint8_t>(str[end - 1]))) {
+    std::size_t end = str.size();
+    while (end > start && std::isspace(static_cast<std::uint8_t>(str[end - 1]))) {
         --end;
     }
     return std::string(str.substr(start, end - start));
 }
 
-// 輔助函式：字元不分大小寫比對
-static bool CharEqualsIgnoreCase(char a, char b) noexcept {
-    return std::tolower(static_cast<uint8_t>(a)) == std::tolower(static_cast<uint8_t>(b));
+// Helper function: case-insensitive ASCII character comparison / 輔助函式：字元不分大小寫比對
+static auto CharEqualsIgnoreCase(const char a, const char b) noexcept -> bool {
+    return std::tolower(static_cast<std::uint8_t>(a)) == std::tolower(static_cast<std::uint8_t>(b));
 }
 
 } // namespace
 
-std::vector<FileFilterItem> DialogUtilities::ParseFilterString(compat::string_view filter) {
+auto DialogUtilities::ParseFilterString(const compat::string_view filter) -> std::vector<FileFilterItem> {
     std::vector<FileFilterItem> result;
     if (filter.empty()) {
         return result;
     }
 
-    // 以 '|' 分割
+    // Split by '|' delimiter / 以 '|' 分割
     std::vector<std::string> tokens;
-    size_t start = 0;
-    for (size_t i = 0; i < filter.size(); ++i) {
+    std::size_t start = 0;
+    for (std::size_t i = 0; i < filter.size(); ++i) {
         if (filter[i] == '|') {
             tokens.push_back(std::string(filter.substr(start, i - start)));
             start = i + 1;
@@ -54,23 +57,24 @@ std::vector<FileFilterItem> DialogUtilities::ParseFilterString(compat::string_vi
     }
     tokens.push_back(std::string(filter.substr(start)));
 
+    // Process pairs: tokens[i] is description, tokens[i + 1] is semicolon-separated patterns
     // 成對處理：tokens[i] 為描述，tokens[i + 1] 為樣式
-    for (size_t i = 0; i + 1 < tokens.size(); i += 2) {
+    for (std::size_t i = 0; i + 1 < tokens.size(); i += 2) {
         FileFilterItem item;
         item.description = TrimString(tokens[i]);
 
-        std::string patternToken = tokens[i + 1];
-        size_t pStart = 0;
-        for (size_t p = 0; p < patternToken.size(); ++p) {
+        const std::string& patternToken = tokens[i + 1];
+        std::size_t pStart = 0;
+        for (std::size_t p = 0; p < patternToken.size(); ++p) {
             if (patternToken[p] == ';') {
-                std::string singlePattern = TrimString(compat::string_view(patternToken.data() + pStart, p - pStart));
+                const std::string singlePattern = TrimString(compat::string_view(patternToken.data() + pStart, p - pStart));
                 if (!singlePattern.empty()) {
                     item.patterns.push_back(singlePattern);
                 }
                 pStart = p + 1;
             }
         }
-        std::string lastPattern = TrimString(compat::string_view(patternToken.data() + pStart, patternToken.size() - pStart));
+        const std::string lastPattern = TrimString(compat::string_view(patternToken.data() + pStart, patternToken.size() - pStart));
         if (!lastPattern.empty()) {
             item.patterns.push_back(lastPattern);
         }
@@ -83,7 +87,7 @@ std::vector<FileFilterItem> DialogUtilities::ParseFilterString(compat::string_vi
     return result;
 }
 
-bool DialogUtilities::MatchesPattern(compat::string_view fileName, compat::string_view pattern) {
+auto DialogUtilities::MatchesPattern(const compat::string_view fileName, const compat::string_view pattern) -> bool {
     if (pattern.empty()) {
         return fileName.empty();
     }
@@ -91,11 +95,11 @@ bool DialogUtilities::MatchesPattern(compat::string_view fileName, compat::strin
         return true;
     }
 
-    // 通用萬用字元比對演算法 (* 與 ?)
-    size_t fIdx = 0;
-    size_t pIdx = 0;
-    size_t starIdx = std::string::npos;
-    size_t matchIdx = 0;
+    // Wildcard matching algorithm supporting '*' and '?' / 通用萬用字元比對演算法 (* 與 ?)
+    std::size_t fIdx = 0;
+    std::size_t pIdx = 0;
+    std::size_t starIdx = std::string::npos;
+    std::size_t matchIdx = 0;
 
     while (fIdx < fileName.size()) {
         if (pIdx < pattern.size() && (pattern[pIdx] == '?' || CharEqualsIgnoreCase(pattern[pIdx], fileName[fIdx]))) {
@@ -121,7 +125,7 @@ bool DialogUtilities::MatchesPattern(compat::string_view fileName, compat::strin
     return pIdx == pattern.size();
 }
 
-bool DialogUtilities::MatchesFilter(compat::string_view fileName, const FileFilterItem& item) {
+auto DialogUtilities::MatchesFilter(const compat::string_view fileName, const FileFilterItem& item) -> bool {
     if (item.patterns.empty()) {
         return true;
     }
@@ -133,17 +137,17 @@ bool DialogUtilities::MatchesFilter(compat::string_view fileName, const FileFilt
     return false;
 }
 
-std::string DialogUtilities::EnsureExtension(compat::string_view filePath, compat::string_view defaultExt) {
+auto DialogUtilities::EnsureExtension(const compat::string_view filePath, const compat::string_view defaultExt) -> std::string {
     std::string path(filePath);
     if (path.empty() || defaultExt.empty()) {
         return path;
     }
 
-    // 尋找最後一個路徑分隔符號
-    size_t lastSlash = path.find_last_of("/\\");
-    size_t lastDot = path.find_last_of('.');
+    // Locate the last path separator and extension dot / 尋找最後一個路徑分隔符號與副檔名點號
+    const std::size_t lastSlash = path.find_last_of("/\\");
+    const std::size_t lastDot = path.find_last_of('.');
 
-    // 若最後一個點在分隔符號之前，表示檔名本身沒有副檔名
+    // Append default extension if the filename portion has no dot / 若最後一個點在分隔符號之前，表示檔名本身沒有副檔名
     if (lastDot == std::string::npos || (lastSlash != std::string::npos && lastDot < lastSlash)) {
         if (defaultExt.front() != '.') {
             path.push_back('.');
@@ -154,32 +158,31 @@ std::string DialogUtilities::EnsureExtension(compat::string_view filePath, compa
     return path;
 }
 
-std::string DialogUtilities::FormatFileSize(uint64_t bytes) {
-    char buffer[64];
-    constexpr uint64_t kb = 1024ULL;
-    constexpr uint64_t mb = kb * 1024ULL;
-    constexpr uint64_t gb = mb * 1024ULL;
+auto DialogUtilities::FormatFileSize(const std::uint64_t bytes) -> std::string {
+    constexpr std::uint64_t kb = 1024ULL;
+    constexpr std::uint64_t mb = kb * 1024ULL;
+    constexpr std::uint64_t gb = mb * 1024ULL;
 
     if (bytes >= gb) {
-        double val = static_cast<double>(bytes) / static_cast<double>(gb);
-        std::snprintf(buffer, sizeof(buffer), "%.2f GB", val);
-    } else if (bytes >= mb) {
-        double val = static_cast<double>(bytes) / static_cast<double>(mb);
-        std::snprintf(buffer, sizeof(buffer), "%.2f MB", val);
-    } else if (bytes >= kb) {
-        double val = static_cast<double>(bytes) / static_cast<double>(kb);
-        std::snprintf(buffer, sizeof(buffer), "%.1f KB", val);
-    } else {
-        std::snprintf(buffer, sizeof(buffer), "%llu B", static_cast<unsigned long long>(bytes));
+        const double val = static_cast<double>(bytes) / static_cast<double>(gb);
+        return compat::format("{:.2f} GB", val);
     }
-    return std::string(buffer);
+    if (bytes >= mb) {
+        const double val = static_cast<double>(bytes) / static_cast<double>(mb);
+        return compat::format("{:.2f} MB", val);
+    }
+    if (bytes >= kb) {
+        const double val = static_cast<double>(bytes) / static_cast<double>(kb);
+        return compat::format("{:.1f} KB", val);
+    }
+    return compat::format("{} B", bytes);
 }
 
-void DialogManager::SetDefaultBackendMode(DialogBackendMode mode) noexcept {
+auto DialogManager::SetDefaultBackendMode(const DialogBackendMode mode) noexcept -> void {
     s_defaultBackendMode = mode;
 }
 
-DialogBackendMode DialogManager::GetDefaultBackendMode() noexcept {
+auto DialogManager::GetDefaultBackendMode() noexcept -> DialogBackendMode {
     return s_defaultBackendMode;
 }
 

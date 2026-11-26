@@ -1,6 +1,8 @@
+// filepath: include/ui/designer/serialization/SchemaVersion.hpp
 /**
  * @file SchemaVersion.hpp
- * @brief CPPUI Designer 專案檔格式語意化版本號常數
+ * @brief Semantic schema version constant for CPPUI Designer .cppui.json project files.
+ *        CPPUI Designer 專案檔格式語意化版本號常數。
  */
 
 #pragma once
@@ -10,10 +12,9 @@
 namespace cppui {
 namespace designer {
 
-/// <summary>
-/// 目前 AST 與 .cppui.json 序列化 Schema 規格版本
-/// </summary>
-COMPAT_INLINE_VAR static constexpr const char* CurrentSchemaVersion = "1.0.0";
+// Current AST and .cppui.json serialization schema specification version
+// 目前 AST 與 .cppui.json 序列化 Schema 規格版本
+COMPAT_INLINE_VAR constexpr const char* CurrentSchemaVersion = "1.0.0";
 
 } // namespace designer
 } // namespace cppui

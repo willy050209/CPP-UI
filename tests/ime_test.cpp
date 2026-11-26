@@ -1,12 +1,15 @@
+// filepath: tests/ime_test.cpp
 /**
  * @file ime_test.cpp
- * @brief 文字輸入法 (IME) 深度整合、組字管線、候選字窗定位與 TextBox 互動單元測試
+ * @brief Unit tests for Input Method Editor (IME) deep integration, composition pipeline, candidate window positioning, and TextBox interaction.
+ *        文字輸入法 (IME) 深度整合、組字管線、候選字窗定位與 TextBox 互動單元測試。
  */
 
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstdint>
+#include <memory>
 #include <string>
 #include "compat/Compat.hpp"
 #include "ui/core/Geometry.hpp"
@@ -42,30 +45,39 @@
 #endif
 #endif
 
-using namespace cppui;
+namespace {
 
 /// <summary>
-/// 測試 1: 原始輸入事件 (RawInputEvent) 之 IME 欄位與工廠建構驗證
+/// Test 1: Verifies RawInputEvent IME fields and factory constructors.
+/// 測試 1: 原始輸入事件 (RawInputEvent) 之 IME 欄位與工廠建構驗證。
 /// </summary>
-static void TestRawImeEventFactories() {
+static auto TestRawImeEventFactories() -> void {
+    namespace pal = cppui::pal;
+
+    // Composition in-progress event
     // 組合中事件
-    pal::RawInputEvent compEvt = pal::RawInputEvent::MakeImeComposition("注音", 2, false, 12345);
+    [[maybe_unused]] const pal::RawInputEvent compEvt =
+        pal::RawInputEvent::MakeImeComposition("注音", 2, false, 12345);
     assert(compEvt.type == pal::RawEventType::ImeComposition);
     assert(compEvt.timestampMs == 12345);
     assert(std::string(compEvt.ime.text) == "注音");
     assert(compEvt.ime.cursorPosition == 2);
     assert(!compEvt.ime.isResult);
 
+    // Composition committed result event
     // 定稿確認事件
-    pal::RawInputEvent commitEvt = pal::RawInputEvent::MakeImeComposition("確認字元", 0, true, 12346);
+    [[maybe_unused]] const pal::RawInputEvent commitEvt =
+        pal::RawInputEvent::MakeImeComposition("確認字元", 0, true, 12346);
     assert(commitEvt.type == pal::RawEventType::ImeComposition);
     assert(commitEvt.timestampMs == 12346);
     assert(std::string(commitEvt.ime.text) == "確認字元");
     assert(commitEvt.ime.cursorPosition == 0);
     assert(commitEvt.ime.isResult);
 
+    // End composition event
     // 結束組字事件
-    pal::RawInputEvent endEvt = pal::RawInputEvent::MakeImeEndComposition(12347);
+    [[maybe_unused]] const pal::RawInputEvent endEvt =
+        pal::RawInputEvent::MakeImeEndComposition(12347);
     assert(endEvt.type == pal::RawEventType::ImeEndComposition);
     assert(endEvt.timestampMs == 12347);
 
@@ -74,11 +86,15 @@ static void TestRawImeEventFactories() {
 }
 
 /// <summary>
-/// 測試 2: ImeCompositionEventArgs 路由事件參數封裝驗證
+/// Test 2: Verifies ImeCompositionEventArgs routed event argument encapsulation.
+/// 測試 2: ImeCompositionEventArgs 路由事件參數封裝驗證。
 /// </summary>
-static void TestImeCompositionEventArgs() {
+static auto TestImeCompositionEventArgs() -> void {
+    namespace controls = cppui::controls;
+    namespace input = cppui::input;
+
     controls::TextBox tb;
-    input::ImeCompositionEventArgs compArgs(
+    [[maybe_unused]] const input::ImeCompositionEventArgs compArgs(
         input::StandardEvents::ImeComposition,
         &tb,
         "測試組字",
@@ -91,7 +107,7 @@ static void TestImeCompositionEventArgs() {
     assert(!compArgs.IsCommitted());
     assert(compArgs.GetSource() == &tb);
 
-    input::ImeCompositionEventArgs commitArgs(
+    [[maybe_unused]] const input::ImeCompositionEventArgs commitArgs(
         input::StandardEvents::ImeComposition,
         &tb,
         "定稿文字",
@@ -107,47 +123,63 @@ static void TestImeCompositionEventArgs() {
 }
 
 /// <summary>
-/// 測試 3: InputManager 對焦點控制項之 IME 事件派發驗證
+/// Test 3: Verifies InputManager dispatch of IME events to the focused control.
+/// 測試 3: InputManager 對焦點控制項之 IME 事件派發驗證。
 /// </summary>
-static void TestInputManagerImeDispatch() {
-    auto panel = std::make_shared<layout::StackPanel>();
-    auto tb = std::make_shared<controls::TextBox>();
+static auto TestInputManagerImeDispatch() -> void {
+    namespace controls = cppui::controls;
+    namespace input = cppui::input;
+    namespace layout = cppui::layout;
+    namespace pal = cppui::pal;
+
+    const auto panel = std::make_shared<layout::StackPanel>();
+    const auto tb = std::make_shared<controls::TextBox>();
     panel->AddChild(tb);
 
+    // Focus the control
     // 元件獲焦
     input::FocusManager::Get().SetFocus(tb.get());
     assert(input::FocusManager::Get().GetFocusedElement() == tb.get());
 
+    // Inject composition event
     // 注入組字事件
-    pal::RawInputEvent compEvt = pal::RawInputEvent::MakeImeComposition("ㄍ", 1, false);
+    const pal::RawInputEvent compEvt = pal::RawInputEvent::MakeImeComposition("ㄍ", 1, false);
     input::InputManager::Get().ProcessRawEvent(*panel, compEvt);
     assert(tb->GetCompositionText() == "ㄍ");
     assert(tb->GetCompositionCursor() == 1);
-    assert(tb->GetText().empty()); // 本文尚未變更
+    assert(tb->GetText().empty()); // Main text not yet committed / 本文尚未變更
 
+    // Inject commit result event
     // 注入定字確認事件
-    pal::RawInputEvent commitEvt = pal::RawInputEvent::MakeImeComposition("個", 0, true);
+    const pal::RawInputEvent commitEvt = pal::RawInputEvent::MakeImeComposition("個", 0, true);
     input::InputManager::Get().ProcessRawEvent(*panel, commitEvt);
-    assert(tb->GetCompositionText().empty()); // 組字暫存已清空
-    assert(tb->GetText() == "個");            // 內容已確認
+    assert(tb->GetCompositionText().empty()); // Composition buffer cleared / 組字暫存已清空
+    assert(tb->GetText() == "個");            // Committed text updated / 內容已確認
 
     compat::println("[PASS] TestInputManagerImeDispatch passed.");
     std::fflush(stdout);
 }
 
 /// <summary>
-/// 測試 4: TextBox 組字流程、連續組字定稿、游標邊界與排版測量驗證
+/// Test 4: Verifies TextBox composition lifecycle, continuous commit, caret bounds, and layout measurement.
+/// 測試 4: TextBox 組字流程、連續組字定稿、游標邊界與排版測量驗證。
 /// </summary>
-static void TestTextBoxCompositionLifecycle() {
+static auto TestTextBoxCompositionLifecycle() -> void {
+    namespace controls = cppui::controls;
+    namespace core = cppui::core;
+    namespace input = cppui::input;
+
     controls::TextBox tb;
     tb.SetText("ABC");
     tb.SetCaretIndex(3);
 
+    // Verify initial caret bounds
     // 初始游標邊界檢驗
-    core::Rect caret1 = tb.GetCaretRect();
+    [[maybe_unused]] const core::Rect caret1 = tb.GetCaretRect();
     assert(caret1.width > 0.0f);
     assert(caret1.height > 0.0f);
 
+    // Inject composition string "DE"
     // 注入組字串 "DE"
     input::ImeCompositionEventArgs compArgs(
         input::StandardEvents::ImeComposition,
@@ -159,16 +191,19 @@ static void TestTextBoxCompositionLifecycle() {
     tb.RaiseEvent(compArgs);
     assert(tb.GetCompositionText() == "DE");
     assert(tb.GetCompositionCursor() == 2);
-    assert(tb.GetText() == "ABC"); // 內容未提交
+    assert(tb.GetText() == "ABC"); // Text not committed yet / 內容未提交
 
+    // Verify layout measurement during composition (desired width includes composition text)
     // 組字中排版測量檢驗 (期望尺寸應包含組字串寬度)
-    core::Size initialSize = tb.MeasureOverride(core::Size(1000.0f, 1000.0f));
+    [[maybe_unused]] const core::Size initialSize = tb.MeasureOverride(core::Size(1000.0f, 1000.0f));
     assert(initialSize.width > 0.0f);
 
+    // Verify composition caret bounds (caret positioned after ABC + DE)
     // 組字游標邊界檢驗 (游標應位於 ABC + DE 之後)
-    core::Rect caret2 = tb.GetCaretRect();
+    [[maybe_unused]] const core::Rect caret2 = tb.GetCaretRect();
     assert(caret2.x > caret1.x);
 
+    // Commit "DE"
     // 確認提交 "DE"
     input::ImeCompositionEventArgs commitArgs(
         input::StandardEvents::ImeComposition,
@@ -187,13 +222,18 @@ static void TestTextBoxCompositionLifecycle() {
 }
 
 /// <summary>
-/// 測試 5: 邊界情況測試 (唯讀防護、清空重置、失焦清空)
+/// Test 5: Verifies IME edge cases including ReadOnly protection, Clear reset, and LostFocus cleanup.
+/// 測試 5: 邊界情況測試 (唯讀防護、清空重置、失焦清空)。
 /// </summary>
-static void TestTextBoxImeEdgeCases() {
+static auto TestTextBoxImeEdgeCases() -> void {
+    namespace controls = cppui::controls;
+    namespace input = cppui::input;
+
     controls::TextBox tb;
     tb.SetText("ReadOnly");
     tb.SetReadOnly(true);
 
+    // Composition and commits must be rejected in ReadOnly mode
     // 唯讀模式下組字與定稿應被拒絕
     input::ImeCompositionEventArgs compArgs(
         input::StandardEvents::ImeComposition,
@@ -206,6 +246,7 @@ static void TestTextBoxImeEdgeCases() {
     assert(tb.GetCompositionText().empty());
     assert(tb.GetText() == "ReadOnly");
 
+    // Disable ReadOnly and test LostFocus cleanup
     // 解除唯讀並測試失焦清空
     tb.SetReadOnly(false);
     input::ImeCompositionEventArgs compArgs2(
@@ -218,11 +259,13 @@ static void TestTextBoxImeEdgeCases() {
     tb.RaiseEvent(compArgs2);
     assert(tb.GetCompositionText() == "未確認組字");
 
+    // Simulate LostFocus
     // 模擬失焦
     input::FocusEventArgs lostFocusArgs(input::StandardEvents::LostFocus, &tb, &tb, nullptr);
     tb.RaiseEvent(lostFocusArgs);
     assert(tb.GetCompositionText().empty());
 
+    // Test Clear() reset
     // 測試 Clear() 重置
     input::ImeCompositionEventArgs compArgs3(
         input::StandardEvents::ImeComposition,
@@ -244,44 +287,58 @@ static void TestTextBoxImeEdgeCases() {
 }
 
 /// <summary>
-/// 測試 6: TextBox 中文 IME 組字渲染與 DisplayList 記憶體生命週期 UAF 防禦驗證
+/// Test 6: Verifies TextBox Chinese IME composition rendering and DisplayList UAF lifetime safety.
+/// 測試 6: TextBox 中文 IME 組字渲染與 DisplayList 記憶體生命週期 UAF 防禦驗證。
 /// </summary>
-static void TestTextBoxCompositionRenderingWithDisplayList() {
+static auto TestTextBoxCompositionRenderingWithDisplayList() -> void {
+    namespace controls = cppui::controls;
+    namespace core = cppui::core;
+    namespace input = cppui::input;
+    namespace rendering = cppui::rendering;
+    namespace text = cppui::text;
+
     // -------------------------------------------------------------------------
+    // Test A: Verify DisplayList retains lifetime of temporary TextLayout (Defense Layer 1)
     // 測試 A: 驗證 DisplayList 對臨時排版物件之生命週期持有 (防禦層 1)
     // -------------------------------------------------------------------------
     {
         rendering::DisplayList tempDl;
-        text::FontDescriptor font("Microsoft JhengHei", 14.0f);
+        const text::FontDescriptor font("Microsoft JhengHei", 14.0f);
 
         {
             rendering::DrawingContext tempDc(tempDl);
-            text::TextLayout temporaryLayout = text::TextLayoutEngine::Get().CreateLayout("臨時排版物件", font, 1000.0f);
+            const text::TextLayout temporaryLayout =
+                text::TextLayoutEngine::Get().CreateLayout("臨時排版物件", font, 1000.0f);
             assert(temporaryLayout.GetLineCount() > 0);
             tempDc.DrawTextLayout(temporaryLayout, core::Point(10.0f, 10.0f), core::Colors::White);
+            // Exiting scope destroys temporaryLayout and tempDc
             // 離開此作用域區塊，temporaryLayout 與 tempDc 均解構
         }
 
+        // Original TextLayout is destroyed; verify DisplayList preserves an internal copy to prevent UAF
         // 原始 TextLayout 已被解構，驗證 DisplayList 內部保留複本以防護 UAF
         rendering::SoftwareRenderTarget tempTarget;
         tempTarget.Resize(200, 100);
         rendering::DisplayListRenderer tempRenderer;
-        rendering::RenderStats tempStats = tempRenderer.Render(tempDl, &tempTarget);
+        [[maybe_unused]] const rendering::RenderStats tempStats = tempRenderer.Render(tempDl, &tempTarget);
 
         assert(tempStats.renderedOps > 0);
         assert(tempDl.GetOpCount() > 0);
     }
 
     // -------------------------------------------------------------------------
+    // Test B: Verify full render loop of TextBox during Chinese IME composition (Defense Layer 2)
     // 測試 B: 驗證 TextBox 在中文 IME 組字狀態下的完整渲染迴圈 (防禦層 2)
     // -------------------------------------------------------------------------
     {
         controls::TextBox tb;
         tb.SetText("測試前置");
+        // In UTF-8, "測試前置" uses 3 bytes per char; first 2 chars take 6 bytes
         // "測試前置" 在 UTF-8 中每字 3 位元組，前 2 字佔 6 位元組
         tb.SetCaretIndex(6);
         assert(tb.GetCaretIndex() == 6);
 
+        // Inject uncommitted composition event ("中文組字中")
         // 注入未提交之組字事件 ("中文組字中")
         input::ImeCompositionEventArgs compArgs(
             input::StandardEvents::ImeComposition,
@@ -295,6 +352,7 @@ static void TestTextBoxCompositionRenderingWithDisplayList() {
         assert(tb.GetCompositionCursor() == 2);
         assert(tb.GetText() == "測試前置");
 
+        // Configure control render bounds
         // 設定控制項渲染邊界
         tb.SetRenderBounds(core::Rect(0.0f, 0.0f, 300.0f, 40.0f));
 
@@ -307,13 +365,15 @@ static void TestTextBoxCompositionRenderingWithDisplayList() {
         rendering::SoftwareRenderTarget target;
         target.Resize(300, 100);
         rendering::DisplayListRenderer renderer;
-        rendering::RenderStats stats = renderer.Render(dl, &target);
+        [[maybe_unused]] const rendering::RenderStats stats = renderer.Render(dl, &target);
 
         assert(stats.renderedOps > 0);
 
         // ---------------------------------------------------------------------
+        // Test C: Simulate multi-frame continuous composition updates and commit
         // 測試 C: 模擬多訊框連續組字更新與確認
         // ---------------------------------------------------------------------
+        // Frame 1: Continuously update composition string to "中文組字更新"
         // 訊框 1: 連續變更組字字串為 "中文組字更新"
         dl.Clear();
         assert(dl.IsEmpty());
@@ -332,9 +392,10 @@ static void TestTextBoxCompositionRenderingWithDisplayList() {
         tb.Render(dc);
         assert(dl.GetOpCount() > 0);
 
-        rendering::RenderStats updateStats = renderer.Render(dl, &target);
+        [[maybe_unused]] const rendering::RenderStats updateStats = renderer.Render(dl, &target);
         assert(updateStats.renderedOps > 0);
 
+        // Frame 2: Inject committed string event ("確認字串", committed = true)
         // 訊框 2: 注入定稿事件 ("確認字串", committed = true)
         dl.Clear();
         assert(dl.IsEmpty());
@@ -354,7 +415,7 @@ static void TestTextBoxCompositionRenderingWithDisplayList() {
         tb.Render(dc);
         assert(dl.GetOpCount() > 0);
 
-        rendering::RenderStats commitStats = renderer.Render(dl, &target);
+        [[maybe_unused]] const rendering::RenderStats commitStats = renderer.Render(dl, &target);
         assert(commitStats.renderedOps > 0);
     }
 
@@ -362,12 +423,16 @@ static void TestTextBoxCompositionRenderingWithDisplayList() {
     std::fflush(stdout);
 }
 
+} // namespace
+
 /// <summary>
+/// Entry point executing all IME and composition pipeline unit tests.
 /// IME 單元測試進入點，執行所有 IME 與組字管線相關測試。
 /// </summary>
-/// <returns>全數通過回傳 0，否則異常結束。</returns>
+/// <returns>Returns 0 when all tests pass; otherwise aborts non-zero. / 全數通過回傳 0，否則異常結束。</returns>
 int main() {
 #if defined(_WIN32)
+    // Suppress Windows CRT error and assert modal dialogs, routing output to stderr so CI/automation does not hang
     // 抑制 Windows CRT 錯誤與斷言彈窗 (Modal Dialog)，直接輸出至 stderr 並以非零狀態碼結束，防止 CI/自動化測試掛起
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 #if defined(_DEBUG)

@@ -1,47 +1,91 @@
-/*
- * File: ImageFilters.cpp
- * Purpose: Implements high-performance image processing filters (grayscale, thresholding, blurs, edges).
+// filepath: src/graphics/ImageFilters.cpp
+/**
+ * @file ImageFilters.cpp
+ * @brief Implements high-performance image processing filters (grayscale, thresholding, blurs, edges).
+ *        實作高效能影像處理濾鏡套件 (灰階、二值化、模糊平滑、邊緣偵測)。
  */
 
 #include "ui/graphics/ImageFilters.hpp"
-#include "ui/graphics/PixelOps.hpp"
-#include "ui/graphics/Convolution.hpp"
-#include "ui/graphics/SkiaImageBridge.hpp"
 #include "compat/Compat.hpp"
-#include <cmath>
-#include <cstring>
+#include "ui/graphics/Convolution.hpp"
+#include "ui/graphics/PixelOps.hpp"
+#include "ui/graphics/SkiaImageBridge.hpp"
 #include <algorithm>
-#include <vector>
-#include <stdexcept>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <queue>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace cppui {
 namespace graphics {
 
 namespace {
 
-COMPAT_ALWAYS_INLINE static uint8_t LuminanceBT601(uint8_t r, uint8_t g, uint8_t b) noexcept {
-    return static_cast<uint8_t>((77 * r + 150 * g + 29 * b + 128) >> 8);
+/// <summary>
+/// Computes ITU-R BT.601 luminance using fixed-point integer arithmetic.
+/// 以定點整數算術計算 ITU-R BT.601 標準灰階亮度。
+/// </summary>
+COMPAT_ALWAYS_INLINE static auto LuminanceBT601(
+    const std::uint8_t r,
+    const std::uint8_t g,
+    const std::uint8_t b
+) noexcept -> std::uint8_t {
+    return static_cast<std::uint8_t>((77 * r + 150 * g + 29 * b + 128) >> 8);
 }
 
-COMPAT_ALWAYS_INLINE static uint8_t LuminanceBT709(uint8_t r, uint8_t g, uint8_t b) noexcept {
-    return static_cast<uint8_t>((54 * r + 183 * g + 19 * b + 128) >> 8);
+/// <summary>
+/// Computes ITU-R BT.709 luminance using fixed-point integer arithmetic.
+/// 以定點整數算術計算 ITU-R BT.709 標準灰階亮度。
+/// </summary>
+COMPAT_ALWAYS_INLINE static auto LuminanceBT709(
+    const std::uint8_t r,
+    const std::uint8_t g,
+    const std::uint8_t b
+) noexcept -> std::uint8_t {
+    return static_cast<std::uint8_t>((54 * r + 183 * g + 19 * b + 128) >> 8);
 }
 
-COMPAT_ALWAYS_INLINE static uint8_t LuminanceAverage(uint8_t r, uint8_t g, uint8_t b) noexcept {
-    return static_cast<uint8_t>((static_cast<uint32_t>(r) + g + b) / 3);
+/// <summary>
+/// Computes arithmetic mean luminance across RGB channels.
+/// 計算 RGB 通道之算術平均亮度。
+/// </summary>
+COMPAT_ALWAYS_INLINE static auto LuminanceAverage(
+    const std::uint8_t r,
+    const std::uint8_t g,
+    const std::uint8_t b
+) noexcept -> std::uint8_t {
+    return static_cast<std::uint8_t>((static_cast<std::uint32_t>(r) + g + b) / 3);
 }
 
-COMPAT_ALWAYS_INLINE static uint8_t LuminanceLightness(uint8_t r, uint8_t g, uint8_t b) noexcept {
-    uint8_t maxVal = (std::max)({ r, g, b });
-    uint8_t minVal = (std::min)({ r, g, b });
-    return static_cast<uint8_t>((static_cast<uint32_t>(maxVal) + minVal) / 2);
+/// <summary>
+/// Computes desaturated lightness luminance (midpoint of min and max RGB components).
+/// 計算去飽和明度法亮度 ((max(R,G,B) + min(R,G,B)) / 2)。
+/// </summary>
+COMPAT_ALWAYS_INLINE static auto LuminanceLightness(
+    const std::uint8_t r,
+    const std::uint8_t g,
+    const std::uint8_t b
+) noexcept -> std::uint8_t {
+    const std::uint8_t maxVal = (std::max)({ r, g, b });
+    const std::uint8_t minVal = (std::min)({ r, g, b });
+    return static_cast<std::uint8_t>((static_cast<std::uint32_t>(maxVal) + minVal) / 2);
 }
 
-COMPAT_ALWAYS_INLINE static uint8_t ComputePixelLuminance(uint32_t p, GrayscaleMethod method) noexcept {
-    uint8_t r = static_cast<uint8_t>((p >> 16) & 0xFF);
-    uint8_t g = static_cast<uint8_t>((p >> 8) & 0xFF);
-    uint8_t b = static_cast<uint8_t>(p & 0xFF);
+/// <summary>
+/// Computes pixel luminance using the specified GrayscaleMethod.
+/// 依據指定灰階轉換標準方法計算像素亮度。
+/// </summary>
+COMPAT_ALWAYS_INLINE static auto ComputePixelLuminance(
+    const std::uint32_t p,
+    const GrayscaleMethod method
+) noexcept -> std::uint8_t {
+    const std::uint8_t r = static_cast<std::uint8_t>((p >> 16) & 0xFFU);
+    const std::uint8_t g = static_cast<std::uint8_t>((p >> 8) & 0xFFU);
+    const std::uint8_t b = static_cast<std::uint8_t>(p & 0xFFU);
     switch (method) {
         case GrayscaleMethod::BT709:
             return LuminanceBT709(r, g, b);
@@ -55,10 +99,46 @@ COMPAT_ALWAYS_INLINE static uint8_t ComputePixelLuminance(uint32_t p, GrayscaleM
     }
 }
 
-// 9 元素排序網路 (Branchless Sorting Network) 找出中位數 (索引 4)
-COMPAT_ALWAYS_INLINE static uint8_t Median9(uint8_t* arr) noexcept {
-    auto MinMax = [](uint8_t& a, uint8_t& b) noexcept {
-        if (a > b) std::swap(a, b);
+/// <summary>
+/// Packs alpha and a grayscale luminance byte into a 32-bit ARGB pixel.
+/// 將透明度與灰階亮度打包為 32 位元 ARGB 像素。
+/// </summary>
+COMPAT_ALWAYS_INLINE static auto PackGrayARGB(
+    const std::uint8_t a,
+    const std::uint8_t y
+) noexcept -> std::uint32_t {
+    return (static_cast<std::uint32_t>(a) << 24) |
+           (static_cast<std::uint32_t>(y) << 16) |
+           (static_cast<std::uint32_t>(y) << 8)  |
+           static_cast<std::uint32_t>(y);
+}
+
+/// <summary>
+/// Extracts a contiguous BT.601 luminance buffer from a source bitmap via declarative range transform.
+/// 透過宣告式 range transform 從來源點陣圖抽取連續 BT.601 灰階亮度緩衝區。
+/// </summary>
+auto ExtractLuminanceBuffer(const Bitmap& bmp) -> std::vector<std::uint8_t> {
+    const auto srcSpan = bmp.GetPixelSpan();
+    std::vector<std::uint8_t> gray(srcSpan.size());
+    compat::ranges::transform(srcSpan, gray.begin(), [](const std::uint32_t p) noexcept -> std::uint8_t {
+        return LuminanceBT601(
+            static_cast<std::uint8_t>((p >> 16) & 0xFFU),
+            static_cast<std::uint8_t>((p >> 8) & 0xFFU),
+            static_cast<std::uint8_t>(p & 0xFFU)
+        );
+    });
+    return gray;
+}
+
+/// <summary>
+/// Finds the median of 9 elements using a branchless sorting network (index 4).
+/// 使用 9 元素無分支排序網路找出中位數 (索引 4)。
+/// </summary>
+COMPAT_ALWAYS_INLINE static auto Median9(std::uint8_t* const arr) noexcept -> std::uint8_t {
+    auto MinMax = [](std::uint8_t& a, std::uint8_t& b) noexcept -> void {
+        if (a > b) {
+            std::swap(a, b);
+        }
     };
 
     MinMax(arr[0], arr[1]); MinMax(arr[3], arr[4]); MinMax(arr[6], arr[7]);
@@ -76,21 +156,26 @@ COMPAT_ALWAYS_INLINE static uint8_t Median9(uint8_t* arr) noexcept {
 } // anonymous namespace
 
 // -----------------------------------------------------------------------------
-// 1. 灰階轉換 (Grayscale)
+// 1. Grayscale Conversion / 灰階轉換
 // -----------------------------------------------------------------------------
 
-void ImageFilters::Grayscale(Bitmap& bmp, GrayscaleMethod method, const ParallelOptions& options) {
-    PixelOps::ForEach(bmp, [method](uint32_t& p) {
-        uint8_t a = static_cast<uint8_t>((p >> 24) & 0xFF);
-        uint8_t y = ComputePixelLuminance(p, method);
-        p = (static_cast<uint32_t>(a) << 24) |
-            (static_cast<uint32_t>(y) << 16) |
-            (static_cast<uint32_t>(y) << 8)  |
-            static_cast<uint32_t>(y);
+auto ImageFilters::Grayscale(
+    Bitmap& bmp,
+    const GrayscaleMethod method,
+    const ParallelOptions& options
+) -> void {
+    PixelOps::ForEach(bmp, [method](std::uint32_t& p) noexcept -> void {
+        const std::uint8_t a = static_cast<std::uint8_t>((p >> 24) & 0xFFU);
+        const std::uint8_t y = ComputePixelLuminance(p, method);
+        p = PackGrayARGB(a, y);
     }, options);
 }
 
-std::shared_ptr<Bitmap> ImageFilters::ToGrayscale(const Bitmap& src, GrayscaleMethod method, const ParallelOptions& options) {
+auto ImageFilters::ToGrayscale(
+    const Bitmap& src,
+    const GrayscaleMethod method,
+    const ParallelOptions& options
+) -> std::shared_ptr<Bitmap> {
     auto clone = src.Clone();
     if (clone) {
         Grayscale(*clone, method, options);
@@ -99,620 +184,675 @@ std::shared_ptr<Bitmap> ImageFilters::ToGrayscale(const Bitmap& src, GrayscaleMe
 }
 
 // -----------------------------------------------------------------------------
-// 2. 二值化 (Thresholding)
+// 2. Thresholding & Binarization / 二值化
 // -----------------------------------------------------------------------------
 
-void ImageFilters::Threshold(Bitmap& bmp, uint8_t threshold, ThresholdType type, const ParallelOptions& options) {
-    PixelOps::ForEach(bmp, [threshold, type](uint32_t& p) {
-        uint8_t a = static_cast<uint8_t>((p >> 24) & 0xFF);
-        uint8_t y = LuminanceBT601(
-            static_cast<uint8_t>((p >> 16) & 0xFF),
-            static_cast<uint8_t>((p >> 8) & 0xFF),
-            static_cast<uint8_t>(p & 0xFF)
+auto ImageFilters::Threshold(
+    Bitmap& bmp,
+    const std::uint8_t threshold,
+    const ThresholdType type,
+    const ParallelOptions& options
+) -> void {
+    PixelOps::ForEach(bmp, [threshold, type](std::uint32_t& p) noexcept -> void {
+        const std::uint8_t a = static_cast<std::uint8_t>((p >> 24) & 0xFFU);
+        const std::uint8_t y = LuminanceBT601(
+            static_cast<std::uint8_t>((p >> 16) & 0xFFU),
+            static_cast<std::uint8_t>((p >> 8) & 0xFFU),
+            static_cast<std::uint8_t>(p & 0xFFU)
         );
 
-        uint8_t outY = 0;
+        std::uint8_t outY = 0;
         switch (type) {
             case ThresholdType::Binary:
-                outY = (y > threshold) ? 255 : 0;
+                outY = (y > threshold) ? std::uint8_t{255} : std::uint8_t{0};
                 break;
             case ThresholdType::BinaryInverted:
-                outY = (y > threshold) ? 0 : 255;
+                outY = (y > threshold) ? std::uint8_t{0} : std::uint8_t{255};
                 break;
             case ThresholdType::Truncate:
                 outY = (y > threshold) ? threshold : y;
                 break;
             case ThresholdType::ToZero:
-                outY = (y > threshold) ? y : 0;
+                outY = (y > threshold) ? y : std::uint8_t{0};
                 break;
         }
 
-        p = (static_cast<uint32_t>(a) << 24) |
-            (static_cast<uint32_t>(outY) << 16) |
-            (static_cast<uint32_t>(outY) << 8)  |
-            static_cast<uint32_t>(outY);
+        p = PackGrayARGB(a, outY);
     }, options);
 }
 
-uint8_t ImageFilters::ComputeOtsuThreshold(const Bitmap& bmp) {
-    const uint32_t width = bmp.GetWidth();
-    const uint32_t height = bmp.GetHeight();
-    const uint64_t total = static_cast<uint64_t>(width) * height;
-    if (total == 0) return 128;
+auto ImageFilters::ComputeOtsuThreshold(const Bitmap& bmp) -> std::uint8_t {
+    const std::uint32_t width = bmp.GetWidth();
+    const std::uint32_t height = bmp.GetHeight();
+    const std::uint64_t total = static_cast<std::uint64_t>(width) * height;
+    if (total == 0) {
+        return 128;
+    }
 
-    uint32_t hist[256] = { 0 };
-    PixelOps::ForEach(bmp, [&hist](const uint32_t& p) {
-        uint8_t y = LuminanceBT601(
-            static_cast<uint8_t>((p >> 16) & 0xFF),
-            static_cast<uint8_t>((p >> 8) & 0xFF),
-            static_cast<uint8_t>(p & 0xFF)
+    std::uint32_t hist[256] = { 0 };
+    PixelOps::ForEach(bmp, [&hist](const std::uint32_t& p) noexcept -> void {
+        const std::uint8_t y = LuminanceBT601(
+            static_cast<std::uint8_t>((p >> 16) & 0xFFU),
+            static_cast<std::uint8_t>((p >> 8) & 0xFFU),
+            static_cast<std::uint8_t>(p & 0xFFU)
         );
         hist[y]++;
     });
 
     float sum = 0.0f;
-    for (int32_t i = 0; i < 256; ++i) {
+    for (std::int32_t i = 0; i < 256; ++i) {
         sum += static_cast<float>(i) * static_cast<float>(hist[i]);
     }
 
     float sumB = 0.0f;
-    uint64_t wB = 0;
+    std::uint64_t wB = 0;
     float maxVariance = 0.0f;
-    uint8_t bestThreshold = 0;
+    std::uint8_t bestThreshold = 0;
 
-    for (int32_t t = 0; t < 256; ++t) {
+    for (std::int32_t t = 0; t < 256; ++t) {
         wB += hist[t];
-        if (wB == 0) continue;
-        uint64_t wF = total - wB;
-        if (wF == 0) break;
+        if (wB == 0) {
+            continue;
+        }
+        const std::uint64_t wF = total - wB;
+        if (wF == 0) {
+            break;
+        }
 
         sumB += static_cast<float>(t) * static_cast<float>(hist[t]);
-        float mB = sumB / static_cast<float>(wB);
-        float mF = (sum - sumB) / static_cast<float>(wF);
+        const float mB = sumB / static_cast<float>(wB);
+        const float mF = (sum - sumB) / static_cast<float>(wF);
 
-        float betweenVar = static_cast<float>(wB) * static_cast<float>(wF) * (mB - mF) * (mB - mF);
+        const float betweenVar = static_cast<float>(wB) * static_cast<float>(wF) * (mB - mF) * (mB - mF);
         if (betweenVar > maxVariance) {
             maxVariance = betweenVar;
-            bestThreshold = static_cast<uint8_t>(t);
+            bestThreshold = static_cast<std::uint8_t>(t);
         }
     }
 
     return bestThreshold;
 }
 
-void ImageFilters::OtsuThreshold(Bitmap& bmp, ThresholdType type, const ParallelOptions& options) {
-    uint8_t optT = ComputeOtsuThreshold(bmp);
+auto ImageFilters::OtsuThreshold(
+    Bitmap& bmp,
+    const ThresholdType type,
+    const ParallelOptions& options
+) -> void {
+    const std::uint8_t optT = ComputeOtsuThreshold(bmp);
     Threshold(bmp, optT, type, options);
 }
 
-void ImageFilters::AdaptiveThreshold(Bitmap& bmp, int32_t blockSize, int32_t c, bool useGaussian, const ParallelOptions& options) {
+auto ImageFilters::AdaptiveThreshold(
+    Bitmap& bmp,
+    const std::int32_t blockSize,
+    const std::int32_t c,
+    const bool useGaussian,
+    const ParallelOptions& options
+) -> void {
+    // Fail-fast parameter validation / 快速失敗參數驗證
     if (blockSize < 3 || (blockSize % 2 == 0)) {
         throw std::invalid_argument("ImageFilters::AdaptiveThreshold: blockSize must be odd and >= 3");
     }
 
-    const uint32_t width = bmp.GetWidth();
-    const uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) return;
-
-    // 1. 抽取純灰階亮度快取
-    std::vector<uint8_t> gray(static_cast<size_t>(width) * height);
-    auto srcSpan = bmp.GetPixelSpan();
-    for (size_t i = 0; i < gray.size(); ++i) {
-        uint32_t p = srcSpan[i];
-        gray[i] = LuminanceBT601(
-            static_cast<uint8_t>((p >> 16) & 0xFF),
-            static_cast<uint8_t>((p >> 8) & 0xFF),
-            static_cast<uint8_t>(p & 0xFF)
-        );
+    const std::uint32_t width = bmp.GetWidth();
+    const std::uint32_t height = bmp.GetHeight();
+    if (width == 0 || height == 0) {
+        return;
     }
 
-    if (useGaussian) {
-        // 使用高斯模糊作為局部加權均值
-        Bitmap grayBmp(width, height);
-        auto grayMut = grayBmp.GetPixelSpanMut();
-        for (size_t i = 0; i < gray.size(); ++i) {
-            uint8_t g = gray[i];
-            grayMut[i] = (0xFF << 24) | (g << 16) | (g << 8) | g;
-        }
-        float sigma = static_cast<float>(blockSize) / 6.0f;
-        GaussianBlur(grayBmp, sigma, sigma, options, false);
-        auto meanSpan = grayBmp.GetPixelSpan();
+    // 1. Extract cached luminance buffer / 抽取純灰階亮度快取
+    const std::vector<std::uint8_t> gray = ExtractLuminanceBuffer(bmp);
 
-        PixelOps::ForEach(bmp, [c, &meanSpan, width](uint32_t x, uint32_t y, uint32_t& p) {
-            size_t idx = static_cast<size_t>(y) * width + x;
-            uint8_t g = LuminanceBT601(
-                static_cast<uint8_t>((p >> 16) & 0xFF),
-                static_cast<uint8_t>((p >> 8) & 0xFF),
-                static_cast<uint8_t>(p & 0xFF)
+    if (useGaussian) {
+        // Use Gaussian blur for local weighted mean / 使用高斯模糊作為局部加權均值
+        Bitmap grayBmp(width, height);
+        const auto grayMut = grayBmp.GetPixelSpanMut();
+        compat::ranges::transform(gray, grayMut.begin(), [](const std::uint8_t g) noexcept -> std::uint32_t {
+            return PackGrayARGB(255, g);
+        });
+        const float sigma = static_cast<float>(blockSize) / 6.0f;
+        GaussianBlur(grayBmp, sigma, sigma, options, false);
+        const auto meanSpan = grayBmp.GetPixelSpan();
+
+        PixelOps::ForEach(bmp, [c, &meanSpan, width](const std::uint32_t x, const std::uint32_t y, std::uint32_t& p) noexcept -> void {
+            const std::size_t idx = static_cast<std::size_t>(y) * width + x;
+            const std::uint8_t g = LuminanceBT601(
+                static_cast<std::uint8_t>((p >> 16) & 0xFFU),
+                static_cast<std::uint8_t>((p >> 8) & 0xFFU),
+                static_cast<std::uint8_t>(p & 0xFFU)
             );
-            uint8_t meanVal = static_cast<uint8_t>(meanSpan[idx] & 0xFF);
-            int32_t thresh = static_cast<int32_t>(meanVal) - c;
-            uint8_t outY = (static_cast<int32_t>(g) >= thresh) ? 255 : 0;
-            uint8_t a = static_cast<uint8_t>((p >> 24) & 0xFF);
-            p = (static_cast<uint32_t>(a) << 24) | (outY << 16) | (outY << 8) | outY;
+            const std::uint8_t meanVal = static_cast<std::uint8_t>(meanSpan[idx] & 0xFFU);
+            const std::int32_t thresh = static_cast<std::int32_t>(meanVal) - c;
+            const std::uint8_t outY = (static_cast<std::int32_t>(g) >= thresh) ? std::uint8_t{255} : std::uint8_t{0};
+            const std::uint8_t a = static_cast<std::uint8_t>((p >> 24) & 0xFFU);
+            p = PackGrayARGB(a, outY);
         }, options);
         return;
     }
 
-    // 方框均值局部適應二值化 (以 2D 積分圖 Integral Image 達成 O(1) 視窗計算)
-    size_t intW = static_cast<size_t>(width) + 1;
-    size_t intH = static_cast<size_t>(height) + 1;
-    std::vector<uint32_t> integral(intW * intH, 0);
+    // Box-mean local adaptive thresholding via 2D Integral Image for O(1) window sum
+    // 方框均值局部適應二值化 (以 2D 積分圖達成 O(1) 視窗計算)
+    const std::size_t intW = static_cast<std::size_t>(width) + 1;
+    const std::size_t intH = static_cast<std::size_t>(height) + 1;
+    std::vector<std::uint32_t> integral(intW * intH, 0);
 
-    for (uint32_t y = 0; y < height; ++y) {
-        uint32_t rowSum = 0;
-        for (uint32_t x = 0; x < width; ++x) {
-            rowSum += gray[static_cast<size_t>(y) * width + x];
-            integral[(static_cast<size_t>(y) + 1) * intW + (x + 1)] =
-                integral[static_cast<size_t>(y) * intW + (x + 1)] + rowSum;
+    for (std::uint32_t y = 0; y < height; ++y) {
+        std::uint32_t rowSum = 0;
+        for (std::uint32_t x = 0; x < width; ++x) {
+            rowSum += gray[static_cast<std::size_t>(y) * width + x];
+            integral[(static_cast<std::size_t>(y) + 1) * intW + (x + 1)] =
+                integral[static_cast<std::size_t>(y) * intW + (x + 1)] + rowSum;
         }
     }
 
-    const int32_t rad = blockSize / 2;
+    const std::int32_t rad = blockSize / 2;
 
-    PixelOps::ForEach(bmp, [rad, c, &integral, &gray, intW, width, height](uint32_t x, uint32_t y, uint32_t& p) {
-        int32_t ix = static_cast<int32_t>(x);
-        int32_t iy = static_cast<int32_t>(y);
+    PixelOps::ForEach(bmp, [rad, c, &integral, &gray, intW, width, height](const std::uint32_t x, const std::uint32_t y, std::uint32_t& p) noexcept -> void {
+        const std::int32_t ix = static_cast<std::int32_t>(x);
+        const std::int32_t iy = static_cast<std::int32_t>(y);
 
-        int32_t x1 = (std::max)(0, ix - rad);
-        int32_t y1 = (std::max)(0, iy - rad);
-        int32_t x2 = (std::min)(static_cast<int32_t>(width) - 1, ix + rad);
-        int32_t y2 = (std::min)(static_cast<int32_t>(height) - 1, iy + rad);
+        const std::int32_t x1 = (std::max)(std::int32_t{0}, ix - rad);
+        const std::int32_t y1 = (std::max)(std::int32_t{0}, iy - rad);
+        const std::int32_t x2 = (std::min)(static_cast<std::int32_t>(width) - 1, ix + rad);
+        const std::int32_t y2 = (std::min)(static_cast<std::int32_t>(height) - 1, iy + rad);
 
-        uint32_t count = static_cast<uint32_t>((x2 - x1 + 1) * (y2 - y1 + 1));
-        size_t idxTL = static_cast<size_t>(y1) * intW + x1;
-        size_t idxTR = static_cast<size_t>(y1) * intW + (x2 + 1);
-        size_t idxBL = static_cast<size_t>(y2 + 1) * intW + x1;
-        size_t idxBR = static_cast<size_t>(y2 + 1) * intW + (x2 + 1);
+        const std::uint32_t count = static_cast<std::uint32_t>((x2 - x1 + 1) * (y2 - y1 + 1));
+        const std::size_t idxTL = static_cast<std::size_t>(y1) * intW + static_cast<std::size_t>(x1);
+        const std::size_t idxTR = static_cast<std::size_t>(y1) * intW + static_cast<std::size_t>(x2 + 1);
+        const std::size_t idxBL = static_cast<std::size_t>(y2 + 1) * intW + static_cast<std::size_t>(x1);
+        const std::size_t idxBR = static_cast<std::size_t>(y2 + 1) * intW + static_cast<std::size_t>(x2 + 1);
 
-        uint32_t sum = integral[idxBR] - integral[idxBL] - integral[idxTR] + integral[idxTL];
-        int32_t meanVal = static_cast<int32_t>(sum / count);
+        const std::uint32_t sum = integral[idxBR] - integral[idxBL] - integral[idxTR] + integral[idxTL];
+        const std::int32_t meanVal = static_cast<std::int32_t>(sum / count);
 
-        uint8_t curVal = gray[static_cast<size_t>(y) * width + x];
-        uint8_t outY = (static_cast<int32_t>(curVal) >= (meanVal - c)) ? 255 : 0;
-        uint8_t a = static_cast<uint8_t>((p >> 24) & 0xFF);
-        p = (static_cast<uint32_t>(a) << 24) | (outY << 16) | (outY << 8) | outY;
+        const std::uint8_t curVal = gray[static_cast<std::size_t>(y) * width + x];
+        const std::uint8_t outY = (static_cast<std::int32_t>(curVal) >= (meanVal - c)) ? std::uint8_t{255} : std::uint8_t{0};
+        const std::uint8_t a = static_cast<std::uint8_t>((p >> 24) & 0xFFU);
+        p = PackGrayARGB(a, outY);
     }, options);
 }
 
 // -----------------------------------------------------------------------------
-// 3. 模糊平滑濾鏡 (Blur Filters)
+// 3. Blur Filters / 模糊平滑濾鏡
 // -----------------------------------------------------------------------------
 
-void ImageFilters::BoxBlur(Bitmap& bmp, int32_t radius, const ParallelOptions& options) {
+auto ImageFilters::BoxBlur(
+    Bitmap& bmp,
+    const std::int32_t radius,
+    const ParallelOptions& options
+) -> void {
+    // Fail-fast parameter validation / 快速失敗參數驗證
     if (radius < 0) {
         throw std::invalid_argument("ImageFilters::BoxBlur: radius must be >= 0");
     }
-    if (radius == 0) return;
+    if (radius == 0) {
+        return;
+    }
 
-    auto kernel = ConvolutionEngine::CreateBoxKernel(radius, radius);
+    const auto kernel = ConvolutionEngine::CreateBoxKernel(radius, radius);
     Bitmap dst(bmp.GetWidth(), bmp.GetHeight());
     ConvolutionEngine::ConvolveSeparable(bmp, dst, kernel, BorderMode::Replicate, options);
-    std::memcpy(bmp.GetPixelSpanMut().data(), dst.GetPixelSpan().data(), static_cast<size_t>(bmp.GetWidth()) * bmp.GetHeight() * sizeof(uint32_t));
+    compat::ranges::copy(dst.GetPixelSpan(), bmp.GetPixelSpanMut().begin());
 }
 
-void ImageFilters::MeanBlur(Bitmap& bmp, int32_t kernelSize, const ParallelOptions& options) {
+auto ImageFilters::MeanBlur(
+    Bitmap& bmp,
+    const std::int32_t kernelSize,
+    const ParallelOptions& options
+) -> void {
+    // Fail-fast parameter validation / 快速失敗參數驗證
     if (kernelSize < 1 || (kernelSize % 2 == 0)) {
         throw std::invalid_argument("ImageFilters::MeanBlur: kernelSize must be odd and >= 1");
     }
-    if (kernelSize == 1) return;
+    if (kernelSize == 1) {
+        return;
+    }
     BoxBlur(bmp, (kernelSize - 1) / 2, options);
 }
 
-void ImageFilters::GaussianBlur(Bitmap& bmp, float sigmaX, float sigmaY, const ParallelOptions& options, bool preferSkia) {
+auto ImageFilters::GaussianBlur(
+    Bitmap& bmp,
+    const float sigmaX,
+    const float sigmaY,
+    const ParallelOptions& options,
+    const bool preferSkia
+) -> void {
+    // Fail-fast parameter validation / 快速失敗參數驗證
     if (sigmaX <= 0.0f) {
         throw std::invalid_argument("ImageFilters::GaussianBlur: sigmaX must be > 0");
     }
-    if (sigmaY <= 0.0f) {
-        sigmaY = sigmaX;
-    }
+    const float resolvedSigmaY = (sigmaY <= 0.0f) ? sigmaX : sigmaY;
 
     if (preferSkia && SkiaImageBridge::IsSkiaAvailable()) {
-        if (SkiaImageBridge::TryGaussianBlur(bmp, sigmaX, sigmaY)) {
+        if (SkiaImageBridge::TryGaussianBlur(bmp, sigmaX, resolvedSigmaY)) {
             return;
         }
     }
 
-    auto kernel = ConvolutionEngine::CreateGaussianKernel(sigmaX, sigmaY);
+    const auto kernel = ConvolutionEngine::CreateGaussianKernel(sigmaX, resolvedSigmaY);
     Bitmap dst(bmp.GetWidth(), bmp.GetHeight());
     ConvolutionEngine::ConvolveSeparable(bmp, dst, kernel, BorderMode::Replicate, options);
-    std::memcpy(bmp.GetPixelSpanMut().data(), dst.GetPixelSpan().data(), static_cast<size_t>(bmp.GetWidth()) * bmp.GetHeight() * sizeof(uint32_t));
+    compat::ranges::copy(dst.GetPixelSpan(), bmp.GetPixelSpanMut().begin());
 }
 
-void ImageFilters::MedianBlur(Bitmap& bmp, int32_t kernelSize, const ParallelOptions& options) {
+auto ImageFilters::MedianBlur(
+    Bitmap& bmp,
+    const std::int32_t kernelSize,
+    const ParallelOptions& options
+) -> void {
+    // Fail-fast parameter validation / 快速失敗參數驗證
     if (kernelSize != 3 && kernelSize != 5) {
         throw std::invalid_argument("ImageFilters::MedianBlur: currently supports kernelSize 3 or 5");
     }
 
-    const uint32_t width = bmp.GetWidth();
-    const uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) return;
+    const std::uint32_t width = bmp.GetWidth();
+    const std::uint32_t height = bmp.GetHeight();
+    if (width == 0 || height == 0) {
+        return;
+    }
 
-    Bitmap srcCopy(bmp);
+    const Bitmap srcCopy(bmp);
     const auto srcSpan = srcCopy.GetPixelSpan();
-    const uint32_t* srcPixels = srcSpan.data();
+    const std::uint32_t* const srcPixels = srcSpan.data();
+    const std::int32_t rad = kernelSize / 2;
 
-    const int32_t rad = kernelSize / 2;
-
-    PixelOps::ForEach(bmp, [rad, kernelSize, srcPixels, width, height](uint32_t x, uint32_t y, uint32_t& p) {
-        int32_t ix = static_cast<int32_t>(x);
-        int32_t iy = static_cast<int32_t>(y);
+    PixelOps::ForEach(bmp, [rad, kernelSize, srcPixels, width, height](const std::uint32_t x, const std::uint32_t y, std::uint32_t& p) -> void {
+        const std::int32_t ix = static_cast<std::int32_t>(x);
+        const std::int32_t iy = static_cast<std::int32_t>(y);
 
         if (kernelSize == 3) {
-            uint8_t rVals[9];
-            uint8_t gVals[9];
-            uint8_t bVals[9];
-            size_t idx = 0;
+            std::uint8_t rVals[9];
+            std::uint8_t gVals[9];
+            std::uint8_t bVals[9];
+            std::size_t idx = 0;
 
-            for (int32_t dy = -1; dy <= 1; ++dy) {
-                int32_t sy = compat::clamp(iy + dy, 0, static_cast<int32_t>(height) - 1);
-                for (int32_t dx = -1; dx <= 1; ++dx) {
-                    int32_t sx = compat::clamp(ix + dx, 0, static_cast<int32_t>(width) - 1);
-                    uint32_t px = srcPixels[static_cast<size_t>(sy) * width + sx];
-                    rVals[idx] = static_cast<uint8_t>((px >> 16) & 0xFF);
-                    gVals[idx] = static_cast<uint8_t>((px >> 8) & 0xFF);
-                    bVals[idx] = static_cast<uint8_t>(px & 0xFF);
-                    idx++;
+            for (std::int32_t dy = -1; dy <= 1; ++dy) {
+                const std::int32_t sy = compat::clamp(iy + dy, std::int32_t{0}, static_cast<std::int32_t>(height) - 1);
+                for (std::int32_t dx = -1; dx <= 1; ++dx) {
+                    const std::int32_t sx = compat::clamp(ix + dx, std::int32_t{0}, static_cast<std::int32_t>(width) - 1);
+                    const std::uint32_t px = srcPixels[static_cast<std::size_t>(sy) * width + sx];
+                    rVals[idx] = static_cast<std::uint8_t>((px >> 16) & 0xFFU);
+                    gVals[idx] = static_cast<std::uint8_t>((px >> 8) & 0xFFU);
+                    bVals[idx] = static_cast<std::uint8_t>(px & 0xFFU);
+                    ++idx;
                 }
             }
 
-            uint8_t rMed = Median9(rVals);
-            uint8_t gMed = Median9(gVals);
-            uint8_t bMed = Median9(bVals);
-            uint8_t a = static_cast<uint8_t>((p >> 24) & 0xFF);
-            p = (static_cast<uint32_t>(a) << 24) | (rMed << 16) | (gMed << 8) | bMed;
+            const std::uint8_t rMed = Median9(rVals);
+            const std::uint8_t gMed = Median9(gVals);
+            const std::uint8_t bMed = Median9(bVals);
+            const std::uint8_t a = static_cast<std::uint8_t>((p >> 24) & 0xFFU);
+            p = (static_cast<std::uint32_t>(a) << 24) |
+                (static_cast<std::uint32_t>(rMed) << 16) |
+                (static_cast<std::uint32_t>(gMed) << 8) |
+                static_cast<std::uint32_t>(bMed);
         } else {
-            // 5x5 一般排序
-            std::vector<uint8_t> rVals; rVals.reserve(25);
-            std::vector<uint8_t> gVals; gVals.reserve(25);
-            std::vector<uint8_t> bVals; bVals.reserve(25);
+            // General 5x5 nth_element selection / 5x5 一般排序
+            std::vector<std::uint8_t> rVals;
+            std::vector<std::uint8_t> gVals;
+            std::vector<std::uint8_t> bVals;
+            rVals.reserve(25);
+            gVals.reserve(25);
+            bVals.reserve(25);
 
-            for (int32_t dy = -rad; dy <= rad; ++dy) {
-                int32_t sy = compat::clamp(iy + dy, 0, static_cast<int32_t>(height) - 1);
-                for (int32_t dx = -rad; dx <= rad; ++dx) {
-                    int32_t sx = compat::clamp(ix + dx, 0, static_cast<int32_t>(width) - 1);
-                    uint32_t px = srcPixels[static_cast<size_t>(sy) * width + sx];
-                    rVals.push_back(static_cast<uint8_t>((px >> 16) & 0xFF));
-                    gVals.push_back(static_cast<uint8_t>((px >> 8) & 0xFF));
-                    bVals.push_back(static_cast<uint8_t>(px & 0xFF));
+            for (std::int32_t dy = -rad; dy <= rad; ++dy) {
+                const std::int32_t sy = compat::clamp(iy + dy, std::int32_t{0}, static_cast<std::int32_t>(height) - 1);
+                for (std::int32_t dx = -rad; dx <= rad; ++dx) {
+                    const std::int32_t sx = compat::clamp(ix + dx, std::int32_t{0}, static_cast<std::int32_t>(width) - 1);
+                    const std::uint32_t px = srcPixels[static_cast<std::size_t>(sy) * width + sx];
+                    rVals.push_back(static_cast<std::uint8_t>((px >> 16) & 0xFFU));
+                    gVals.push_back(static_cast<std::uint8_t>((px >> 8) & 0xFFU));
+                    bVals.push_back(static_cast<std::uint8_t>(px & 0xFFU));
                 }
             }
             std::nth_element(rVals.begin(), rVals.begin() + 12, rVals.end());
             std::nth_element(gVals.begin(), gVals.begin() + 12, gVals.end());
             std::nth_element(bVals.begin(), bVals.begin() + 12, bVals.end());
-            uint8_t a = static_cast<uint8_t>((p >> 24) & 0xFF);
-            p = (static_cast<uint32_t>(a) << 24) | (rVals[12] << 16) | (gVals[12] << 8) | bVals[12];
+            const std::uint8_t a = static_cast<std::uint8_t>((p >> 24) & 0xFFU);
+            p = (static_cast<std::uint32_t>(a) << 24) |
+                (static_cast<std::uint32_t>(rVals[12]) << 16) |
+                (static_cast<std::uint32_t>(gVals[12]) << 8) |
+                static_cast<std::uint32_t>(bVals[12]);
         }
     }, options);
 }
 
-void ImageFilters::MotionBlur(Bitmap& bmp, int32_t length, float angleDegrees, const ParallelOptions& options) {
+auto ImageFilters::MotionBlur(
+    Bitmap& bmp,
+    const std::int32_t length,
+    const float angleDegrees,
+    const ParallelOptions& options
+) -> void {
+    // Fail-fast parameter validation / 快速失敗參數驗證
     if (length < 1) {
         throw std::invalid_argument("ImageFilters::MotionBlur: length must be >= 1");
     }
-    if (length == 1) return;
+    if (length == 1) {
+        return;
+    }
 
-    int32_t kSize = length;
-    if (kSize % 2 == 0) kSize++;
-    int32_t rad = kSize / 2;
+    const std::int32_t kSize = (length % 2 == 0) ? (length + 1) : length;
+    const std::int32_t rad = kSize / 2;
 
-    float radAngle = angleDegrees * 3.14159265358979323846f / 180.0f;
-    float cosA = std::cos(radAngle);
-    float sinA = std::sin(radAngle);
+    const float radAngle = angleDegrees * 3.14159265358979323846f / 180.0f;
+    const float cosA = std::cos(radAngle);
+    const float sinA = std::sin(radAngle);
 
     Kernel2D kernel;
     kernel.width = kSize;
     kernel.height = kSize;
     kernel.anchorX = rad;
     kernel.anchorY = rad;
-    kernel.weights.assign(static_cast<size_t>(kSize) * kSize, 0);
+    kernel.weights.assign(static_cast<std::size_t>(kSize) * kSize, 0);
 
-    int32_t count = 0;
-    for (int32_t step = -rad; step <= rad; ++step) {
-        int32_t kx = rad + static_cast<int32_t>(std::round(step * cosA));
-        int32_t ky = rad + static_cast<int32_t>(std::round(step * sinA));
-        kx = compat::clamp(kx, 0, kSize - 1);
-        ky = compat::clamp(ky, 0, kSize - 1);
-        size_t idx = static_cast<size_t>(ky) * kSize + kx;
+    std::int32_t count = 0;
+    for (std::int32_t step = -rad; step <= rad; ++step) {
+        const std::int32_t kx = compat::clamp(rad + static_cast<std::int32_t>(std::round(step * cosA)), std::int32_t{0}, kSize - 1);
+        const std::int32_t ky = compat::clamp(rad + static_cast<std::int32_t>(std::round(step * sinA)), std::int32_t{0}, kSize - 1);
+        const std::size_t idx = static_cast<std::size_t>(ky) * kSize + kx;
         if (kernel.weights[idx] == 0) {
             kernel.weights[idx] = 1;
-            count++;
+            ++count;
         }
     }
     kernel.divisor = (count > 0) ? count : 1;
 
     Bitmap dst(bmp.GetWidth(), bmp.GetHeight());
     ConvolutionEngine::Convolve2D(bmp, dst, kernel, BorderMode::Replicate, options);
-    std::memcpy(bmp.GetPixelSpanMut().data(), dst.GetPixelSpan().data(), static_cast<size_t>(bmp.GetWidth()) * bmp.GetHeight() * sizeof(uint32_t));
+    compat::ranges::copy(dst.GetPixelSpan(), bmp.GetPixelSpanMut().begin());
 }
 
-void ImageFilters::BilateralFilter(
+auto ImageFilters::BilateralFilter(
     Bitmap& bmp,
-    int32_t radius,
-    float sigmaColor,
-    float sigmaSpace,
+    const std::int32_t radius,
+    const float sigmaColor,
+    const float sigmaSpace,
     const ParallelOptions& options
-) {
+) -> void {
+    // Fail-fast parameter validation / 快速失敗參數驗證
     if (radius < 1 || sigmaColor <= 0.0f || sigmaSpace <= 0.0f) {
         throw std::invalid_argument("ImageFilters::BilateralFilter: radius must be >= 1 and sigmas > 0");
     }
 
-    const uint32_t width = bmp.GetWidth();
-    const uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) return;
+    const std::uint32_t width = bmp.GetWidth();
+    const std::uint32_t height = bmp.GetHeight();
+    if (width == 0 || height == 0) {
+        return;
+    }
 
-    Bitmap srcCopy(bmp);
+    const Bitmap srcCopy(bmp);
     const auto srcSpan = srcCopy.GetPixelSpan();
-    const uint32_t* srcPixels = srcSpan.data();
+    const std::uint32_t* const srcPixels = srcSpan.data();
 
-    // 1. 預先建立空間權重表格
-    int32_t kSize = 2 * radius + 1;
-    std::vector<float> spaceWeights(static_cast<size_t>(kSize) * kSize);
-    float twoSpaceSq = 2.0f * sigmaSpace * sigmaSpace;
-    for (int32_t dy = -radius; dy <= radius; ++dy) {
-        for (int32_t dx = -radius; dx <= radius; ++dx) {
-            float distSq = static_cast<float>(dx * dx + dy * dy);
-            spaceWeights[(dy + radius) * kSize + (dx + radius)] = std::exp(-distSq / twoSpaceSq);
+    // 1. Precompute spatial weight table / 預先建立空間權重表格
+    const std::int32_t kSize = 2 * radius + 1;
+    std::vector<float> spaceWeights(static_cast<std::size_t>(kSize) * kSize);
+    const float twoSpaceSq = 2.0f * sigmaSpace * sigmaSpace;
+    for (std::int32_t dy = -radius; dy <= radius; ++dy) {
+        for (std::int32_t dx = -radius; dx <= radius; ++dx) {
+            const float distSq = static_cast<float>(dx * dx + dy * dy);
+            spaceWeights[static_cast<std::size_t>(dy + radius) * kSize + static_cast<std::size_t>(dx + radius)] =
+                std::exp(-distSq / twoSpaceSq);
         }
     }
 
-    // 2. 預先建立強度差異 LUT (0~255)
+    // 2. Precompute intensity difference LUT (0-255) / 預先建立強度差異 LUT (0~255)
     float colorLUT[256];
-    float twoColorSq = 2.0f * sigmaColor * sigmaColor;
-    for (int32_t diff = 0; diff < 256; ++diff) {
+    const float twoColorSq = 2.0f * sigmaColor * sigmaColor;
+    for (std::int32_t diff = 0; diff < 256; ++diff) {
         colorLUT[diff] = std::exp(-static_cast<float>(diff * diff) / twoColorSq);
     }
 
-    // 3. 執行保邊濾波
-    PixelOps::ForEach(bmp, [=, &spaceWeights, &colorLUT](uint32_t x, uint32_t y, uint32_t& p) {
-        int32_t ix = static_cast<int32_t>(x);
-        int32_t iy = static_cast<int32_t>(y);
+    // 3. Apply edge-preserving bilateral filtering / 執行保邊濾波
+    PixelOps::ForEach(bmp, [=, &spaceWeights, &colorLUT](const std::uint32_t x, const std::uint32_t y, std::uint32_t& p) noexcept -> void {
+        const std::int32_t ix = static_cast<std::int32_t>(x);
+        const std::int32_t iy = static_cast<std::int32_t>(y);
 
-        uint32_t centerPixel = srcPixels[static_cast<size_t>(y) * width + x];
-        int32_t cr = static_cast<int32_t>((centerPixel >> 16) & 0xFF);
-        int32_t cg = static_cast<int32_t>((centerPixel >> 8) & 0xFF);
-        int32_t cb = static_cast<int32_t>(centerPixel & 0xFF);
-        int32_t cLum = (77 * cr + 150 * cg + 29 * cb + 128) >> 8;
+        const std::uint32_t centerPixel = srcPixels[static_cast<std::size_t>(y) * width + x];
+        const std::int32_t cr = static_cast<std::int32_t>((centerPixel >> 16) & 0xFFU);
+        const std::int32_t cg = static_cast<std::int32_t>((centerPixel >> 8) & 0xFFU);
+        const std::int32_t cb = static_cast<std::int32_t>(centerPixel & 0xFFU);
+        const std::int32_t cLum = (77 * cr + 150 * cg + 29 * cb + 128) >> 8;
 
         float sumR = 0.0f;
         float sumG = 0.0f;
         float sumB = 0.0f;
         float totalWeight = 0.0f;
 
-        for (int32_t dy = -radius; dy <= radius; ++dy) {
-            int32_t sy = compat::clamp(iy + dy, 0, static_cast<int32_t>(height) - 1);
-            for (int32_t dx = -radius; dx <= radius; ++dx) {
-                int32_t sx = compat::clamp(ix + dx, 0, static_cast<int32_t>(width) - 1);
-                uint32_t np = srcPixels[static_cast<size_t>(sy) * width + sx];
+        for (std::int32_t dy = -radius; dy <= radius; ++dy) {
+            const std::int32_t sy = compat::clamp(iy + dy, std::int32_t{0}, static_cast<std::int32_t>(height) - 1);
+            for (std::int32_t dx = -radius; dx <= radius; ++dx) {
+                const std::int32_t sx = compat::clamp(ix + dx, std::int32_t{0}, static_cast<std::int32_t>(width) - 1);
+                const std::uint32_t np = srcPixels[static_cast<std::size_t>(sy) * width + sx];
 
-                int32_t nr = static_cast<int32_t>((np >> 16) & 0xFF);
-                int32_t ng = static_cast<int32_t>((np >> 8) & 0xFF);
-                int32_t nb = static_cast<int32_t>(np & 0xFF);
-                int32_t nLum = (77 * nr + 150 * ng + 29 * nb + 128) >> 8;
+                const std::int32_t nr = static_cast<std::int32_t>((np >> 16) & 0xFFU);
+                const std::int32_t ng = static_cast<std::int32_t>((np >> 8) & 0xFFU);
+                const std::int32_t nb = static_cast<std::int32_t>(np & 0xFFU);
+                const std::int32_t nLum = (77 * nr + 150 * ng + 29 * nb + 128) >> 8;
 
-                int32_t lumDiff = std::abs(cLum - nLum);
-                float w = spaceWeights[(dy + radius) * kSize + (dx + radius)] * colorLUT[lumDiff];
+                const std::int32_t lumDiff = std::abs(cLum - nLum);
+                const float w = spaceWeights[static_cast<std::size_t>(dy + radius) * kSize + static_cast<std::size_t>(dx + radius)] * colorLUT[lumDiff];
 
-                sumR += nr * w;
-                sumG += ng * w;
-                sumB += nb * w;
+                sumR += static_cast<float>(nr) * w;
+                sumG += static_cast<float>(ng) * w;
+                sumB += static_cast<float>(nb) * w;
                 totalWeight += w;
             }
         }
 
         if (totalWeight > 0.0f) {
-            uint8_t outR = static_cast<uint8_t>(compat::clamp(static_cast<int32_t>(std::round(sumR / totalWeight)), 0, 255));
-            uint8_t outG = static_cast<uint8_t>(compat::clamp(static_cast<int32_t>(std::round(sumG / totalWeight)), 0, 255));
-            uint8_t outB = static_cast<uint8_t>(compat::clamp(static_cast<int32_t>(std::round(sumB / totalWeight)), 0, 255));
-            uint8_t a = static_cast<uint8_t>((p >> 24) & 0xFF);
-            p = (static_cast<uint32_t>(a) << 24) | (outR << 16) | (outG << 8) | outB;
+            const std::uint8_t outR = static_cast<std::uint8_t>(compat::clamp(static_cast<std::int32_t>(std::round(sumR / totalWeight)), std::int32_t{0}, std::int32_t{255}));
+            const std::uint8_t outG = static_cast<std::uint8_t>(compat::clamp(static_cast<std::int32_t>(std::round(sumG / totalWeight)), std::int32_t{0}, std::int32_t{255}));
+            const std::uint8_t outB = static_cast<std::uint8_t>(compat::clamp(static_cast<std::int32_t>(std::round(sumB / totalWeight)), std::int32_t{0}, std::int32_t{255}));
+            const std::uint8_t a = static_cast<std::uint8_t>((p >> 24) & 0xFFU);
+            p = (static_cast<std::uint32_t>(a) << 24) |
+                (static_cast<std::uint32_t>(outR) << 16) |
+                (static_cast<std::uint32_t>(outG) << 8) |
+                static_cast<std::uint32_t>(outB);
         }
     }, options);
 }
 
 // -----------------------------------------------------------------------------
-// 4. 邊緣偵測 (Edge Detection)
+// 4. Edge Detection / 邊緣偵測
 // -----------------------------------------------------------------------------
 
-void ImageFilters::DetectEdges(Bitmap& bmp, EdgeOperator op, const ParallelOptions& options) {
-    const uint32_t width = bmp.GetWidth();
-    const uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) return;
-
-    std::vector<uint8_t> gray(static_cast<size_t>(width) * height);
-    auto srcSpan = bmp.GetPixelSpan();
-    for (size_t i = 0; i < gray.size(); ++i) {
-        gray[i] = LuminanceBT601(
-            static_cast<uint8_t>((srcSpan[i] >> 16) & 0xFF),
-            static_cast<uint8_t>((srcSpan[i] >> 8) & 0xFF),
-            static_cast<uint8_t>(srcSpan[i] & 0xFF)
-        );
+auto ImageFilters::DetectEdges(
+    Bitmap& bmp,
+    const EdgeOperator op,
+    const ParallelOptions& options
+) -> void {
+    const std::uint32_t width = bmp.GetWidth();
+    const std::uint32_t height = bmp.GetHeight();
+    if (width == 0 || height == 0) {
+        return;
     }
 
-    auto getGray = [&](int32_t x, int32_t y) -> int32_t {
-        x = compat::clamp(x, 0, static_cast<int32_t>(width) - 1);
-        y = compat::clamp(y, 0, static_cast<int32_t>(height) - 1);
-        return static_cast<int32_t>(gray[static_cast<size_t>(y) * width + x]);
+    const std::vector<std::uint8_t> gray = ExtractLuminanceBuffer(bmp);
+
+    auto getGray = [&](const std::int32_t x, const std::int32_t y) noexcept -> std::int32_t {
+        const std::int32_t cx = compat::clamp(x, std::int32_t{0}, static_cast<std::int32_t>(width) - 1);
+        const std::int32_t cy = compat::clamp(y, std::int32_t{0}, static_cast<std::int32_t>(height) - 1);
+        return static_cast<std::int32_t>(gray[static_cast<std::size_t>(cy) * width + static_cast<std::size_t>(cx)]);
     };
 
     if (op == EdgeOperator::Laplacian) {
-        PixelOps::ForEach(bmp, [&](uint32_t x, uint32_t y, uint32_t& p) {
-            int32_t ix = static_cast<int32_t>(x);
-            int32_t iy = static_cast<int32_t>(y);
-            int32_t val = getGray(ix, iy - 1) + getGray(ix - 1, iy) +
-                          getGray(ix + 1, iy) + getGray(ix, iy + 1) -
-                          4 * getGray(ix, iy);
-            uint8_t mag = static_cast<uint8_t>(compat::clamp(std::abs(val), 0, 255));
-            p = (0xFF << 24) | (mag << 16) | (mag << 8) | mag;
+        PixelOps::ForEach(bmp, [&](const std::uint32_t x, const std::uint32_t y, std::uint32_t& p) noexcept -> void {
+            const std::int32_t ix = static_cast<std::int32_t>(x);
+            const std::int32_t iy = static_cast<std::int32_t>(y);
+            const std::int32_t val = getGray(ix, iy - 1) + getGray(ix - 1, iy) +
+                                     getGray(ix + 1, iy) + getGray(ix, iy + 1) -
+                                     4 * getGray(ix, iy);
+            const std::uint8_t mag = static_cast<std::uint8_t>(compat::clamp(std::abs(val), std::int32_t{0}, std::int32_t{255}));
+            p = PackGrayARGB(255, mag);
         }, options);
         return;
     }
 
-    PixelOps::ForEach(bmp, [&](uint32_t x, uint32_t y, uint32_t& p) {
-        int32_t ix = static_cast<int32_t>(x);
-        int32_t iy = static_cast<int32_t>(y);
+    PixelOps::ForEach(bmp, [&](const std::uint32_t x, const std::uint32_t y, std::uint32_t& p) noexcept -> void {
+        const std::int32_t ix = static_cast<std::int32_t>(x);
+        const std::int32_t iy = static_cast<std::int32_t>(y);
 
-        int32_t p00 = getGray(ix - 1, iy - 1);
-        int32_t p01 = getGray(ix,     iy - 1);
-        int32_t p02 = getGray(ix + 1, iy - 1);
-        int32_t p10 = getGray(ix - 1, iy);
-        int32_t p12 = getGray(ix + 1, iy);
-        int32_t p20 = getGray(ix - 1, iy + 1);
-        int32_t p21 = getGray(ix,     iy + 1);
-        int32_t p22 = getGray(ix + 1, iy + 1);
+        const std::int32_t p00 = getGray(ix - 1, iy - 1);
+        const std::int32_t p01 = getGray(ix,     iy - 1);
+        const std::int32_t p02 = getGray(ix + 1, iy - 1);
+        const std::int32_t p10 = getGray(ix - 1, iy);
+        const std::int32_t p12 = getGray(ix + 1, iy);
+        const std::int32_t p20 = getGray(ix - 1, iy + 1);
+        const std::int32_t p21 = getGray(ix,     iy + 1);
+        const std::int32_t p22 = getGray(ix + 1, iy + 1);
 
-        int32_t gx = 0;
-        int32_t gy = 0;
+        std::int32_t gx = 0;
+        std::int32_t gy = 0;
 
         if (op == EdgeOperator::Prewitt) {
             gx = (-p00 + p02) + (-p10 + p12) + (-p20 + p22);
             gy = (-p00 - p01 - p02) + (p20 + p21 + p22);
         } else if (op == EdgeOperator::Scharr) {
-            gx = 3 * (-p00 + p02) + 10 * (-p10 + p12) + 3 * (-p20 + p22);
-            gy = (-3 * p00 - 10 * p01 - 3 * p02) + (3 * p20 + 10 * p21 + 3 * p22);
-            gx /= 2;
-            gy /= 2;
+            gx = (3 * (-p00 + p02) + 10 * (-p10 + p12) + 3 * (-p20 + p22)) / 2;
+            gy = ((-3 * p00 - 10 * p01 - 3 * p02) + (3 * p20 + 10 * p21 + 3 * p22)) / 2;
         } else {
             gx = (-p00 + p02) + 2 * (-p10 + p12) + (-p20 + p22);
             gy = (-p00 - 2 * p01 - p02) + (p20 + 2 * p21 + p22);
         }
 
-        int32_t mag = static_cast<int32_t>(std::round(std::sqrt(gx * gx + gy * gy)));
-        uint8_t outM = static_cast<uint8_t>(compat::clamp(mag, 0, 255));
-        p = (0xFF << 24) | (outM << 16) | (outM << 8) | outM;
+        const std::int32_t mag = static_cast<std::int32_t>(std::round(std::sqrt(static_cast<float>(gx * gx + gy * gy))));
+        const std::uint8_t outM = static_cast<std::uint8_t>(compat::clamp(mag, std::int32_t{0}, std::int32_t{255}));
+        p = PackGrayARGB(255, outM);
     }, options);
 }
 
-void ImageFilters::Canny(
+auto ImageFilters::Canny(
     Bitmap& bmp,
-    uint8_t lowThreshold,
-    uint8_t highThreshold,
-    float gaussianSigma,
+    const std::uint8_t lowThreshold,
+    const std::uint8_t highThreshold,
+    const float gaussianSigma,
     const ParallelOptions& options
-) {
+) -> void {
+    // Fail-fast parameter validation / 快速失敗參數驗證
     if (lowThreshold > highThreshold) {
         throw std::invalid_argument("ImageFilters::Canny: lowThreshold cannot be greater than highThreshold");
     }
 
-    const uint32_t width = bmp.GetWidth();
-    const uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) return;
+    const std::uint32_t width = bmp.GetWidth();
+    const std::uint32_t height = bmp.GetHeight();
+    if (width == 0 || height == 0) {
+        return;
+    }
 
-    // 1. 高斯濾波降噪
+    // 1. Gaussian noise reduction / 高斯濾波降噪
     if (gaussianSigma > 0.0f) {
         GaussianBlur(bmp, gaussianSigma, gaussianSigma, options, false);
     }
 
-    // 2. 轉灰階
-    std::vector<uint8_t> gray(static_cast<size_t>(width) * height);
-    auto srcSpan = bmp.GetPixelSpan();
-    for (size_t i = 0; i < gray.size(); ++i) {
-        gray[i] = LuminanceBT601(
-            static_cast<uint8_t>((srcSpan[i] >> 16) & 0xFF),
-            static_cast<uint8_t>((srcSpan[i] >> 8) & 0xFF),
-            static_cast<uint8_t>(srcSpan[i] & 0xFF)
-        );
-    }
+    // 2. Convert to grayscale luminance / 轉灰階
+    const std::vector<std::uint8_t> gray = ExtractLuminanceBuffer(bmp);
 
-    // 3. Sobel 梯度大小與方向
-    std::vector<float> mag(static_cast<size_t>(width) * height, 0.0f);
-    std::vector<uint8_t> sector(static_cast<size_t>(width) * height, 0);
+    // 3. Sobel gradient magnitude and quantized direction / Sobel 梯度大小與方向
+    std::vector<float> mag(static_cast<std::size_t>(width) * height, 0.0f);
+    std::vector<std::uint8_t> sector(static_cast<std::size_t>(width) * height, 0);
 
-    for (uint32_t y = 1; y + 1 < height; ++y) {
-        for (uint32_t x = 1; x + 1 < width; ++x) {
-            int32_t p00 = gray[(y - 1) * width + (x - 1)];
-            int32_t p01 = gray[(y - 1) * width + x];
-            int32_t p02 = gray[(y - 1) * width + (x + 1)];
-            int32_t p10 = gray[y * width + (x - 1)];
-            int32_t p12 = gray[y * width + (x + 1)];
-            int32_t p20 = gray[(y + 1) * width + (x - 1)];
-            int32_t p21 = gray[(y + 1) * width + x];
-            int32_t p22 = gray[(y + 1) * width + (x + 1)];
+    for (std::uint32_t y = 1; y + 1 < height; ++y) {
+        for (std::uint32_t x = 1; x + 1 < width; ++x) {
+            const std::int32_t p00 = gray[static_cast<std::size_t>(y - 1) * width + (x - 1)];
+            const std::int32_t p01 = gray[static_cast<std::size_t>(y - 1) * width + x];
+            const std::int32_t p02 = gray[static_cast<std::size_t>(y - 1) * width + (x + 1)];
+            const std::int32_t p10 = gray[static_cast<std::size_t>(y) * width + (x - 1)];
+            const std::int32_t p12 = gray[static_cast<std::size_t>(y) * width + (x + 1)];
+            const std::int32_t p20 = gray[static_cast<std::size_t>(y + 1) * width + (x - 1)];
+            const std::int32_t p21 = gray[static_cast<std::size_t>(y + 1) * width + x];
+            const std::int32_t p22 = gray[static_cast<std::size_t>(y + 1) * width + (x + 1)];
 
-            int32_t gx = (-p00 + p02) + 2 * (-p10 + p12) + (-p20 + p22);
-            int32_t gy = (-p00 - 2 * p01 - p02) + (p20 + 2 * p21 + p22);
+            const std::int32_t gx = (-p00 + p02) + 2 * (-p10 + p12) + (-p20 + p22);
+            const std::int32_t gy = (-p00 - 2 * p01 - p02) + (p20 + 2 * p21 + p22);
 
-            float g = std::sqrt(static_cast<float>(gx * gx + gy * gy));
-            size_t idx = static_cast<size_t>(y) * width + x;
+            const float g = std::sqrt(static_cast<float>(gx * gx + gy * gy));
+            const std::size_t idx = static_cast<std::size_t>(y) * width + x;
             mag[idx] = g;
 
-            // 梯度方向量化為 4 個主軸 (0, 45, 90, 135)
+            // Quantize gradient angle into 4 sectors (0, 45, 90, 135 deg) / 梯度方向量化為 4 個主軸
             float angle = std::atan2(static_cast<float>(gy), static_cast<float>(gx)) * 180.0f / 3.14159265358979323846f;
-            if (angle < 0.0f) angle += 180.0f;
+            if (angle < 0.0f) {
+                angle += 180.0f;
+            }
 
             if ((angle >= 0.0f && angle < 22.5f) || (angle >= 157.5f && angle <= 180.0f)) {
-                sector[idx] = 0; // 水平 (0°)
+                sector[idx] = 0; // Horizontal (0 deg) / 水平
             } else if (angle >= 22.5f && angle < 67.5f) {
-                sector[idx] = 1; // 對角 (45°)
+                sector[idx] = 1; // Diagonal (45 deg) / 對角
             } else if (angle >= 67.5f && angle < 112.5f) {
-                sector[idx] = 2; // 垂直 (90°)
+                sector[idx] = 2; // Vertical (90 deg) / 垂直
             } else {
-                sector[idx] = 3; // 反對角 (135°)
+                sector[idx] = 3; // Anti-diagonal (135 deg) / 反對角
             }
         }
     }
 
-    // 4. 非極大值抑制 (Non-Maximum Suppression, NMS)
-    std::vector<uint8_t> nms(static_cast<size_t>(width) * height, 0);
+    // 4. Non-Maximum Suppression (NMS) / 非極大值抑制
+    std::vector<std::uint8_t> nms(static_cast<std::size_t>(width) * height, 0);
 
-    for (uint32_t y = 1; y + 1 < height; ++y) {
-        for (uint32_t x = 1; x + 1 < width; ++x) {
-            size_t idx = static_cast<size_t>(y) * width + x;
-            float m = mag[idx];
-            if (m < static_cast<float>(lowThreshold)) continue;
+    for (std::uint32_t y = 1; y + 1 < height; ++y) {
+        for (std::uint32_t x = 1; x + 1 < width; ++x) {
+            const std::size_t idx = static_cast<std::size_t>(y) * width + x;
+            const float m = mag[idx];
+            if (m < static_cast<float>(lowThreshold)) {
+                continue;
+            }
 
-            float m1 = 0.0f, m2 = 0.0f;
+            float m1 = 0.0f;
+            float m2 = 0.0f;
             switch (sector[idx]) {
-                case 0: // 水平
+                case 0: // Horizontal / 水平
                     m1 = mag[idx - 1];
                     m2 = mag[idx + 1];
                     break;
-                case 1: // 45°
-                    m1 = mag[(y - 1) * width + (x + 1)];
-                    m2 = mag[(y + 1) * width + (x - 1)];
+                case 1: // 45 deg
+                    m1 = mag[static_cast<std::size_t>(y - 1) * width + (x + 1)];
+                    m2 = mag[static_cast<std::size_t>(y + 1) * width + (x - 1)];
                     break;
-                case 2: // 90°
-                    m1 = mag[(y - 1) * width + x];
-                    m2 = mag[(y + 1) * width + x];
+                case 2: // 90 deg
+                    m1 = mag[static_cast<std::size_t>(y - 1) * width + x];
+                    m2 = mag[static_cast<std::size_t>(y + 1) * width + x];
                     break;
-                case 3: // 135°
-                    m1 = mag[(y - 1) * width + (x - 1)];
-                    m2 = mag[(y + 1) * width + (x + 1)];
+                case 3: // 135 deg
+                    m1 = mag[static_cast<std::size_t>(y - 1) * width + (x - 1)];
+                    m2 = mag[static_cast<std::size_t>(y + 1) * width + (x + 1)];
                     break;
             }
 
             if (m >= m1 && m >= m2) {
-                nms[idx] = static_cast<uint8_t>(compat::clamp(static_cast<int32_t>(std::round(m)), 0, 255));
+                nms[idx] = static_cast<std::uint8_t>(compat::clamp(static_cast<std::int32_t>(std::round(m)), std::int32_t{0}, std::int32_t{255}));
             }
         }
     }
 
-    // 5. 雙門檻遲滯追蹤 (Hysteresis Thresholding)
-    std::vector<uint8_t> edges(static_cast<size_t>(width) * height, 0);
-    std::queue<size_t> strongQueue;
+    // 5. Hysteresis Thresholding / 雙門檻遲滯追蹤
+    std::vector<std::uint8_t> edges(static_cast<std::size_t>(width) * height, 0);
+    std::queue<std::size_t> strongQueue;
 
-    for (size_t i = 0; i < nms.size(); ++i) {
+    for (std::size_t i = 0; i < nms.size(); ++i) {
         if (nms[i] >= highThreshold) {
             edges[i] = 255;
             strongQueue.push(i);
         }
     }
 
-    const int32_t dx[8] = { -1, 0, 1, -1, 1, -1, 0, 1 };
-    const int32_t dy[8] = { -1, -1, -1, 0, 0, 1, 1, 1 };
+    const std::int32_t dx[8] = { -1, 0, 1, -1, 1, -1, 0, 1 };
+    const std::int32_t dy[8] = { -1, -1, -1, 0, 0, 1, 1, 1 };
 
     while (!strongQueue.empty()) {
-        size_t cur = strongQueue.front();
+        const std::size_t cur = strongQueue.front();
         strongQueue.pop();
 
-        int32_t cx = static_cast<int32_t>(cur % width);
-        int32_t cy = static_cast<int32_t>(cur / width);
+        const std::int32_t cx = static_cast<std::int32_t>(cur % width);
+        const std::int32_t cy = static_cast<std::int32_t>(cur / width);
 
-        for (int32_t d = 0; d < 8; ++d) {
-            int32_t nx = cx + dx[d];
-            int32_t ny = cy + dy[d];
-            if (nx >= 0 && nx < static_cast<int32_t>(width) && ny >= 0 && ny < static_cast<int32_t>(height)) {
-                size_t nIdx = static_cast<size_t>(ny) * width + nx;
+        for (std::int32_t d = 0; d < 8; ++d) {
+            const std::int32_t nx = cx + dx[d];
+            const std::int32_t ny = cy + dy[d];
+            if (nx >= 0 && nx < static_cast<std::int32_t>(width) &&
+                ny >= 0 && ny < static_cast<std::int32_t>(height)) {
+                const std::size_t nIdx = static_cast<std::size_t>(ny) * width + static_cast<std::size_t>(nx);
                 if (edges[nIdx] == 0 && nms[nIdx] >= lowThreshold) {
                     edges[nIdx] = 255;
                     strongQueue.push(nIdx);
@@ -721,10 +861,10 @@ void ImageFilters::Canny(
         }
     }
 
-    // 寫回目標 Bitmap
-    PixelOps::ForEach(bmp, [&edges, width](uint32_t x, uint32_t y, uint32_t& p) {
-        uint8_t val = edges[static_cast<size_t>(y) * width + x];
-        p = (0xFF << 24) | (val << 16) | (val << 8) | val;
+    // Write back to target Bitmap / 寫回目標 Bitmap
+    PixelOps::ForEach(bmp, [&edges, width](const std::uint32_t x, const std::uint32_t y, std::uint32_t& p) noexcept -> void {
+        const std::uint8_t val = edges[static_cast<std::size_t>(y) * width + x];
+        p = PackGrayARGB(255, val);
     }, options);
 }
 

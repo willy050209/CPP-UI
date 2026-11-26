@@ -1,16 +1,21 @@
+// filepath: src/designer/codegen/FormClassEmitter.cpp
 /**
  * @file FormClassEmitter.cpp
- * @brief 表單 Partial Class / Code-Behind 發射器實作
+ * @brief Implementation of FormClassEmitter generating designer-managed partial headers
+ *        and user code-behind header/source templates.
+ *        表單 Partial Class / Code-Behind 發射器實作。
  */
 
 #include "ui/designer/codegen/FormClassEmitter.hpp"
 #include "ui/designer/metadata/PropertyDescriptor.hpp"
 #include "ui/text/Font.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <map>
+#include <set>
 #include <sstream>
 #include <vector>
-#include <set>
-#include <map>
-#include <cstdio>
 
 namespace cppui {
 namespace designer {
@@ -18,8 +23,8 @@ namespace codegen {
 
 namespace {
 
-static std::string FormatFloat(double val) {
-    char buf[64];
+static auto formatFloat(const double val) -> std::string {
+    char buf[64]{};
     std::snprintf(buf, sizeof(buf), "%.4g", val);
     std::string s = buf;
     if (s.find('.') == std::string::npos && s.find('e') == std::string::npos) {
@@ -29,10 +34,10 @@ static std::string FormatFloat(double val) {
     return s;
 }
 
-static std::string EscapeString(compat::string_view str) {
+static auto escapeString(const compat::string_view str) -> std::string {
     std::string res;
     res.reserve(str.size() + 2);
-    for (char c : str) {
+    for (const char c : str) {
         if (c == '"') res += "\\\"";
         else if (c == '\\') res += "\\\\";
         else if (c == '\n') res += "\\n";
@@ -43,39 +48,39 @@ static std::string EscapeString(compat::string_view str) {
     return res;
 }
 
-static std::string FormatPropertyValue(const PropertyValue& val) {
+static auto formatPropertyValue(const PropertyValue& val) -> std::string {
     if (val.Is<bool>()) {
         return val.Get<bool>().value() ? "true" : "false";
     }
-    if (val.Is<int32_t>()) {
-        return std::to_string(val.Get<int32_t>().value());
+    if (val.Is<std::int32_t>()) {
+        return std::to_string(val.Get<std::int32_t>().value());
     }
-    if (val.Is<int64_t>()) {
-        return std::to_string(val.Get<int64_t>().value()) + "LL";
+    if (val.Is<std::int64_t>()) {
+        return std::to_string(val.Get<std::int64_t>().value()) + "LL";
     }
     if (val.Is<double>()) {
-        return FormatFloat(val.Get<double>().value());
+        return formatFloat(val.Get<double>().value());
     }
     if (val.Is<std::string>()) {
-        return "\"" + EscapeString(val.Get<std::string>().value()) + "\"";
+        return "\"" + escapeString(val.Get<std::string>().value()) + "\"";
     }
     if (val.Is<core::Point>()) {
-        auto pt = val.Get<core::Point>().value();
-        return "cppui::core::Point(" + FormatFloat(pt.x) + ", " + FormatFloat(pt.y) + ")";
+        const auto pt = val.Get<core::Point>().value();
+        return "cppui::core::Point(" + formatFloat(pt.x) + ", " + formatFloat(pt.y) + ")";
     }
     if (val.Is<core::Size>()) {
-        auto sz = val.Get<core::Size>().value();
-        return "cppui::core::Size(" + FormatFloat(sz.width) + ", " + FormatFloat(sz.height) + ")";
+        const auto sz = val.Get<core::Size>().value();
+        return "cppui::core::Size(" + formatFloat(sz.width) + ", " + formatFloat(sz.height) + ")";
     }
     if (val.Is<core::Rect>()) {
-        auto rc = val.Get<core::Rect>().value();
-        return "cppui::core::Rect(" + FormatFloat(rc.x) + ", " + FormatFloat(rc.y) + ", " +
-               FormatFloat(rc.width) + ", " + FormatFloat(rc.height) + ")";
+        const auto rc = val.Get<core::Rect>().value();
+        return "cppui::core::Rect(" + formatFloat(rc.x) + ", " + formatFloat(rc.y) + ", " +
+               formatFloat(rc.width) + ", " + formatFloat(rc.height) + ")";
     }
     if (val.Is<core::Thickness>()) {
-        auto th = val.Get<core::Thickness>().value();
-        return "cppui::core::Thickness(" + FormatFloat(th.left) + ", " + FormatFloat(th.top) + ", " +
-               FormatFloat(th.right) + ", " + FormatFloat(th.bottom) + ")";
+        const auto th = val.Get<core::Thickness>().value();
+        return "cppui::core::Thickness(" + formatFloat(th.left) + ", " + formatFloat(th.top) + ", " +
+               formatFloat(th.right) + ", " + formatFloat(th.bottom) + ")";
     }
     if (val.Is<layout::HorizontalAlignment>()) {
         switch (val.Get<layout::HorizontalAlignment>().value()) {
@@ -107,27 +112,27 @@ static std::string FormatPropertyValue(const PropertyValue& val) {
         }
     }
     if (val.Is<core::Color>()) {
-        auto c = val.Get<core::Color>().value();
+        const auto c = val.Get<core::Color>().value();
         return "cppui::core::Color(" + std::to_string(c.r) + ", " + std::to_string(c.g) + ", " +
                std::to_string(c.b) + ", " + std::to_string(c.a) + ")";
     }
     if (val.Is<BrushDescriptor>()) {
-        auto brush = val.Get<BrushDescriptor>().value();
-        auto c = brush.color;
+        const auto brush = val.Get<BrushDescriptor>().value();
+        const auto c = brush.color;
         return "cppui::core::Color(" + std::to_string(c.r) + ", " + std::to_string(c.g) + ", " +
                std::to_string(c.b) + ", " + std::to_string(c.a) + ")";
     }
     if (val.Is<ThemeTokenRef>()) {
-        auto token = val.Get<ThemeTokenRef>().value();
+        const auto token = val.Get<ThemeTokenRef>().value();
         return "cppui::theme::Tokens::" + token.tokenName;
     }
     return "\"\"";
 }
 
-static std::string FormatPropertyForEmit(const std::string& propName, const PropertyValue& val) {
+static auto formatPropertyForEmit(const std::string& propName, const PropertyValue& val) -> std::string {
     if (propName == "FontWeight") {
-        if (val.Is<int32_t>()) {
-            int32_t w = val.Get<int32_t>().value();
+        if (val.Is<std::int32_t>()) {
+            const std::int32_t w = val.Get<std::int32_t>().value();
             switch (w) {
                 case 100: return "cppui::text::FontWeight::Thin";
                 case 300: return "cppui::text::FontWeight::Light";
@@ -175,7 +180,7 @@ static std::string FormatPropertyForEmit(const std::string& propName, const Prop
         if (s == "Horizontal") return "cppui::layout::Orientation::Horizontal";
         return "cppui::layout::Orientation::Vertical";
     }
-    return FormatPropertyValue(val);
+    return formatPropertyValue(val);
 }
 
 struct NodeCollectInfo {
@@ -185,17 +190,17 @@ struct NodeCollectInfo {
     bool isMember = false;
 };
 
-static void CollectNodes(
-    const WidgetNode* node,
-    size_t& autoIndex,
+static auto collectNodes(
+    const WidgetNode* const node,
+    std::size_t& autoIndex,
     const CodegenOptions& options,
     std::vector<NodeCollectInfo>& outList
-) {
+) -> void {
     if (!node) return;
 
     NodeCollectInfo info;
     info.node = node;
-    std::string rawName = node->GetName();
+    const std::string& rawName = node->GetName();
 
     if (!rawName.empty()) {
         info.isMember = true;
@@ -208,38 +213,38 @@ static void CollectNodes(
 
     outList.push_back(info);
 
-    for (size_t i = 0; i < node->GetChildCount(); ++i) {
-        CollectNodes(node->GetChild(i), autoIndex, options, outList);
+    for (std::size_t i = 0; i < node->GetChildCount(); ++i) {
+        collectNodes(node->GetChild(i), autoIndex, options, outList);
     }
 }
 
 } // anonymous namespace
 
 struct FormClassEmitter::Impl {
-    std::string EmitDesignerHeaderInternal(
+    static auto emitDesignerHeaderInternal(
         const FormDocumentNode& document,
         const CodegenOptions& options,
-        SourceMap* outSourceMap
-    ) const {
+        SourceMap* const outSourceMap
+    ) -> std::string {
         std::ostringstream ss;
-        std::string baseClass = options.customBaseClass.empty() ? "cppui::app::Form" : options.customBaseClass;
-        std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
-        std::string designerClassName = className + "_Designer";
+        const std::string baseClass = options.customBaseClass.empty() ? "cppui::app::Form" : options.customBaseClass;
+        const std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
+        const std::string designerClassName = className + "_Designer";
 
-        // 收集所有節點
-        size_t autoIndex = 0;
+        // Collect all AST nodes in pre-order / 收集所有節點
+        std::size_t autoIndex = 0;
         std::vector<NodeCollectInfo> collected;
-        const WidgetNode* root = document.GetRoot();
+        const WidgetNode* const root = document.GetRoot();
         if (root) {
-            CollectNodes(root, autoIndex, options, collected);
+            collectNodes(root, autoIndex, options, collected);
         }
 
-        // 收集需要 include 的標頭檔與事件列表
+        // Collect required control headers and event bindings / 收集需要 include 的標頭檔與事件列表
         std::set<std::string> controlHeaders;
         std::vector<EventBindingDescriptor> allEventBindings;
 
         for (const auto& item : collected) {
-            NodeType type = item.node->GetType();
+            const NodeType type = item.node->GetType();
             switch (type) {
                 case NodeType::Canvas:                 controlHeaders.insert("ui/layout/Canvas.hpp"); break;
                 case NodeType::StackPanel:             controlHeaders.insert("ui/layout/StackPanel.hpp"); break;
@@ -273,7 +278,7 @@ struct FormClassEmitter::Impl {
             }
         }
 
-        // 發射標頭頂部
+        // Emit header preamble / 發射標頭頂部
         ss << "/**\n"
            << " * @file " << className << ".designer.hpp\n"
            << " * @brief DO NOT EDIT: Automatically generated by CPPUI Visual Form Designer.\n"
@@ -309,12 +314,12 @@ struct FormClassEmitter::Impl {
            << "    // 控制項成員指標 (Control Members)\n"
            << "    // =========================================================================\n";
 
-        size_t currentLine = 35; // 大約行數估算
+        std::size_t currentLine = 35; // Approximate line number estimate / 大約行數估算
 
-        // 發射成員指標
+        // Emit member pointers / 發射成員指標
         for (const auto& item : collected) {
             if (item.isMember) {
-                std::string cppType = GetWidgetCppType(item.node->GetType());
+                const std::string cppType = GetWidgetCppType(item.node->GetType());
                 ss << "    std::shared_ptr<" << cppType << "> " << item.memberName << ";\n";
 
                 if (outSourceMap) {
@@ -357,18 +362,18 @@ struct FormClassEmitter::Impl {
 
         ss << "};\n\n";
 
-        // 發射建構子與 InitializeComponent inline 實作
+        // Emit inline constructor and InitializeComponent / 發射建構子與 InitializeComponent inline 實作
         ss << "inline " << designerClassName << "::" << designerClassName << "() {\n"
            << "    // 呼叫 InitializeComponent 建立元件樹\n"
            << "}\n\n";
 
         ss << "inline void " << designerClassName << "::InitializeComponent() {\n";
 
-        // 設定表單基本屬性
+        // Configure form settings / 設定表單基本屬性
         const auto& settings = document.GetSettings();
-        ss << "    SetTitle(\"" << EscapeString(settings.title) << "\");\n";
-        ss << "    SetFormSize(" << static_cast<uint32_t>(settings.initialSize.width) << ", "
-           << static_cast<uint32_t>(settings.initialSize.height) << ");\n";
+        ss << "    SetTitle(\"" << escapeString(settings.title) << "\");\n";
+        ss << "    SetFormSize(" << static_cast<std::uint32_t>(settings.initialSize.width) << ", "
+           << static_cast<std::uint32_t>(settings.initialSize.height) << ");\n";
 
         if (settings.autoSize) {
             ss << "    SetAutoSize(true);\n";
@@ -378,9 +383,9 @@ struct FormClassEmitter::Impl {
         }
         ss << "\n";
 
-        // 1. 建立所有節點實例
+        // 1. Instantiate all widget nodes / 建立所有節點實例
         for (const auto& item : collected) {
-            std::string cppType = GetWidgetCppType(item.node->GetType());
+            const std::string cppType = GetWidgetCppType(item.node->GetType());
             if (item.isMember) {
                 ss << "    " << item.memberName << " = std::make_shared<" << cppType << ">();\n";
             } else {
@@ -389,12 +394,12 @@ struct FormClassEmitter::Impl {
         }
         ss << "\n";
 
-        // 2. 設定屬性
+        // 2. Apply properties, Grid definitions, attached properties, and events / 設定屬性
         for (const auto& item : collected) {
-            const auto* node = item.node;
-            NodeType type = node->GetType();
+            const auto* const node = item.node;
+            const NodeType type = node->GetType();
 
-            // 自身屬性
+            // Own properties / 自身屬性
             std::map<std::string, PropertyValue> sortedProps;
             for (const auto& kv : node->GetAllProperties()) {
                 sortedProps.insert(kv);
@@ -415,58 +420,58 @@ struct FormClassEmitter::Impl {
                     continue;
                 }
 
-                ss << "    " << item.varName << "->Set" << propName << "(" << FormatPropertyForEmit(propName, val) << ");\n";
+                ss << "    " << item.varName << "->Set" << propName << "(" << formatPropertyForEmit(propName, val) << ");\n";
             }
 
-            // Grid 定義
+            // Grid definitions / Grid 定義
             if (type == NodeType::Grid) {
                 for (const auto& rowDef : node->GetRowDefinitions()) {
                     const auto& len = rowDef.height;
                     if (len.type == cppui::layout::GridUnitType::Star) {
                         ss << "    " << item.varName << "->AddRowDefinition(cppui::layout::RowDefinition(cppui::layout::GridLength::Star("
-                           << FormatFloat(len.value) << ")));\n";
+                           << formatFloat(len.value) << ")));\n";
                     } else if (len.type == cppui::layout::GridUnitType::Auto) {
                         ss << "    " << item.varName << "->AddRowDefinition(cppui::layout::RowDefinition(cppui::layout::GridLength::Auto()));\n";
                     } else {
                         ss << "    " << item.varName << "->AddRowDefinition(cppui::layout::RowDefinition(cppui::layout::GridLength::Pixel("
-                           << FormatFloat(len.value) << ")));\n";
+                           << formatFloat(len.value) << ")));\n";
                     }
                 }
                 for (const auto& colDef : node->GetColumnDefinitions()) {
                     const auto& len = colDef.width;
                     if (len.type == cppui::layout::GridUnitType::Star) {
                         ss << "    " << item.varName << "->AddColumnDefinition(cppui::layout::ColumnDefinition(cppui::layout::GridLength::Star("
-                           << FormatFloat(len.value) << ")));\n";
+                           << formatFloat(len.value) << ")));\n";
                     } else if (len.type == cppui::layout::GridUnitType::Auto) {
                         ss << "    " << item.varName << "->AddColumnDefinition(cppui::layout::ColumnDefinition(cppui::layout::GridLength::Auto()));\n";
                     } else {
                         ss << "    " << item.varName << "->AddColumnDefinition(cppui::layout::ColumnDefinition(cppui::layout::GridLength::Pixel("
-                           << FormatFloat(len.value) << ")));\n";
+                           << formatFloat(len.value) << ")));\n";
                     }
                 }
             }
 
-            // 附加屬性
+            // Attached properties / 附加屬性
             for (const auto& kv : node->GetAllAttachedProperties()) {
                 const std::string& attName = kv.first;
                 const PropertyValue& val = kv.second;
 
-                if (attName == "Grid.Row" && val.Is<int32_t>()) {
-                    ss << "    cppui::layout::Grid::SetRow(*" << item.varName << ", " << val.Get<int32_t>().value() << ");\n";
-                } else if (attName == "Grid.Column" && val.Is<int32_t>()) {
-                    ss << "    cppui::layout::Grid::SetColumn(*" << item.varName << ", " << val.Get<int32_t>().value() << ");\n";
-                } else if (attName == "Grid.RowSpan" && val.Is<int32_t>()) {
-                    ss << "    cppui::layout::Grid::SetRowSpan(*" << item.varName << ", " << val.Get<int32_t>().value() << ");\n";
-                } else if (attName == "Grid.ColumnSpan" && val.Is<int32_t>()) {
-                    ss << "    cppui::layout::Grid::SetColumnSpan(*" << item.varName << ", " << val.Get<int32_t>().value() << ");\n";
+                if (attName == "Grid.Row" && val.Is<std::int32_t>()) {
+                    ss << "    cppui::layout::Grid::SetRow(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
+                } else if (attName == "Grid.Column" && val.Is<std::int32_t>()) {
+                    ss << "    cppui::layout::Grid::SetColumn(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
+                } else if (attName == "Grid.RowSpan" && val.Is<std::int32_t>()) {
+                    ss << "    cppui::layout::Grid::SetRowSpan(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
+                } else if (attName == "Grid.ColumnSpan" && val.Is<std::int32_t>()) {
+                    ss << "    cppui::layout::Grid::SetColumnSpan(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
                 } else if (attName == "Canvas.Left" && val.Is<double>()) {
-                    ss << "    cppui::layout::Canvas::SetLeft(*" << item.varName << ", " << FormatFloat(val.Get<double>().value()) << ");\n";
+                    ss << "    cppui::layout::Canvas::SetLeft(*" << item.varName << ", " << formatFloat(val.Get<double>().value()) << ");\n";
                 } else if (attName == "Canvas.Top" && val.Is<double>()) {
-                    ss << "    cppui::layout::Canvas::SetTop(*" << item.varName << ", " << FormatFloat(val.Get<double>().value()) << ");\n";
+                    ss << "    cppui::layout::Canvas::SetTop(*" << item.varName << ", " << formatFloat(val.Get<double>().value()) << ");\n";
                 }
             }
 
-            // 事件繫結
+            // Event bindings / 事件繫結
             for (const auto& ev : node->GetEventBindings()) {
                 if (ev.eventName == "Click") {
                     ss << "    " << item.varName << "->OnClick([this](const cppui::input::PointerEventArgs& e) {\n"
@@ -489,22 +494,22 @@ struct FormClassEmitter::Impl {
         }
         ss << "\n";
 
-        // 3. 建立階層父子關係
+        // 3. Assemble parent-child hierarchy / 建立階層父子關係
         std::map<const WidgetNode*, std::string> nodeToVar;
         for (const auto& item : collected) {
             nodeToVar[item.node] = item.varName;
         }
 
         for (const auto& item : collected) {
-            const auto* parentNode = item.node;
+            const auto* const parentNode = item.node;
             if (parentNode->GetChildCount() > 0) {
-                std::string parentVar = item.varName;
+                const std::string& parentVar = item.varName;
                 if (parentNode->GetType() == NodeType::Border) {
-                    const auto* childNode = parentNode->GetChild(0);
+                    const auto* const childNode = parentNode->GetChild(0);
                     ss << "    " << parentVar << "->SetChild(" << nodeToVar[childNode] << ");\n";
                 } else {
-                    for (size_t i = 0; i < parentNode->GetChildCount(); ++i) {
-                        const auto* childNode = parentNode->GetChild(i);
+                    for (std::size_t i = 0; i < parentNode->GetChildCount(); ++i) {
+                        const auto* const childNode = parentNode->GetChild(i);
                         ss << "    " << parentVar << "->AddChild(" << nodeToVar[childNode] << ");\n";
                     }
                 }
@@ -512,7 +517,7 @@ struct FormClassEmitter::Impl {
         }
         ss << "\n";
 
-        // 4. 掛載至 Form 客戶區 Content
+        // 4. Mount root to Form content / 掛載至 Form 客戶區 Content
         if (root) {
             ss << "    SetContent(" << nodeToVar[root] << ");\n";
         }
@@ -526,13 +531,13 @@ struct FormClassEmitter::Impl {
         return ss.str();
     }
 
-    std::string EmitUserHeaderInternal(
+    static auto emitUserHeaderInternal(
         const FormDocumentNode& document,
         const CodegenOptions& options
-    ) const {
+    ) -> std::string {
         std::ostringstream ss;
-        std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
-        std::string designerClassName = className + "_Designer";
+        const std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
+        const std::string designerClassName = className + "_Designer";
 
         ss << "/**\n"
            << " * @file " << className << ".hpp\n"
@@ -551,12 +556,12 @@ struct FormClassEmitter::Impl {
            << "    ~" << className << "() override = default;\n\n"
            << "protected:\n";
 
-        // 收集所有事件虛擬常式
-        size_t autoIdx = 0;
+        // Collect all virtual event handlers / 收集所有事件虛擬常式
+        std::size_t autoIdx = 0;
         std::vector<NodeCollectInfo> collected;
-        const WidgetNode* root = document.GetRoot();
+        const WidgetNode* const root = document.GetRoot();
         if (root) {
-            CollectNodes(root, autoIdx, options, collected);
+            collectNodes(root, autoIdx, options, collected);
         }
 
         for (const auto& item : collected) {
@@ -584,12 +589,12 @@ struct FormClassEmitter::Impl {
         return ss.str();
     }
 
-    std::string EmitUserSourceInternal(
+    static auto emitUserSourceInternal(
         const FormDocumentNode& document,
         const CodegenOptions& options
-    ) const {
+    ) -> std::string {
         std::ostringstream ss;
-        std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
+        const std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
 
         ss << "/**\n"
            << " * @file " << className << ".cpp\n"
@@ -605,12 +610,12 @@ struct FormClassEmitter::Impl {
            << "    InitializeComponent();\n"
            << "}\n\n";
 
-        // 收集並實作事件常式骨架
-        size_t autoIdx = 0;
+        // Collect and emit event handler skeletons / 收集並實作事件常式骨架
+        std::size_t autoIdx = 0;
         std::vector<NodeCollectInfo> collected;
-        const WidgetNode* root = document.GetRoot();
+        const WidgetNode* const root = document.GetRoot();
         if (root) {
-            CollectNodes(root, autoIdx, options, collected);
+            collectNodes(root, autoIdx, options, collected);
         }
 
         for (const auto& item : collected) {
@@ -654,28 +659,28 @@ struct FormClassEmitter::Impl {
 FormClassEmitter::FormClassEmitter() : m_impl(std::make_unique<Impl>()) {}
 FormClassEmitter::~FormClassEmitter() = default;
 FormClassEmitter::FormClassEmitter(FormClassEmitter&& other) noexcept = default;
-FormClassEmitter& FormClassEmitter::operator=(FormClassEmitter&& other) noexcept = default;
+auto FormClassEmitter::operator=(FormClassEmitter&& other) noexcept -> FormClassEmitter& = default;
 
-std::string FormClassEmitter::EmitDesignerHeader(
+auto FormClassEmitter::EmitDesignerHeader(
     const FormDocumentNode& document,
     const CodegenOptions& options,
-    SourceMap* outSourceMap
-) const {
-    return m_impl->EmitDesignerHeaderInternal(document, options, outSourceMap);
+    SourceMap* const outSourceMap
+) const -> std::string {
+    return m_impl->emitDesignerHeaderInternal(document, options, outSourceMap);
 }
 
-std::string FormClassEmitter::EmitUserHeader(
+auto FormClassEmitter::EmitUserHeader(
     const FormDocumentNode& document,
     const CodegenOptions& options
-) const {
-    return m_impl->EmitUserHeaderInternal(document, options);
+) const -> std::string {
+    return m_impl->emitUserHeaderInternal(document, options);
 }
 
-std::string FormClassEmitter::EmitUserSource(
+auto FormClassEmitter::EmitUserSource(
     const FormDocumentNode& document,
     const CodegenOptions& options
-) const {
-    return m_impl->EmitUserSourceInternal(document, options);
+) const -> std::string {
+    return m_impl->emitUserSourceInternal(document, options);
 }
 
 } // namespace codegen

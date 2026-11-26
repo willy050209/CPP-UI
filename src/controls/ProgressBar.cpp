@@ -1,12 +1,15 @@
+// filepath: src/controls/ProgressBar.cpp
 /**
  * @file ProgressBar.cpp
- * @brief 進度指示條控制項實作
+ * @brief Implementation of the ProgressBar control value clamping, step increments, and rendering.
+ *        進度指示條控制項實作。
  */
 
 #include "ui/controls/ProgressBar.hpp"
 #include "ui/theme/ThemeManager.hpp"
 #include "ui/theme/Theme.hpp"
 #include <algorithm>
+#include <utility>
 
 namespace cppui {
 namespace controls {
@@ -24,7 +27,7 @@ ProgressBar::ProgressBar() {
     m_hasExplicitBorder = false;
 }
 
-void ProgressBar::SetMinimum(float min) {
+auto ProgressBar::SetMinimum(const float min) -> void {
     m_minimum = min;
     if (m_maximum < m_minimum) {
         m_maximum = m_minimum;
@@ -32,7 +35,7 @@ void ProgressBar::SetMinimum(float min) {
     SetValue(m_value);
 }
 
-void ProgressBar::SetMaximum(float max) {
+auto ProgressBar::SetMaximum(const float max) -> void {
     m_maximum = max;
     if (m_minimum > m_maximum) {
         m_minimum = m_maximum;
@@ -40,8 +43,8 @@ void ProgressBar::SetMaximum(float max) {
     SetValue(m_value);
 }
 
-void ProgressBar::SetValue(float val) {
-    float clamped = compat::clamp(val, m_minimum, m_maximum);
+auto ProgressBar::SetValue(const float val) -> void {
+    const float clamped = compat::clamp(val, m_minimum, m_maximum);
     if (m_value != clamped) {
         m_value = clamped;
         InvalidateVisual();
@@ -51,15 +54,15 @@ void ProgressBar::SetValue(float val) {
     }
 }
 
-void ProgressBar::PerformStep() {
+auto ProgressBar::PerformStep() -> void {
     SetValue(m_value + m_step);
 }
 
-void ProgressBar::Increment(float val) {
+auto ProgressBar::Increment(const float val) -> void {
     SetValue(m_value + val);
 }
 
-void ProgressBar::SetOrientation(layout::Orientation orientation) {
+auto ProgressBar::SetOrientation(const layout::Orientation orientation) -> void {
     if (m_orientation != orientation) {
         m_orientation = orientation;
         InvalidateMeasure();
@@ -67,62 +70,63 @@ void ProgressBar::SetOrientation(layout::Orientation orientation) {
     }
 }
 
-void ProgressBar::SetIndeterminate(bool indeterminate) {
+auto ProgressBar::SetIndeterminate(const bool indeterminate) -> void {
     if (m_isIndeterminate != indeterminate) {
         m_isIndeterminate = indeterminate;
         InvalidateVisual();
     }
 }
 
-void ProgressBar::OnValueChanged(std::function<void(float)> handler) {
-    AddHandler(ValueChangedEvent, [this, handler](input::RoutedEventArgs&) {
+auto ProgressBar::OnValueChanged(std::function<void(float)> handler) -> void {
+    AddHandler(ValueChangedEvent, [this, handler = std::move(handler)](input::RoutedEventArgs&) -> void {
         handler(m_value);
     });
 }
 
-core::Size ProgressBar::MeasureOverride(core::Size availableSize) {
-    (void)availableSize;
+auto ProgressBar::MeasureOverride([[maybe_unused]] const core::Size availableSize) -> core::Size {
     if (m_orientation == layout::Orientation::Horizontal) {
         return InflateSize(core::Size(150.0f, 16.0f));
-    } else {
-        return InflateSize(core::Size(16.0f, 150.0f));
     }
+    return InflateSize(core::Size(16.0f, 150.0f));
 }
 
-void ProgressBar::OnRender(rendering::DrawingContext& dc) {
-    core::Rect bounds(core::Point(0, 0), GetRenderBounds().GetSize());
-    if (bounds.width <= 0.0f || bounds.height <= 0.0f) return;
+auto ProgressBar::OnRender(rendering::DrawingContext& dc) -> void {
+    const core::Rect bounds(core::Point(0.0f, 0.0f), GetRenderBounds().GetSize());
+    if (bounds.width <= 0.0f || bounds.height <= 0.0f) {
+        return;
+    }
 
-    // 繪製軌道底色
+    // Draw track background / 繪製軌道底色
     if (m_cornerRadius > 0.0f) {
         dc.DrawRoundedRectangle(bounds, m_cornerRadius, m_background);
     } else {
         dc.DrawRectangle(bounds, m_background);
     }
 
-    // 計算進度長度比例
-    float range = m_maximum - m_minimum;
-    float fraction = (range > 0.0f) ? compat::clamp((m_value - m_minimum) / range, 0.0f, 1.0f) : 0.0f;
+    // Compute progress fill ratio / 計算進度長度比例
+    const float range = m_maximum - m_minimum;
+    const float fraction = (range > 0.0f) ? compat::clamp((m_value - m_minimum) / range, 0.0f, 1.0f) : 0.0f;
 
     core::Rect fillRect;
     if (m_isIndeterminate) {
+        // Indeterminate marquee mode: render a centered 30% indicator bar
         // 未定跑馬燈狀態：在中間繪製 30% 長度的浮動進度區塊
         if (m_orientation == layout::Orientation::Horizontal) {
-            float barW = bounds.width * 0.3f;
-            float barX = (bounds.width - barW) * 0.5f;
+            const float barW = bounds.width * 0.3f;
+            const float barX = (bounds.width - barW) * 0.5f;
             fillRect = core::Rect(barX, bounds.y, barW, bounds.height);
         } else {
-            float barH = bounds.height * 0.3f;
-            float barY = (bounds.height - barH) * 0.5f;
+            const float barH = bounds.height * 0.3f;
+            const float barY = (bounds.height - barH) * 0.5f;
             fillRect = core::Rect(bounds.x, barY, bounds.width, barH);
         }
     } else {
         if (m_orientation == layout::Orientation::Horizontal) {
-            float fillW = bounds.width * fraction;
+            const float fillW = bounds.width * fraction;
             fillRect = core::Rect(bounds.x, bounds.y, fillW, bounds.height);
         } else {
-            float fillH = bounds.height * fraction;
-            float fillY = bounds.Bottom() - fillH;
+            const float fillH = bounds.height * fraction;
+            const float fillY = bounds.Bottom() - fillH;
             fillRect = core::Rect(bounds.x, fillY, bounds.width, fillH);
         }
     }
@@ -135,7 +139,7 @@ void ProgressBar::OnRender(rendering::DrawingContext& dc) {
         }
     }
 
-    // 繪製外框
+    // Draw outer border / 繪製外框
     if (m_borderBrush.a > 0 && m_borderThickness.top > 0.0f) {
         dc.DrawLine(core::Point(bounds.x, bounds.y), core::Point(bounds.Right(), bounds.y), m_borderBrush, m_borderThickness.top);
         dc.DrawLine(core::Point(bounds.x, bounds.Bottom()), core::Point(bounds.Right(), bounds.Bottom()), m_borderBrush, m_borderThickness.bottom);
@@ -144,7 +148,7 @@ void ProgressBar::OnRender(rendering::DrawingContext& dc) {
     }
 }
 
-void ProgressBar::ApplyTheme(const theme::Theme& theme) {
+auto ProgressBar::ApplyTheme(const theme::Theme& theme) -> void {
     Control::ApplyTheme(theme);
     if (!m_hasExplicitBackground) {
         m_background = core::Color(30, 35, 45, 255);

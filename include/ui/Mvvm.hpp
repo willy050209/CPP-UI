@@ -1,6 +1,8 @@
+// filepath: include/ui/Mvvm.hpp
 /**
  * @file Mvvm.hpp
- * @brief CPPUI MVVM 架構 (ViewModelBase, RelayCommand, ICommand) 聚合標頭檔
+ * @brief Umbrella header for the CPPUI MVVM architecture (ICommand, RelayCommand, and ViewModelBase).
+ *        CPPUI MVVM 架構 (ICommand、RelayCommand 與 ViewModelBase) 聚合標頭檔。
  */
 
 #pragma once

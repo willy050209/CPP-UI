@@ -1,41 +1,49 @@
+// filepath: src/designer/ast/WidgetNode.cpp
 /**
  * @file WidgetNode.cpp
- * @brief WidgetNode 控制項樹節點實作 (Impl 封裝與深常數性)
+ * @brief Implementation of WidgetNode AST tree node with Pimpl encapsulation and deep constness.
+ *        WidgetNode 控制項樹節點實作 (Impl 封裝與深常數性)。
  */
 
 #include "ui/designer/ast/WidgetNode.hpp"
 #include "ui/designer/ast/CardinalityValidator.hpp"
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <iomanip>
+#include <iterator>
 #include <random>
 #include <sstream>
-#include <iomanip>
+#include <utility>
 
 namespace cppui {
 namespace designer {
 
 namespace {
 
-std::string GenerateUuidV4() {
+static auto generateUuidV4() -> std::string {
     static std::random_device rd;
     static std::mt19937 gen(rd());
-    static std::uniform_int_distribution<uint32_t> dis(0, 0xFFFFFFFF);
+    static std::uniform_int_distribution<std::uint32_t> dis(0, 0xFFFFFFFF);
 
-    uint32_t data[4];
-    data[0] = dis(gen);
-    data[1] = dis(gen);
-    data[2] = dis(gen);
-    data[3] = dis(gen);
+    std::array<std::uint32_t, 4> data = {
+        dis(gen),
+        dis(gen),
+        dis(gen),
+        dis(gen)
+    };
 
-    // 設定 UUID v4 版本與變體
-    data[1] = (data[1] & 0xFFFF0FFF) | 0x00004000;
-    data[2] = (data[2] & 0x3FFFFFFF) | 0x80000000;
+    // Set UUID v4 version and variant bits / 設定 UUID v4 版本與變體
+    data[1] = (data[1] & 0xFFFF0FFFU) | 0x00004000U;
+    data[2] = (data[2] & 0x3FFFFFFFU) | 0x80000000U;
 
     std::ostringstream ss;
     ss << std::hex << std::setfill('0')
        << std::setw(8) << data[0] << "-"
-       << std::setw(4) << ((data[1] >> 16) & 0xFFFF) << "-"
-       << std::setw(4) << (data[1] & 0xFFFF) << "-"
-       << std::setw(4) << ((data[2] >> 16) & 0xFFFF) << "-"
-       << std::setw(4) << (data[2] & 0xFFFF)
+       << std::setw(4) << ((data[1] >> 16) & 0xFFFFU) << "-"
+       << std::setw(4) << (data[1] & 0xFFFFU) << "-"
+       << std::setw(4) << ((data[2] >> 16) & 0xFFFFU) << "-"
+       << std::setw(4) << (data[2] & 0xFFFFU)
        << std::setw(8) << data[3];
     return ss.str();
 }
@@ -58,152 +66,151 @@ struct WidgetNode::Impl {
     std::vector<EventBindingDescriptor> m_eventBindings;
     std::vector<DataBindingDescriptor> m_dataBindings;
 
-    Impl(NodeType type, std::string uuid, std::string name)
+    Impl(const NodeType type, std::string uuid, std::string name)
         : m_type(type), m_uuid(std::move(uuid)), m_name(std::move(name)) {}
 };
 
-WidgetNode::WidgetNode(NodeType type, std::string name)
-    : m_impl(std::make_unique<Impl>(type, GenerateUuidV4(), std::move(name))) {}
+WidgetNode::WidgetNode(const NodeType type, std::string name)
+    : m_impl(std::make_unique<Impl>(type, generateUuidV4(), std::move(name))) {}
 
-WidgetNode::WidgetNode(NodeType type, std::string uuid, std::string name)
+WidgetNode::WidgetNode(const NodeType type, std::string uuid, std::string name)
     : m_impl(std::make_unique<Impl>(type, std::move(uuid), std::move(name))) {}
 
 WidgetNode::~WidgetNode() = default;
 
 WidgetNode::WidgetNode(WidgetNode&& other) noexcept = default;
 
-WidgetNode& WidgetNode::operator=(WidgetNode&& other) noexcept = default;
+auto WidgetNode::operator=(WidgetNode&& other) noexcept -> WidgetNode& = default;
 
-NodeType WidgetNode::GetType() const noexcept {
+auto WidgetNode::GetType() const noexcept -> NodeType {
     return m_impl->m_type;
 }
 
-const std::string& WidgetNode::GetUuid() const noexcept {
+auto WidgetNode::GetUuid() const noexcept -> const std::string& {
     return m_impl->m_uuid;
 }
 
-const std::string& WidgetNode::GetName() const noexcept {
+auto WidgetNode::GetName() const noexcept -> const std::string& {
     return m_impl->m_name;
 }
 
-void WidgetNode::SetName(std::string name) {
+auto WidgetNode::SetName(std::string name) -> void {
     m_impl->m_name = std::move(name);
 }
 
-ContainerCategory WidgetNode::GetCategory() const noexcept {
+auto WidgetNode::GetCategory() const noexcept -> ContainerCategory {
     return GetContainerCategory(m_impl->m_type);
 }
 
-void WidgetNode::SetProperty(std::string name, PropertyValue value) {
+auto WidgetNode::SetProperty(std::string name, PropertyValue value) -> void {
     m_impl->m_properties[std::move(name)] = std::move(value);
 }
 
-compat::optional<PropertyValue> WidgetNode::GetProperty(compat::string_view name) const {
-    auto it = m_impl->m_properties.find(std::string(name));
+auto WidgetNode::GetProperty(const compat::string_view name) const -> compat::optional<PropertyValue> {
+    const auto it = m_impl->m_properties.find(std::string(name));
     if (it != m_impl->m_properties.end()) {
         return it->second;
     }
     return compat::nullopt;
 }
 
-bool WidgetNode::RemoveProperty(compat::string_view name) {
+auto WidgetNode::RemoveProperty(const compat::string_view name) -> bool {
     return m_impl->m_properties.erase(std::string(name)) > 0;
 }
 
-const std::unordered_map<std::string, PropertyValue>& WidgetNode::GetAllProperties() const noexcept {
+auto WidgetNode::GetAllProperties() const noexcept -> const std::unordered_map<std::string, PropertyValue>& {
     return m_impl->m_properties;
 }
 
-void WidgetNode::SetAttachedProperty(std::string name, PropertyValue value) {
+auto WidgetNode::SetAttachedProperty(std::string name, PropertyValue value) -> void {
     m_impl->m_attachedProperties[std::move(name)] = std::move(value);
 }
 
-compat::optional<PropertyValue> WidgetNode::GetAttachedProperty(compat::string_view name) const {
-    auto it = m_impl->m_attachedProperties.find(std::string(name));
+auto WidgetNode::GetAttachedProperty(const compat::string_view name) const -> compat::optional<PropertyValue> {
+    const auto it = m_impl->m_attachedProperties.find(std::string(name));
     if (it != m_impl->m_attachedProperties.end()) {
         return it->second;
     }
     return compat::nullopt;
 }
 
-bool WidgetNode::RemoveAttachedProperty(compat::string_view name) {
+auto WidgetNode::RemoveAttachedProperty(const compat::string_view name) -> bool {
     return m_impl->m_attachedProperties.erase(std::string(name)) > 0;
 }
 
-const std::unordered_map<std::string, PropertyValue>& WidgetNode::GetAllAttachedProperties() const noexcept {
+auto WidgetNode::GetAllAttachedProperties() const noexcept -> const std::unordered_map<std::string, PropertyValue>& {
     return m_impl->m_attachedProperties;
 }
 
-WidgetNode* WidgetNode::GetParent() noexcept {
+auto WidgetNode::GetParent() noexcept -> WidgetNode* {
     return m_impl->m_parent;
 }
 
-const WidgetNode* WidgetNode::GetParent() const noexcept {
+auto WidgetNode::GetParent() const noexcept -> const WidgetNode* {
     return m_impl->m_parent;
 }
 
-void WidgetNode::SetParent(WidgetNode* parent) noexcept {
+auto WidgetNode::SetParent(WidgetNode* const parent) noexcept -> void {
     m_impl->m_parent = parent;
 }
 
-size_t WidgetNode::GetChildCount() const noexcept {
+auto WidgetNode::GetChildCount() const noexcept -> std::size_t {
     return m_impl->m_children.size();
 }
 
-WidgetNode* WidgetNode::GetChild(size_t index) noexcept {
+auto WidgetNode::GetChild(const std::size_t index) noexcept -> WidgetNode* {
     if (index >= m_impl->m_children.size()) {
         return nullptr;
     }
     return m_impl->m_children[index].get();
 }
 
-const WidgetNode* WidgetNode::GetChild(size_t index) const noexcept {
+auto WidgetNode::GetChild(const std::size_t index) const noexcept -> const WidgetNode* {
     if (index >= m_impl->m_children.size()) {
         return nullptr;
     }
     return m_impl->m_children[index].get();
 }
 
-const std::vector<std::unique_ptr<WidgetNode>>& WidgetNode::GetChildren() const noexcept {
+auto WidgetNode::GetChildren() const noexcept -> const std::vector<std::unique_ptr<WidgetNode>>& {
     return m_impl->m_children;
 }
 
-compat::expected<void, DesignerError> WidgetNode::AddChild(std::unique_ptr<WidgetNode> child) {
+auto WidgetNode::AddChild(std::unique_ptr<WidgetNode> child) -> compat::expected<void, DesignerError> {
     if (!child) {
         DesignerError err;
         err.code = DesignerErrorCode::InvalidNode;
         err.message = "Child pointer cannot be null";
         return compat::unexpected(std::move(err));
     }
-    auto validation = CardinalityValidator::CanAddChild(*this, child->GetType());
-    if (!validation.has_value()) {
-        return validation;
-    }
-    child->SetParent(this);
-    m_impl->m_children.push_back(std::move(child));
-    return {};
+    return CardinalityValidator::CanAddChild(*this, child->GetType())
+        .transform([this, &child]() -> void {
+            child->SetParent(this);
+            m_impl->m_children.push_back(std::move(child));
+        });
 }
 
-compat::expected<void, DesignerError> WidgetNode::InsertChild(size_t index, std::unique_ptr<WidgetNode> child) {
+auto WidgetNode::InsertChild(std::size_t index, std::unique_ptr<WidgetNode> child) -> compat::expected<void, DesignerError> {
     if (!child) {
         DesignerError err;
         err.code = DesignerErrorCode::InvalidNode;
         err.message = "Child pointer cannot be null";
         return compat::unexpected(std::move(err));
     }
-    auto validation = CardinalityValidator::CanAddChild(*this, child->GetType());
-    if (!validation.has_value()) {
-        return validation;
-    }
-    if (index > m_impl->m_children.size()) {
-        index = m_impl->m_children.size();
-    }
-    child->SetParent(this);
-    m_impl->m_children.insert(m_impl->m_children.begin() + index, std::move(child));
-    return {};
+    return CardinalityValidator::CanAddChild(*this, child->GetType())
+        .transform([this, index, &child]() -> void {
+            const std::size_t clampedIndex = (index > m_impl->m_children.size())
+                ? m_impl->m_children.size()
+                : index;
+            child->SetParent(this);
+            m_impl->m_children.insert(
+                m_impl->m_children.begin() + static_cast<std::ptrdiff_t>(clampedIndex),
+                std::move(child)
+            );
+        });
 }
 
-compat::expected<std::unique_ptr<WidgetNode>, DesignerError> WidgetNode::RemoveChild(size_t index) {
+auto WidgetNode::RemoveChild(const std::size_t index) -> compat::expected<std::unique_ptr<WidgetNode>, DesignerError> {
     if (index >= m_impl->m_children.size()) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -212,15 +219,20 @@ compat::expected<std::unique_ptr<WidgetNode>, DesignerError> WidgetNode::RemoveC
     }
     auto node = std::move(m_impl->m_children[index]);
     node->SetParent(nullptr);
-    m_impl->m_children.erase(m_impl->m_children.begin() + index);
-    return std::move(node);
+    m_impl->m_children.erase(m_impl->m_children.begin() + static_cast<std::ptrdiff_t>(index));
+    return node;
 }
 
-compat::expected<std::unique_ptr<WidgetNode>, DesignerError> WidgetNode::RemoveChildByUuid(compat::string_view uuid) {
-    for (size_t i = 0; i < m_impl->m_children.size(); ++i) {
-        if (m_impl->m_children[i]->GetUuid() == uuid) {
-            return RemoveChild(i);
+auto WidgetNode::RemoveChildByUuid(const compat::string_view uuid) -> compat::expected<std::unique_ptr<WidgetNode>, DesignerError> {
+    const auto it = compat::ranges::find_if(
+        m_impl->m_children,
+        [uuid](const std::unique_ptr<WidgetNode>& child) noexcept -> bool {
+            return child->GetUuid() == uuid;
         }
+    );
+    if (it != m_impl->m_children.end()) {
+        const auto index = static_cast<std::size_t>(std::distance(m_impl->m_children.begin(), it));
+        return RemoveChild(index);
     }
     DesignerError err;
     err.code = DesignerErrorCode::NodeNotFound;
@@ -228,132 +240,152 @@ compat::expected<std::unique_ptr<WidgetNode>, DesignerError> WidgetNode::RemoveC
     return compat::unexpected(std::move(err));
 }
 
-compat::optional<size_t> WidgetNode::IndexOfChild(const WidgetNode* child) const noexcept {
+auto WidgetNode::IndexOfChild(const WidgetNode* const child) const noexcept -> compat::optional<std::size_t> {
     if (!child) {
         return compat::nullopt;
     }
-    for (size_t i = 0; i < m_impl->m_children.size(); ++i) {
-        if (m_impl->m_children[i].get() == child) {
-            return i;
+    const auto it = compat::ranges::find_if(
+        m_impl->m_children,
+        [child](const std::unique_ptr<WidgetNode>& entry) noexcept -> bool {
+            return entry.get() == child;
         }
+    );
+    if (it != m_impl->m_children.end()) {
+        return static_cast<std::size_t>(std::distance(m_impl->m_children.begin(), it));
     }
     return compat::nullopt;
 }
 
-const std::vector<layout::RowDefinition>& WidgetNode::GetRowDefinitions() const noexcept {
+auto WidgetNode::GetRowDefinitions() const noexcept -> const std::vector<layout::RowDefinition>& {
     return m_impl->m_rowDefinitions;
 }
 
-void WidgetNode::SetRowDefinitions(std::vector<layout::RowDefinition> defs) {
+auto WidgetNode::SetRowDefinitions(std::vector<layout::RowDefinition> defs) -> void {
     m_impl->m_rowDefinitions = std::move(defs);
 }
 
-const std::vector<layout::ColumnDefinition>& WidgetNode::GetColumnDefinitions() const noexcept {
+auto WidgetNode::GetColumnDefinitions() const noexcept -> const std::vector<layout::ColumnDefinition>& {
     return m_impl->m_columnDefinitions;
 }
 
-void WidgetNode::SetColumnDefinitions(std::vector<layout::ColumnDefinition> defs) {
+auto WidgetNode::SetColumnDefinitions(std::vector<layout::ColumnDefinition> defs) -> void {
     m_impl->m_columnDefinitions = std::move(defs);
 }
 
-const std::vector<EventBindingDescriptor>& WidgetNode::GetEventBindings() const noexcept {
+auto WidgetNode::GetEventBindings() const noexcept -> const std::vector<EventBindingDescriptor>& {
     return m_impl->m_eventBindings;
 }
 
-void WidgetNode::AddEventBinding(EventBindingDescriptor binding) {
-    for (auto& b : m_impl->m_eventBindings) {
-        if (b.eventName == binding.eventName) {
-            b = std::move(binding);
-            return;
+auto WidgetNode::AddEventBinding(EventBindingDescriptor binding) -> void {
+    const auto it = compat::ranges::find_if(
+        m_impl->m_eventBindings,
+        [&binding](const EventBindingDescriptor& entry) noexcept -> bool {
+            return entry.eventName == binding.eventName;
         }
+    );
+    if (it != m_impl->m_eventBindings.end()) {
+        *it = std::move(binding);
+        return;
     }
     m_impl->m_eventBindings.push_back(std::move(binding));
 }
 
-bool WidgetNode::RemoveEventBinding(compat::string_view eventName) {
-    for (auto it = m_impl->m_eventBindings.begin(); it != m_impl->m_eventBindings.end(); ++it) {
-        if (it->eventName == eventName) {
-            m_impl->m_eventBindings.erase(it);
-            return true;
+auto WidgetNode::RemoveEventBinding(const compat::string_view eventName) -> bool {
+    const auto it = compat::ranges::find_if(
+        m_impl->m_eventBindings,
+        [eventName](const EventBindingDescriptor& entry) noexcept -> bool {
+            return entry.eventName == eventName;
         }
+    );
+    if (it != m_impl->m_eventBindings.end()) {
+        m_impl->m_eventBindings.erase(it);
+        return true;
     }
     return false;
 }
 
-const std::vector<DataBindingDescriptor>& WidgetNode::GetDataBindings() const noexcept {
+auto WidgetNode::GetDataBindings() const noexcept -> const std::vector<DataBindingDescriptor>& {
     return m_impl->m_dataBindings;
 }
 
-void WidgetNode::AddDataBinding(DataBindingDescriptor binding) {
-    for (auto& b : m_impl->m_dataBindings) {
-        if (b.propertyName == binding.propertyName) {
-            b = std::move(binding);
-            return;
+auto WidgetNode::AddDataBinding(DataBindingDescriptor binding) -> void {
+    const auto it = compat::ranges::find_if(
+        m_impl->m_dataBindings,
+        [&binding](const DataBindingDescriptor& entry) noexcept -> bool {
+            return entry.propertyName == binding.propertyName;
         }
+    );
+    if (it != m_impl->m_dataBindings.end()) {
+        *it = std::move(binding);
+        return;
     }
     m_impl->m_dataBindings.push_back(std::move(binding));
 }
 
-bool WidgetNode::RemoveDataBinding(compat::string_view propertyName) {
-    for (auto it = m_impl->m_dataBindings.begin(); it != m_impl->m_dataBindings.end(); ++it) {
-        if (it->propertyName == propertyName) {
-            m_impl->m_dataBindings.erase(it);
-            return true;
+auto WidgetNode::RemoveDataBinding(const compat::string_view propertyName) -> bool {
+    const auto it = compat::ranges::find_if(
+        m_impl->m_dataBindings,
+        [propertyName](const DataBindingDescriptor& entry) noexcept -> bool {
+            return entry.propertyName == propertyName;
         }
+    );
+    if (it != m_impl->m_dataBindings.end()) {
+        m_impl->m_dataBindings.erase(it);
+        return true;
     }
     return false;
 }
 
-WidgetNode* WidgetNode::FindByUuid(compat::string_view uuid) noexcept {
+auto WidgetNode::FindByUuid(const compat::string_view uuid) noexcept -> WidgetNode* {
     if (m_impl->m_uuid == uuid) {
         return this;
     }
     for (auto& child : m_impl->m_children) {
-        if (auto found = child->FindByUuid(uuid)) {
+        if (auto* const found = child->FindByUuid(uuid)) {
             return found;
         }
     }
     return nullptr;
 }
 
-const WidgetNode* WidgetNode::FindByUuid(compat::string_view uuid) const noexcept {
+auto WidgetNode::FindByUuid(const compat::string_view uuid) const noexcept -> const WidgetNode* {
     if (m_impl->m_uuid == uuid) {
         return this;
     }
     for (const auto& child : m_impl->m_children) {
-        if (const auto found = child->FindByUuid(uuid)) {
+        if (const auto* const found = child->FindByUuid(uuid)) {
             return found;
         }
     }
     return nullptr;
 }
 
-WidgetNode* WidgetNode::FindByName(compat::string_view name) noexcept {
+auto WidgetNode::FindByName(const compat::string_view name) noexcept -> WidgetNode* {
     if (m_impl->m_name == name) {
         return this;
     }
     for (auto& child : m_impl->m_children) {
-        if (auto found = child->FindByName(name)) {
+        if (auto* const found = child->FindByName(name)) {
             return found;
         }
     }
     return nullptr;
 }
 
-const WidgetNode* WidgetNode::FindByName(compat::string_view name) const noexcept {
+auto WidgetNode::FindByName(const compat::string_view name) const noexcept -> const WidgetNode* {
     if (m_impl->m_name == name) {
         return this;
     }
     for (const auto& child : m_impl->m_children) {
-        if (const auto found = child->FindByName(name)) {
+        if (const auto* const found = child->FindByName(name)) {
             return found;
         }
     }
     return nullptr;
 }
 
-std::unique_ptr<WidgetNode> WidgetNode::Clone(bool generateNewUuids) const {
-    std::string newUuid = generateNewUuids ? GenerateUuidV4() : m_impl->m_uuid;
+auto WidgetNode::Clone(const bool generateNewUuids) const -> std::unique_ptr<WidgetNode> {
+    std::string newUuid = generateNewUuids ? generateUuidV4() : m_impl->m_uuid;
     auto clone = std::make_unique<WidgetNode>(m_impl->m_type, std::move(newUuid), m_impl->m_name);
 
     clone->m_impl->m_properties = m_impl->m_properties;

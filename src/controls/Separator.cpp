@@ -1,6 +1,8 @@
+// filepath: src/controls/Separator.cpp
 /**
  * @file Separator.cpp
- * @brief 分隔線控制項實作
+ * @brief Implementation of the Separator divider control.
+ *        分隔線控制項實作。
  */
 
 #include "ui/controls/Separator.hpp"
@@ -19,14 +21,14 @@ Separator::Separator() {
     SetMargin(core::Thickness(0.0f, 4.0f, 0.0f, 4.0f));
 }
 
-Separator::Separator(layout::Orientation orientation) : Separator() {
+Separator::Separator(const layout::Orientation orientation) : Separator() {
     m_orientation = orientation;
     if (orientation == layout::Orientation::Vertical) {
         SetMargin(core::Thickness(4.0f, 0.0f, 4.0f, 0.0f));
     }
 }
 
-void Separator::SetOrientation(layout::Orientation orientation) {
+auto Separator::SetOrientation(const layout::Orientation orientation) -> void {
     if (m_orientation != orientation) {
         m_orientation = orientation;
         InvalidateMeasure();
@@ -34,7 +36,7 @@ void Separator::SetOrientation(layout::Orientation orientation) {
     }
 }
 
-void Separator::SetThickness(float thickness) {
+auto Separator::SetThickness(const float thickness) -> void {
     if (thickness < 0.0f) {
         throw std::invalid_argument("Separator::SetThickness: thickness cannot be negative.");
     }
@@ -45,34 +47,34 @@ void Separator::SetThickness(float thickness) {
     }
 }
 
-void Separator::SetLineColor(core::Color color) {
+auto Separator::SetLineColor(const core::Color color) -> void {
     m_lineColor = color;
     m_hasExplicitLineColor = true;
     InvalidateVisual();
 }
 
-core::Size Separator::MeasureOverride(core::Size availableSize) {
-    (void)availableSize;
+auto Separator::MeasureOverride([[maybe_unused]] const core::Size availableSize) -> core::Size {
     if (m_orientation == layout::Orientation::Horizontal) {
         return core::Size(0.0f, m_thickness);
-    } else {
-        return core::Size(m_thickness, 0.0f);
     }
+    return core::Size(m_thickness, 0.0f);
 }
 
-void Separator::OnRender(rendering::DrawingContext& dc) {
-    core::Rect bounds(core::Point(0, 0), GetRenderBounds().GetSize());
+auto Separator::OnRender(rendering::DrawingContext& dc) -> void {
+    const core::Rect bounds(core::Point(0.0f, 0.0f), GetRenderBounds().GetSize());
     if (bounds.width <= 0.0f || bounds.height <= 0.0f) {
         return;
     }
 
-    core::Color drawColor = m_hasExplicitLineColor ? m_lineColor : theme::ThemeManager::Get().GetCurrentTheme().Colors().controlBorder;
+    const core::Color drawColor = m_hasExplicitLineColor
+        ? m_lineColor
+        : theme::ThemeManager::Get().GetCurrentTheme().Colors().controlBorder;
 
     if (m_orientation == layout::Orientation::Horizontal) {
-        float y = bounds.y + (bounds.height - m_thickness) * 0.5f;
+        const float y = bounds.y + (bounds.height - m_thickness) * 0.5f;
         dc.DrawRectangle(core::Rect(bounds.x, y, bounds.width, m_thickness), drawColor);
     } else {
-        float x = bounds.x + (bounds.width - m_thickness) * 0.5f;
+        const float x = bounds.x + (bounds.width - m_thickness) * 0.5f;
         dc.DrawRectangle(core::Rect(x, bounds.y, m_thickness, bounds.height), drawColor);
     }
 }

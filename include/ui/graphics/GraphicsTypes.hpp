@@ -1,6 +1,8 @@
+// filepath: include/ui/graphics/GraphicsTypes.hpp
 /**
  * @file GraphicsTypes.hpp
- * @brief GDI+ 風格現代圖形子系統列舉型別定義
+ * @brief Enumerations for the GDI+-style modern 2D graphics subsystem.
+ *        GDI+ 風格現代圖形子系統列舉型別定義。
  */
 
 #pragma once
@@ -10,10 +12,9 @@
 namespace cppui {
 namespace graphics {
 
-/// <summary>
-/// 線條虛線樣式列舉 (DashStyle)
-/// </summary>
-enum class DashStyle : uint8_t {
+// Line dash pattern styles (DashStyle)
+// 線條虛線樣式列舉 (DashStyle)
+enum class DashStyle : std::uint8_t {
     Solid = 0,
     Dash = 1,
     Dot = 2,
@@ -22,10 +23,9 @@ enum class DashStyle : uint8_t {
     Custom = 5
 };
 
-/// <summary>
-/// 線段端點樣式列舉 (LineCap)
-/// </summary>
-enum class LineCap : uint8_t {
+// Line endpoint cap styles (LineCap)
+// 線段端點樣式列舉 (LineCap)
+enum class LineCap : std::uint8_t {
     Flat = 0,
     Square = 1,
     Round = 2,
@@ -37,28 +37,25 @@ enum class LineCap : uint8_t {
     ArrowAnchor = 0x14
 };
 
-/// <summary>
-/// 線段轉角連接樣式列舉 (LineJoin)
-/// </summary>
-enum class LineJoin : uint8_t {
+// Line segment corner join styles (LineJoin)
+// 線段轉角連接樣式列舉 (LineJoin)
+enum class LineJoin : std::uint8_t {
     Miter = 0,
     Bevel = 1,
     Round = 2,
     MiterClipped = 3
 };
 
-/// <summary>
-/// 封閉幾何路徑填色模式列舉 (FillMode)
-/// </summary>
-enum class FillMode : uint8_t {
+// Closed path interior fill rules (FillMode)
+// 封閉幾何路徑填色模式列舉 (FillMode)
+enum class FillMode : std::uint8_t {
     Alternate = 0,
     Winding = 1
 };
 
-/// <summary>
-/// 平滑化反鋸齒模式列舉 (SmoothingMode)
-/// </summary>
-enum class SmoothingMode : uint8_t {
+// Anti-aliasing and smoothing modes (SmoothingMode)
+// 平滑化反鋸齒模式列舉 (SmoothingMode)
+enum class SmoothingMode : std::uint8_t {
     Default = 0,
     HighSpeed = 1,
     HighQuality = 2,
@@ -66,10 +63,9 @@ enum class SmoothingMode : uint8_t {
     AntiAlias = 4
 };
 
-/// <summary>
-/// 影像縮放插值模式列舉 (InterpolationMode)
-/// </summary>
-enum class InterpolationMode : uint8_t {
+// Image scaling interpolation modes (InterpolationMode)
+// 影像縮放插值模式列舉 (InterpolationMode)
+enum class InterpolationMode : std::uint8_t {
     Default = 0,
     Low = 1,
     High = 2,
@@ -80,20 +76,18 @@ enum class InterpolationMode : uint8_t {
     HighQualityBicubic = 7
 };
 
-/// <summary>
-/// 像素資料格式列舉 (PixelFormat)
-/// </summary>
-enum class PixelFormat : uint8_t {
+// Pixel buffer formats (PixelFormat)
+// 像素資料格式列舉 (PixelFormat)
+enum class PixelFormat : std::uint8_t {
     Format32bppArgb = 0,
     Format32bppRgb = 1,
     Format24bppRgb = 2,
     Format8bppIndexed = 3
 };
 
-/// <summary>
-/// PictureBox 圖片呈現模式列舉 (PictureBoxSizeMode)
-/// </summary>
-enum class PictureBoxSizeMode : uint8_t {
+// PictureBox image sizing modes (PictureBoxSizeMode)
+// PictureBox 圖片呈現模式列舉 (PictureBoxSizeMode)
+enum class PictureBoxSizeMode : std::uint8_t {
     Normal = 0,
     StretchImage = 1,
     AutoSize = 2,
@@ -101,19 +95,17 @@ enum class PictureBoxSizeMode : uint8_t {
     Zoom = 4
 };
 
-/// <summary>
-/// 畫刷具體類型列舉 (BrushType)
-/// </summary>
-enum class BrushType : uint8_t {
+// Concrete brush types (BrushType)
+// 畫刷具體類型列舉 (BrushType)
+enum class BrushType : std::uint8_t {
     SolidColor = 0,
     LinearGradient = 1,
     Texture = 2
 };
 
-/// <summary>
-/// 影像旋轉與翻轉類型列舉 (RotateFlipType)
-/// </summary>
-enum class RotateFlipType : uint8_t {
+// Image rotation and flipping transformations (RotateFlipType)
+// 影像旋轉與翻轉類型列舉 (RotateFlipType)
+enum class RotateFlipType : std::uint8_t {
     RotateNoneFlipNone = 0,
     Rotate90FlipNone = 1,
     Rotate180FlipNone = 2,
@@ -123,16 +115,15 @@ enum class RotateFlipType : uint8_t {
     RotateNoneFlipXY = 6
 };
 
-/// <summary>
-/// 影像編碼與檔案儲存格式列舉 (ImageFormat)
-/// </summary>
-enum class ImageFormat : uint8_t {
-    Auto = 0,   // 依副檔名自動推斷格式
-    Bmp  = 1,   // Windows 點陣圖 (*.bmp)
+// Image encoding and file storage formats (ImageFormat)
+// 影像編碼與檔案儲存格式列舉 (ImageFormat)
+enum class ImageFormat : std::uint8_t {
+    Auto = 0,   // Deduce format from file extension / 依副檔名自動推斷格式
+    Bmp  = 1,   // Windows Bitmap (*.bmp) / Windows 點陣圖 (*.bmp)
     Png  = 2,   // Portable Network Graphics (*.png)
     Jpeg = 3,   // JPEG / JPG (*.jpg, *.jpeg)
     Gif  = 4,   // Graphics Interchange Format (*.gif)
-    Webp = 5,   // WebP 影像格式 (*.webp)
+    Webp = 5,   // WebP image format (*.webp) / WebP 影像格式 (*.webp)
     Heif = 6,   // High Efficiency Image File Format (*.heic, *.heif)
     Tiff = 7    // Tagged Image File Format (*.tif, *.tiff)
 };

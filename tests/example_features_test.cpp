@@ -1,33 +1,43 @@
+// filepath: tests/example_features_test.cpp
 /**
  * @file example_features_test.cpp
- * @brief 平台切換 (強制 Skia)、非同步事件 (Dispatcher) 與心臟線漸層繪圖全自動單元測試
+ * @brief Automated unit tests for platform switching (forced Skia), async Dispatcher
+ *        execution, cardioid geometry path math, and linear gradient rasterization.
+ *        平台切換 (強制 Skia)、非同步事件 (Dispatcher) 與心臟線漸層繪圖全自動單元測試。
  */
 
 #include "compat/Compat.hpp"
-#include "ui/app/Application.hpp"
 #include "ui/app/AppBuilder.hpp"
+#include "ui/app/Application.hpp"
 #include "ui/app/Form.hpp"
 #include "ui/controls/PictureBox.hpp"
+#include "ui/graphics/Brush.hpp"
+#include "ui/graphics/Colors.hpp"
 #include "ui/graphics/Graphics.hpp"
 #include "ui/graphics/GraphicsPath.hpp"
-#include "ui/graphics/Brush.hpp"
 #include "ui/graphics/Pen.hpp"
-#include "ui/graphics/Colors.hpp"
 #include "ui/reactive/Signal.hpp"
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
 #include <thread>
 #include <vector>
-#include <atomic>
-#include <stdexcept>
-#include <chrono>
 
 namespace {
 
 constexpr float PI = 3.14159265358979323846f;
 
-// 測試用 Form
-class DummyTestForm : public cppui::app::Form {
+/// <summary>
+/// Test Form subclass for validating instantiation and properties under Skia backend.
+/// 測試用 Form 衍生類別，用於驗證 Skia 後端下之實例化與屬性讀寫。
+/// </summary>
+class DummyTestForm final : public cppui::app::Form {
 public:
     DummyTestForm() {
         SetTitle("Dummy Test Form");
@@ -35,133 +45,154 @@ public:
     }
 };
 
-class AutoCloseTestForm : public cppui::app::Form {
+/// <summary>
+/// Test Form subclass that closes immediately upon OnShown.
+/// 測試用 Form 衍生類別，於顯示時自動關閉視窗。
+/// </summary>
+class AutoCloseTestForm final : public cppui::app::Form {
 public:
     AutoCloseTestForm() {
         SetTitle("Auto Close Test Form");
         SetFormSize(200, 200);
     }
-    void OnShown() override {
+
+    auto OnShown() -> void override {
         cppui::app::Form::OnShown();
         Close();
     }
 };
 
-// =============================================================================
-// 1. 平台切換與強制 Skia 後端測試
-// =============================================================================
-
-static void TestPlatformSwitchForcedSkia() {
-    using namespace cppui::app;
+/// <summary>
+/// 1. Verifies forced Skia/Win32 platform backend switching and AppBuilder chaining.
+/// 1. 驗證平台切換 (強制使用 Skia) 與 AppBuilder 鏈式配置。
+/// </summary>
+static auto TestPlatformSwitchForcedSkia() -> void {
+    namespace app = cppui::app;
     compat::println("[Test] 測試 1: 平台切換 (強制使用 Skia) 與 AppBuilder 配置...");
 
+    // Save original backend
     // 保存原後端
-    PlatformBackend original = Application::GetPlatformBackend();
+    const app::PlatformBackend original = app::Application::GetPlatformBackend();
 
+    // Explicitly switch to Skia
     // 顯式切換為 Skia
-    Application::SetPlatformBackend(PlatformBackend::Skia);
-    assert(Application::GetPlatformBackend() == PlatformBackend::Skia);
+    app::Application::SetPlatformBackend(app::PlatformBackend::Skia);
+    assert(app::Application::GetPlatformBackend() == app::PlatformBackend::Skia);
 
+    // Explicitly switch back to Win32
     // 顯式切換回 Win32
-    Application::SetPlatformBackend(PlatformBackend::Win32);
-    assert(Application::GetPlatformBackend() == PlatformBackend::Win32);
+    app::Application::SetPlatformBackend(app::PlatformBackend::Win32);
+    assert(app::Application::GetPlatformBackend() == app::PlatformBackend::Win32);
 
+    // Test AppBuilder::UseSkia() chaining
     // 測試 AppBuilder::UseSkia() 鏈式調用
-    auto builder = Application::CreateBuilder();
+    auto builder = app::Application::CreateBuilder();
     builder.UseSkia();
-    auto host = builder.Build();
-    assert(Application::GetPlatformBackend() == PlatformBackend::Skia);
+    [[maybe_unused]] auto host = builder.Build();
+    assert(app::Application::GetPlatformBackend() == app::PlatformBackend::Skia);
 
+    // Verify Form instantiation and property access under forced Skia backend
     // 測試在強制 Skia 後端下 Form 實例化與屬性存取
-    auto form = std::make_shared<DummyTestForm>();
+    [[maybe_unused]] const auto form = std::make_shared<DummyTestForm>();
     assert(form->GetTitle() == "Dummy Test Form");
     assert(form->GetFormSize().width == 400.0f);
     assert(form->GetFormSize().height == 300.0f);
 
+    // Test AppBuilder::UseWin32() restoration
     // 測試 AppBuilder::UseWin32() 復原
-    auto builder2 = Application::CreateBuilder();
+    auto builder2 = app::Application::CreateBuilder();
     builder2.UseWin32();
-    auto host2 = builder2.Build();
-    assert(Application::GetPlatformBackend() == PlatformBackend::Win32);
+    [[maybe_unused]] auto host2 = builder2.Build();
+    assert(app::Application::GetPlatformBackend() == app::PlatformBackend::Win32);
 
-    // 測試 AppHost::Run<TForm>() 在未於 Services 預先註冊時能自動原地建構並成功運行 (防止 form cannot be null 例外)
-    auto autoBuilder = Application::CreateBuilder();
+    // Test AppHost::Run<TForm>() auto-construction when not pre-registered in Services
+    // 測試 AppHost::Run<TForm>() 在未於 Services 預先註冊時能自動原地建構並成功運行
+    auto autoBuilder = app::Application::CreateBuilder();
     auto autoHost = autoBuilder.Build();
-    int32_t exitCode = autoHost.Run<AutoCloseTestForm>();
+    [[maybe_unused]] const std::int32_t exitCode = autoHost.Run<AutoCloseTestForm>();
     assert(exitCode == 0);
-    (void)exitCode;
 
+    // Restore original backend
     // 復原環境
-    Application::SetPlatformBackend(original);
+    app::Application::SetPlatformBackend(original);
     compat::println("  ✔ 平台切換 (強制使用 Skia) 與 AppHost 自動建構驗證通過！");
 }
 
-// =============================================================================
-// 2. 非同步事件與 Dispatcher 調度測試
-// =============================================================================
-
-static void TestAsyncEventsAndDispatcher() {
-    using namespace cppui::app;
-    using namespace cppui::reactive;
+/// <summary>
+/// 2. Verifies async Dispatcher posting, thread affinity checks, Signal dispatch, and high-concurrency stress.
+/// 2. 驗證非同步事件調度、執行緒親和性、Signal 跨執行緒更新與高壓並發投遞。
+/// </summary>
+static auto TestAsyncEventsAndDispatcher() -> void {
+    namespace app = cppui::app;
+    namespace reactive = cppui::reactive;
     compat::println("[Test] 測試 2: 非同步事件調度、執行緒親和性與高壓並發投遞...");
 
+    // Verify main thread CheckAccess
     // 驗證主執行緒 CheckAccess
-    assert(Application::CheckAccess() == true);
+    assert(app::Application::CheckAccess() == true);
 
+    // Verify background thread CheckAccess returns false
     // 驗證背景執行緒 CheckAccess 為 false
     std::atomic<bool> workerCheckedAccess{true};
-    std::thread checkThread([&]() {
-        workerCheckedAccess = Application::CheckAccess();
+    std::thread checkThread([&]() -> void {
+        workerCheckedAccess = app::Application::CheckAccess();
     });
     checkThread.join();
     assert(workerCheckedAccess == false);
 
+    // Verify single async event post
     // 驗證單次非同步事件投遞
     std::atomic<bool> taskExecuted{false};
-    std::thread worker1([&]() {
-        Application::Post([&]() {
+    std::thread worker1([&]() -> void {
+        app::Application::Post([&]() -> void {
             taskExecuted = true;
         });
     });
     worker1.join();
 
-    assert(taskExecuted == false); // 尚未 Drain
-    Application::DoEvents();
+    // Not drained yet
+    // 尚未 Drain
+    assert(taskExecuted == false);
+    app::Application::DoEvents();
     assert(taskExecuted == true);
 
+    // Verify cross-thread Reactive Signal safe updates
     // 驗證 Reactive Signal 跨執行緒安全更新
-    Signal<int32_t> counterSignal{0};
-    std::atomic<int32_t> observedValue{0};
+    reactive::Signal<std::int32_t> counterSignal{0};
+    std::atomic<std::int32_t> observedValue{0};
 
-    counterSignal.Subscribe([&](int32_t val) {
-        assert(Application::CheckAccess() == true); // 訂閱者必須於主執行緒觸發
+    counterSignal.Subscribe([&](const std::int32_t val) -> void {
+        // Subscriber must execute on main thread
+        // 訂閱者必須於主執行緒觸發
+        assert(app::Application::CheckAccess() == true);
         observedValue = val;
     });
 
-    std::thread worker2([&]() {
-        for (int32_t i = 1; i <= 5; ++i) {
-            Application::Post([&counterSignal, i]() {
+    std::thread worker2([&]() -> void {
+        for (std::int32_t i = 1; i <= 5; ++i) {
+            app::Application::Post([&counterSignal, i]() -> void {
                 counterSignal = i;
             });
         }
     });
     worker2.join();
 
-    Application::DoEvents();
+    app::Application::DoEvents();
     assert(counterSignal.Get() == 5);
     assert(observedValue == 5);
 
+    // High-concurrency stress test: 10 background threads posting simultaneously
     // 高壓並發測試：10 個背景執行緒同時向 Application::Post 投遞任務
-    static constexpr size_t THREAD_COUNT = 10;
-    static constexpr size_t TASKS_PER_THREAD = 20;
-    std::atomic<size_t> totalTasksProcessed{0};
+    static constexpr std::size_t THREAD_COUNT = 10;
+    static constexpr std::size_t TASKS_PER_THREAD = 20;
+    std::atomic<std::size_t> totalTasksProcessed{0};
     std::vector<std::thread> threadPool;
     threadPool.reserve(THREAD_COUNT);
 
-    for (size_t t = 0; t < THREAD_COUNT; ++t) {
-        threadPool.emplace_back([&totalTasksProcessed]() {
-            for (size_t k = 0; k < TASKS_PER_THREAD; ++k) {
-                Application::Post([&totalTasksProcessed]() {
+    for (std::size_t t = 0; t < THREAD_COUNT; ++t) {
+        threadPool.emplace_back([&totalTasksProcessed]() -> void {
+            for (std::size_t k = 0; k < TASKS_PER_THREAD; ++k) {
+                app::Application::Post([&totalTasksProcessed]() -> void {
                     totalTasksProcessed++;
                 });
             }
@@ -169,188 +200,199 @@ static void TestAsyncEventsAndDispatcher() {
     }
 
     for (auto& th : threadPool) {
-        if (th.joinable()) th.join();
+        if (th.joinable()) {
+            th.join();
+        }
     }
 
-    Application::DoEvents();
+    app::Application::DoEvents();
     assert(totalTasksProcessed.load() == THREAD_COUNT * TASKS_PER_THREAD);
 
+    // Contract guard: empty action must throw std::invalid_argument
     // 契約防禦：傳入空 action 應擲出 std::invalid_argument
-    bool caughtNullPost = false;
+    [[maybe_unused]] bool caughtNullPost = false;
     try {
-        std::function<void()> emptyFunc;
-        Application::Post(emptyFunc);
+        const std::function<void()> emptyFunc;
+        app::Application::Post(emptyFunc);
     } catch (const std::invalid_argument&) {
         caughtNullPost = true;
     }
     assert(caughtNullPost);
-    (void)caughtNullPost;
 
-    compat::println("  ✔ 非同步事件調度、Signal 綁定與並發高壓測試 ({} 任務) 驗證通過！",
-                    THREAD_COUNT * TASKS_PER_THREAD);
+    compat::println(
+        "  ✔ 非同步事件調度、Signal 綁定與並發高壓測試 ({} 任務) 驗證通過！",
+        THREAD_COUNT * TASKS_PER_THREAD
+    );
 }
 
-// =============================================================================
-// 3. 心臟線幾何演算法測試 (Classical Cardioid & Heart Curve)
-// =============================================================================
-
-static void TestCardioidGeometryAndMath() {
-    using namespace cppui::core;
-    using namespace cppui::graphics;
+/// <summary>
+/// 3. Verifies classical cardioid and heart curve path generation and raycast hit-testing.
+/// 3. 驗證心臟線與心形幾何路徑生成、閉合與射線點命中測試。
+/// </summary>
+static auto TestCardioidGeometryAndMath() -> void {
+    namespace core = cppui::core;
+    namespace graphics = cppui::graphics;
     compat::println("[Test] 測試 3: 心臟線幾何演算法 (Cardioid & Heart Curve) 與路徑命中...");
 
-    const Point center(300.0f, 300.0f);
+    const core::Point center(300.0f, 300.0f);
     const float scale = 60.0f;
-    const uint32_t samples = 180;
+    const std::uint32_t samples = 180;
 
+    // 1. Classical cardioid curve generation
     // 1. 古典心臟線生成
-    GraphicsPath cardioid;
-    std::vector<Point> pts;
+    graphics::GraphicsPath cardioid;
+    std::vector<core::Point> pts;
     pts.reserve(samples + 1);
-    for (uint32_t i = 0; i <= samples; ++i) {
-        float theta = (2.0f * PI * static_cast<float>(i)) / static_cast<float>(samples);
-        float x = center.x + scale * (2.0f * std::cos(theta) - std::cos(2.0f * theta));
-        float y = center.y - scale * (2.0f * std::sin(theta) - std::sin(2.0f * theta));
-        pts.push_back(Point(x, y));
+    for (std::uint32_t i = 0; i <= samples; ++i) {
+        const float theta = (2.0f * PI * static_cast<float>(i)) / static_cast<float>(samples);
+        const float x = center.x + scale * (2.0f * std::cos(theta) - std::cos(2.0f * theta));
+        const float y = center.y - scale * (2.0f * std::sin(theta) - std::sin(2.0f * theta));
+        pts.push_back(core::Point(x, y));
     }
     cardioid.AddLines(pts);
     cardioid.CloseFigure();
 
     assert(cardioid.GetPointCount() >= samples);
-    Rect cBounds = cardioid.GetBounds();
+    [[maybe_unused]] const core::Rect cBounds = cardioid.GetBounds();
     assert(!cBounds.IsEmpty());
     assert(cBounds.width > 100.0f && cBounds.height > 100.0f);
-    (void)cBounds;
 
+    // Raycast point hit test: interior hits, far exterior misses
     // 射線點命中測試：內部點應命中，遠處外部點應不命中
     assert(cardioid.IsVisible(center.x, center.y) == true);
     assert(cardioid.IsVisible(0.0f, 0.0f) == false);
     assert(cardioid.IsVisible(1000.0f, 1000.0f) == false);
 
+    // 2. Parametric heart curve generation
     // 2. 浪漫心形線生成
-    GraphicsPath heart;
-    std::vector<Point> hpts;
+    graphics::GraphicsPath heart;
+    std::vector<core::Point> hpts;
     hpts.reserve(samples + 1);
-    for (uint32_t i = 0; i <= samples; ++i) {
-        float t = (2.0f * PI * static_cast<float>(i)) / static_cast<float>(samples);
-        float sinT = std::sin(t);
-        float x = center.x + 10.0f * 16.0f * sinT * sinT * sinT;
-        float y = center.y - 10.0f * (13.0f * std::cos(t) - 5.0f * std::cos(2.0f * t) -
-                                      2.0f * std::cos(3.0f * t) - std::cos(4.0f * t));
-        hpts.push_back(Point(x, y));
+    for (std::uint32_t i = 0; i <= samples; ++i) {
+        const float t = (2.0f * PI * static_cast<float>(i)) / static_cast<float>(samples);
+        const float sinT = std::sin(t);
+        const float x = center.x + 10.0f * 16.0f * sinT * sinT * sinT;
+        const float y = center.y - 10.0f * (13.0f * std::cos(t) - 5.0f * std::cos(2.0f * t) -
+                                            2.0f * std::cos(3.0f * t) - std::cos(4.0f * t));
+        hpts.push_back(core::Point(x, y));
     }
     heart.AddLines(hpts);
     heart.CloseFigure();
 
     assert(heart.GetPointCount() >= samples);
-    Rect hBounds = heart.GetBounds();
+    [[maybe_unused]] const core::Rect hBounds = heart.GetBounds();
     assert(!hBounds.IsEmpty());
-    (void)hBounds;
     assert(heart.IsVisible(center.x, center.y) == true);
     assert(heart.IsVisible(0.0f, 0.0f) == false);
 
     compat::println("  ✔ 心臟線與心形幾何路徑生成、閉合與射線點命中測試驗證通過！");
 }
 
-// =============================================================================
-// 4. 線性漸層色彩插值與心臟線點陣繪圖測試
-// =============================================================================
-
-static void TestLinearGradientAndRasterization() {
-    using namespace cppui::core;
-    using namespace cppui::graphics;
-    using namespace cppui::controls;
+/// <summary>
+/// 4. Verifies LinearGradientBrush color interpolation and cardioid path rasterization.
+/// 4. 驗證 LinearGradientBrush 色彩插值與心臟線點陣繪圖光柵化。
+/// </summary>
+static auto TestLinearGradientAndRasterization() -> void {
+    namespace core = cppui::core;
+    namespace graphics = cppui::graphics;
+    namespace controls = cppui::controls;
     compat::println("[Test] 測試 4: LinearGradientBrush 色彩插值與 Graphics 光柵化繪製...");
 
+    // 1. LinearGradientBrush::GetColorAt numeric precision
     // 1. 測試 LinearGradientBrush::GetColorAt 數值精度
-    Point p1(0.0f, 0.0f);
-    Point p2(100.0f, 0.0f);
-    Color red(255, 0, 0, 255);
-    Color blue(0, 0, 255, 255);
+    const core::Point p1(0.0f, 0.0f);
+    const core::Point p2(100.0f, 0.0f);
+    const core::Color red(255, 0, 0, 255);
+    const core::Color blue(0, 0, 255, 255);
 
-    LinearGradientBrush brush(p1, p2, red, blue);
+    const graphics::LinearGradientBrush brush(p1, p2, red, blue);
     assert(brush.GetStartColor() == red);
     assert(brush.GetEndColor() == blue);
 
     compat::println("    [Debug] Checking GetColorAt...");
-    Color atStart = brush.GetColorAt(Point(0.0f, 0.0f));
+    [[maybe_unused]] const core::Color atStart = brush.GetColorAt(core::Point(0.0f, 0.0f));
     assert(atStart.r == 255 && atStart.g == 0 && atStart.b == 0);
-    (void)atStart;
 
-    Color atEnd = brush.GetColorAt(Point(100.0f, 0.0f));
+    [[maybe_unused]] const core::Color atEnd = brush.GetColorAt(core::Point(100.0f, 0.0f));
     assert(atEnd.r == 0 && atEnd.g == 0 && atEnd.b == 255);
-    (void)atEnd;
 
-    Color atMid = brush.GetColorAt(Point(50.0f, 0.0f));
-    assert(std::abs(static_cast<int32_t>(atMid.r) - 127) <= 2);
+    [[maybe_unused]] const core::Color atMid = brush.GetColorAt(core::Point(50.0f, 0.0f));
+    assert(std::abs(static_cast<std::int32_t>(atMid.r) - 127) <= 2);
     assert(atMid.g == 0);
-    assert(std::abs(static_cast<int32_t>(atMid.b) - 127) <= 2);
-    (void)atMid;
+    assert(std::abs(static_cast<std::int32_t>(atMid.b) - 127) <= 2);
 
-    Color atBefore = brush.GetColorAt(Point(-50.0f, 0.0f));
+    [[maybe_unused]] const core::Color atBefore = brush.GetColorAt(core::Point(-50.0f, 0.0f));
     assert(atBefore.r == 255 && atBefore.b == 0);
-    (void)atBefore;
-    Color atAfter = brush.GetColorAt(Point(150.0f, 0.0f));
+    [[maybe_unused]] const core::Color atAfter = brush.GetColorAt(core::Point(150.0f, 0.0f));
     assert(atAfter.r == 0 && atAfter.b == 255);
-    (void)atAfter;
 
     compat::println("    [Debug] Rendering rasterization...");
-    auto bmp = std::make_shared<Bitmap>(200, 200);
-    Graphics g = Graphics::FromImage(bmp);
+    const auto bmp = std::make_shared<graphics::Bitmap>(200, 200);
+    graphics::Graphics g = graphics::Graphics::FromImage(bmp);
 
-    Color bg(10, 10, 10, 255);
+    const core::Color bg(10, 10, 10, 255);
     g.Clear(bg);
 
-    GraphicsPath path;
-    const Point center(100.0f, 100.0f);
-    std::vector<Point> pts;
-    for (uint32_t i = 0; i <= 90; ++i) {
-        float theta = (2.0f * PI * static_cast<float>(i)) / 90.0f;
-        float x = center.x + 20.0f * (2.0f * std::cos(theta) - std::cos(2.0f * theta));
-        float y = center.y - 20.0f * (2.0f * std::sin(theta) - std::sin(2.0f * theta));
-        pts.push_back(Point(x, y));
+    graphics::GraphicsPath path;
+    const core::Point center(100.0f, 100.0f);
+    std::vector<core::Point> pts;
+    for (std::uint32_t i = 0; i <= 90; ++i) {
+        const float theta = (2.0f * PI * static_cast<float>(i)) / 90.0f;
+        const float x = center.x + 20.0f * (2.0f * std::cos(theta) - std::cos(2.0f * theta));
+        const float y = center.y - 20.0f * (2.0f * std::sin(theta) - std::sin(2.0f * theta));
+        pts.push_back(core::Point(x, y));
     }
     path.AddLines(pts);
     path.CloseFigure();
 
-    LinearGradientBrush pathBrush(Point(100.0f, 50.0f), Point(100.0f, 150.0f), red, blue);
+    const graphics::LinearGradientBrush pathBrush(core::Point(100.0f, 50.0f), core::Point(100.0f, 150.0f), red, blue);
     g.FillPath(pathBrush, path);
 
-    Pen outlinePen(cppui::graphics::Colors::White, 2.0f);
+    const graphics::Pen outlinePen(graphics::Colors::White, 2.0f);
     g.DrawPath(outlinePen, path);
     g.Flush();
 
-    Color innerColor = bmp->GetPixel(80, 100);
-    compat::println("    [Debug] innerColor at (80, 100): R={}, G={}, B={}, A={}",
-                    innerColor.r, innerColor.g, innerColor.b, innerColor.a);
-    Color innerColor100 = bmp->GetPixel(100, 100);
-    compat::println("    [Debug] innerColor at (100, 100): R={}, G={}, B={}, A={}",
-                    innerColor100.r, innerColor100.g, innerColor100.b, innerColor100.a);
+    const core::Color innerColor = bmp->GetPixel(80, 100);
+    compat::println(
+        "    [Debug] innerColor at (80, 100): R={}, G={}, B={}, A={}",
+        innerColor.r, innerColor.g, innerColor.b, innerColor.a
+    );
+    const core::Color innerColor100 = bmp->GetPixel(100, 100);
+    compat::println(
+        "    [Debug] innerColor at (100, 100): R={}, G={}, B={}, A={}",
+        innerColor100.r, innerColor100.g, innerColor100.b, innerColor100.a
+    );
 
     assert(innerColor != bg);
     assert(innerColor.r > 0 || innerColor.b > 0);
 
-    Color cornerColor = bmp->GetPixel(5, 5);
-    compat::println("    [Debug] cornerColor at (5, 5): R={}, G={}, B={}, A={}",
-                    cornerColor.r, cornerColor.g, cornerColor.b, cornerColor.a);
+    const core::Color cornerColor = bmp->GetPixel(5, 5);
+    compat::println(
+        "    [Debug] cornerColor at (5, 5): R={}, G={}, B={}, A={}",
+        cornerColor.r, cornerColor.g, cornerColor.b, cornerColor.a
+    );
     assert(cornerColor == bg);
 
-    auto pictureBox = std::make_shared<PictureBox>(bmp);
+    const auto pictureBox = std::make_shared<controls::PictureBox>(bmp);
     assert(pictureBox->GetImage() == bmp);
-    pictureBox->SetSizeMode(PictureBoxSizeMode::Zoom);
-    assert(pictureBox->GetSizeMode() == PictureBoxSizeMode::Zoom);
+    pictureBox->SetSizeMode(graphics::PictureBoxSizeMode::Zoom);
+    assert(pictureBox->GetSizeMode() == graphics::PictureBoxSizeMode::Zoom);
 
-    pictureBox->Measure(Size(400.0f, 400.0f));
-    Size desired = pictureBox->GetDesiredSize();
+    pictureBox->Measure(core::Size(400.0f, 400.0f));
+    const core::Size desired = pictureBox->GetDesiredSize();
     compat::println("    [Debug] PictureBox desired size: {}x{}", desired.width, desired.height);
     assert(desired.width > 0.0f && desired.height > 0.0f);
 
     compat::println("  ✔ LinearGradientBrush 色彩插值與心臟線點陣繪圖光柵化驗證通過！");
 }
 
-} // namespace
+} // anonymous namespace
 
 int main() {
+    // Configure unbuffered stdout for immediate crash diagnostics
+    // 設定無緩衝標準輸出以確保崩潰前診斷訊息立即輸出
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+
     compat::println("==========================================================");
     compat::println(" [CPPUI Test] Example Features & Drawing Verification     ");
     compat::println("==========================================================");

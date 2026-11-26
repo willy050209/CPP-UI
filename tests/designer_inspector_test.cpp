@@ -1,27 +1,39 @@
+// filepath: tests/designer_inspector_test.cpp
 /**
  * @file designer_inspector_test.cpp
- * @brief CPPUI Designer 階段 4 屬性與事件檢查器 (Property & Event Inspector) 單元與安全性測試
+ * @brief Unit and safety tests for CPPUI Designer Phase 4 Property & Event Inspector
+ *        covering inheritance metadata, multi-selection intersection, context-aware attached
+ *        properties, property editors, input validation, event binding, and AutoSize metadata.
+ *        CPPUI Designer 階段 4 屬性與事件檢查器 (Property & Event Inspector) 單元與安全性測試。
  */
 
-#include <cassert>
-#include <iostream>
-#include <string>
-#include <cmath>
 #include "compat/Compat.hpp"
 #include "ui/Designer.hpp"
 #include "ui/controls/Button.hpp"
 #include "ui/layout/Border.hpp"
+#include <cassert>
+#include <cctype>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <string>
 
-using namespace cppui;
-using namespace cppui::designer;
-using namespace cppui::designer::inspector;
-using namespace cppui::designer::surface;
+namespace {
 
-static void TestInheritanceMetadataRegistry() {
+/// <summary>
+/// 1. Verifies inheritance chain property aggregation and event descriptor registration.
+/// 1. 驗證繼承鏈屬性聚合檢查與事件描述項註冊。
+/// </summary>
+static auto TestInheritanceMetadataRegistry() -> void {
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
     compat::println("[Test 1] Inheritance Chain Aggregation & Event Descriptors...");
 
+    // 1. Button inheritance chain property aggregation (Visual -> UIElement -> Control -> ContentControl -> Button)
     // 1. Button 繼承鏈屬性聚合檢查 (Visual -> UIElement -> Control -> ContentControl -> Button)
-    const auto& btnProps = InheritanceMetadataRegistry::GetDescriptorsForType(NodeType::Button);
+    const auto& btnProps = inspector::InheritanceMetadataRegistry::GetDescriptorsForType(designer::NodeType::Button);
     assert(!btnProps.empty());
 
     bool hasOpacity = false;
@@ -47,8 +59,9 @@ static void TestInheritanceMetadataRegistry() {
     assert(hasFontSize);   // Control
     assert(hasContent);    // ContentControl
 
+    // 2. Event descriptor verification
     // 2. 事件描述項檢查
-    const auto& btnEvents = InheritanceMetadataRegistry::GetEventDescriptorsForType(NodeType::Button);
+    const auto& btnEvents = inspector::InheritanceMetadataRegistry::GetEventDescriptorsForType(designer::NodeType::Button);
     assert(!btnEvents.empty());
 
     bool hasClick = false;
@@ -65,8 +78,9 @@ static void TestInheritanceMetadataRegistry() {
     assert(hasCommand);
     assert(hasPointerPressed);
 
+    // 3. TextBox-specific properties and events
     // 3. TextBox 特有屬性與事件
-    const auto& tbProps = InheritanceMetadataRegistry::GetDescriptorsForType(NodeType::TextBox);
+    const auto& tbProps = inspector::InheritanceMetadataRegistry::GetDescriptorsForType(designer::NodeType::TextBox);
     bool hasPlaceholder = false;
     bool hasIsReadOnly = false;
     for (const auto& p : tbProps) {
@@ -76,7 +90,7 @@ static void TestInheritanceMetadataRegistry() {
     assert(hasPlaceholder);
     assert(hasIsReadOnly);
 
-    const auto& tbEvents = InheritanceMetadataRegistry::GetEventDescriptorsForType(NodeType::TextBox);
+    const auto& tbEvents = inspector::InheritanceMetadataRegistry::GetEventDescriptorsForType(designer::NodeType::TextBox);
     bool hasTextChanged = false;
     for (const auto& ev : tbEvents) {
         if (ev.eventName == "TextChanged") hasTextChanged = true;
@@ -86,65 +100,77 @@ static void TestInheritanceMetadataRegistry() {
     compat::println("  [PASS] Inheritance chain aggregation & event descriptors verified.");
 }
 
-static void TestMultiSelectionIntersectionAndMixed() {
+/// <summary>
+/// 2. Verifies multi-selection property intersection and Mixed value placeholder formatting.
+/// 2. 驗證多選屬性交集與差異值佔位顯示 (&lt;Multiple Values&gt;)。
+/// </summary>
+static auto TestMultiSelectionIntersectionAndMixed() -> void {
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace surface = cppui::designer::surface;
     compat::println("[Test 2] Multi-Selection Intersection & Mixed Value Placeholder...");
 
-    FormDocumentNode doc;
-    auto rootPanel = std::make_unique<WidgetNode>(NodeType::Canvas, "rootCanvas");
-    auto btnNode = std::make_unique<WidgetNode>(NodeType::Button, "myButton");
-    auto txtNode = std::make_unique<WidgetNode>(NodeType::TextBox, "myTextBox");
+    designer::FormDocumentNode doc;
+    auto rootPanel = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "rootCanvas");
+    auto btnNode = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "myButton");
+    auto txtNode = std::make_unique<designer::WidgetNode>(designer::NodeType::TextBox, "myTextBox");
 
-    std::string btnUuid = btnNode->GetUuid();
-    std::string txtUuid = txtNode->GetUuid();
+    const std::string btnUuid = btnNode->GetUuid();
+    const std::string txtUuid = txtNode->GetUuid();
 
+    // Set same-named property with different values
     // 設定初始屬性 (同名屬性但數值不同)
-    btnNode->SetProperty("Width", PropertyValue(120.0));
-    txtNode->SetProperty("Width", PropertyValue(240.0));
+    btnNode->SetProperty("Width", designer::PropertyValue(120.0));
+    txtNode->SetProperty("Width", designer::PropertyValue(240.0));
 
+    // Set same-named property with identical values
     // 設定同名且同值屬性
-    btnNode->SetProperty("IsEnabled", PropertyValue(true));
-    txtNode->SetProperty("IsEnabled", PropertyValue(true));
+    btnNode->SetProperty("IsEnabled", designer::PropertyValue(true));
+    txtNode->SetProperty("IsEnabled", designer::PropertyValue(true));
 
     assert(rootPanel->AddChild(std::move(btnNode)).has_value());
     assert(rootPanel->AddChild(std::move(txtNode)).has_value());
     doc.SetRoot(std::move(rootPanel));
 
-    CommandHistoryManager history;
-    SelectionModel sm;
-    InspectorPanel inspector(&doc, &history, &sm);
+    designer::CommandHistoryManager history;
+    surface::SelectionModel sm;
+    inspector::InspectorPanel inspectorPanel(&doc, &history, &sm);
 
+    // 1. Single-select Button
     // 1. 單選 Button
     sm.SetSelection(btnUuid);
-    auto singleProps = inspector.GetInspectedProperties();
-    auto widthProp = inspector.FindProperty("Width");
+    [[maybe_unused]] const auto singleProps = inspectorPanel.GetInspectedProperties();
+    [[maybe_unused]] const auto widthProp = inspectorPanel.FindProperty("Width");
     assert(widthProp.has_value());
-    assert(widthProp->valueState == MultiValueState::SingleValue);
+    assert(widthProp->valueState == inspector::MultiValueState::SingleValue);
     assert(widthProp->currentValue.Get<double>().value() == 120.0);
     assert(!widthProp->IsMixed());
 
+    // 2. Multi-select Button + TextBox
     // 2. 多選 Button + TextBox
     sm.AddToSelection(txtUuid);
     assert(sm.GetSelectionCount() == 2);
 
-    auto multiProps = inspector.GetInspectedProperties();
+    const auto multiProps = inspectorPanel.GetInspectedProperties();
 
+    // Check intersection membership
     // 檢查交集屬性存在性
     bool hasWidth = false;
     bool hasIsEnabled = false;
-    bool hasContent = false;     // Button 專有，不應出現在交集中
-    bool hasPlaceholder = false; // TextBox 專有，不應出現在交集中
+    bool hasContent = false;     // Button-only; must not appear in intersection / Button 專有，不應出現在交集中
+    bool hasPlaceholder = false; // TextBox-only; must not appear in intersection / TextBox 專有，不應出現在交集中
 
     for (const auto& p : multiProps) {
         if (p.name == "Width") {
             hasWidth = true;
             assert(p.IsMixed());
-            assert(p.valueState == MultiValueState::Mixed);
-            assert(PropertyEditorModel::FormatDisplayString(p.currentValue, p.IsMixed()) == "<Multiple Values>");
+            assert(p.valueState == inspector::MultiValueState::Mixed);
+            assert(inspector::PropertyEditorModel::FormatDisplayString(p.currentValue, p.IsMixed()) == "<Multiple Values>");
         }
         if (p.name == "IsEnabled") {
             hasIsEnabled = true;
             assert(!p.IsMixed());
-            assert(p.valueState == MultiValueState::SingleValue);
+            assert(p.valueState == inspector::MultiValueState::SingleValue);
             assert(p.currentValue.Get<bool>().value() == true);
         }
         if (p.name == "Content") hasContent = true;
@@ -159,11 +185,19 @@ static void TestMultiSelectionIntersectionAndMixed() {
     compat::println("  [PASS] Multi-selection intersection & mixed placeholder verified.");
 }
 
-static void TestContextAwareAttachedProperties() {
+/// <summary>
+/// 3. Verifies context-aware attached properties for Canvas and Grid parent containers.
+/// 3. 驗證依父容器動態感知之附加屬性 (Canvas 與 Grid)。
+/// </summary>
+static auto TestContextAwareAttachedProperties() -> void {
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace surface = cppui::designer::surface;
     compat::println("[Test 3] Context-Aware Attached Properties (Canvas vs Grid vs None)...");
 
+    // 1. Canvas child attached properties
     // 1. Canvas 容器子節點動態感知
-    auto canvasAttached = InheritanceMetadataRegistry::GetAttachedPropertiesForParent(NodeType::Canvas);
+    const auto canvasAttached = inspector::InheritanceMetadataRegistry::GetAttachedPropertiesForParent(designer::NodeType::Canvas);
     bool hasCanvasLeft = false;
     bool hasCanvasTop = false;
     bool hasToolTip = false;
@@ -176,8 +210,9 @@ static void TestContextAwareAttachedProperties() {
     assert(hasCanvasTop);
     assert(hasToolTip);
 
+    // 2. Grid child attached properties
     // 2. Grid 容器子節點動態感知
-    auto gridAttached = InheritanceMetadataRegistry::GetAttachedPropertiesForParent(NodeType::Grid);
+    const auto gridAttached = inspector::InheritanceMetadataRegistry::GetAttachedPropertiesForParent(designer::NodeType::Grid);
     bool hasGridRow = false;
     bool hasGridColumn = false;
     bool hasGridRowSpan = false;
@@ -193,233 +228,285 @@ static void TestContextAwareAttachedProperties() {
     assert(hasGridRowSpan);
     assert(hasGridColumnSpan);
 
+    // 3. Test attaching and mutating through InspectorPanel
     // 3. 透過 InspectorPanel 測試實際掛載與修改
-    FormDocumentNode doc;
-    auto canvasRoot = std::make_unique<WidgetNode>(NodeType::Canvas, "canvas1");
-    auto btn = std::make_unique<WidgetNode>(NodeType::Button, "btn1");
-    std::string btnUuid = btn->GetUuid();
+    designer::FormDocumentNode doc;
+    auto canvasRoot = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "canvas1");
+    auto btn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "btn1");
+    const std::string btnUuid = btn->GetUuid();
 
     assert(canvasRoot->AddChild(std::move(btn)).has_value());
     doc.SetRoot(std::move(canvasRoot));
 
-    CommandHistoryManager history;
-    SelectionModel sm;
-    InspectorPanel inspector(&doc, &history, &sm);
+    designer::CommandHistoryManager history;
+    surface::SelectionModel sm;
+    inspector::InspectorPanel inspectorPanel(&doc, &history, &sm);
 
     sm.SetSelection(btnUuid);
-    auto props = inspector.GetInspectedProperties();
+    [[maybe_unused]] const auto props = inspectorPanel.GetInspectedProperties();
 
-    auto leftProp = inspector.FindProperty("Canvas.Left");
+    [[maybe_unused]] const auto leftProp = inspectorPanel.FindProperty("Canvas.Left");
     assert(leftProp.has_value());
     assert(leftProp->isAttached);
 
+    // Mutate attached property
     // 修改附加屬性
-    bool ok = inspector.ChangeAttachedProperty("Canvas.Left", PropertyValue(75.0));
+    [[maybe_unused]] const bool ok = inspectorPanel.ChangeAttachedProperty("Canvas.Left", designer::PropertyValue(75.0));
     assert(ok);
 
-    WidgetNode* foundBtn = doc.FindByUuid(btnUuid);
+    designer::WidgetNode* const foundBtn = doc.FindByUuid(btnUuid);
     assert(foundBtn != nullptr);
-    auto val = foundBtn->GetAttachedProperty("Canvas.Left");
+    [[maybe_unused]] const auto val = foundBtn->GetAttachedProperty("Canvas.Left");
     assert(val.has_value());
     assert(val->Get<double>().value() == 75.0);
 
     compat::println("  [PASS] Context-aware attached properties verified.");
 }
 
-static void TestPropertyEditorsAndThemeTokens() {
+/// <summary>
+/// 4. Verifies specialized PropertyEditorModel parsers and ThemeToken value integration.
+/// 4. 驗證專用屬性編輯器解析與主題 Token 整合。
+/// </summary>
+static auto TestPropertyEditorsAndThemeTokens() -> void {
+    namespace core = cppui::core;
+    namespace layout = cppui::layout;
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
     compat::println("[Test 4] Specialized Property Editors & Theme Token Integration...");
 
+    // 1. Bool parser
     // 1. Bool 編輯器
-    auto b1 = PropertyEditorModel::ParseBool("true");
+    [[maybe_unused]] const auto b1 = inspector::PropertyEditorModel::ParseBool("true");
     assert(b1.has_value() && b1->Get<bool>().value() == true);
-    auto b2 = PropertyEditorModel::ParseBool("0");
+    [[maybe_unused]] const auto b2 = inspector::PropertyEditorModel::ParseBool("0");
     assert(b2.has_value() && b2->Get<bool>().value() == false);
-    auto bErr = PropertyEditorModel::ParseBool("invalid");
+    [[maybe_unused]] const auto bErr = inspector::PropertyEditorModel::ParseBool("invalid");
     assert(!bErr.has_value());
 
+    // 2. Numeric parser
     // 2. 數值編輯器
-    auto n1 = PropertyEditorModel::ParseNumber("128", true);
-    assert(n1.has_value() && n1->Get<int32_t>().value() == 128);
-    auto n2 = PropertyEditorModel::ParseNumber("3.14159", false);
+    [[maybe_unused]] const auto n1 = inspector::PropertyEditorModel::ParseNumber("128", true);
+    assert(n1.has_value() && n1->Get<std::int32_t>().value() == 128);
+    [[maybe_unused]] const auto n2 = inspector::PropertyEditorModel::ParseNumber("3.14159", false);
     assert(n2.has_value() && std::abs(n2->Get<double>().value() - 3.14159) < 1e-4);
 
+    // 3. Thickness 1/2/4-component parser
     // 3. Thickness 四欄連動解析
-    auto th1 = PropertyEditorModel::ParseThickness("16");
+    [[maybe_unused]] const auto th1 = inspector::PropertyEditorModel::ParseThickness("16");
     assert(th1.has_value());
     assert(th1->Get<core::Thickness>().value() == core::Thickness(16.0f, 16.0f, 16.0f, 16.0f));
 
-    auto th2 = PropertyEditorModel::ParseThickness("8, 16");
+    [[maybe_unused]] const auto th2 = inspector::PropertyEditorModel::ParseThickness("8, 16");
     assert(th2.has_value());
     assert(th2->Get<core::Thickness>().value() == core::Thickness(8.0f, 16.0f, 8.0f, 16.0f));
 
-    auto th4 = PropertyEditorModel::ParseThickness("1, 2, 3, 4");
+    [[maybe_unused]] const auto th4 = inspector::PropertyEditorModel::ParseThickness("1, 2, 3, 4");
     assert(th4.has_value());
     assert(th4->Get<core::Thickness>().value() == core::Thickness(1.0f, 2.0f, 3.0f, 4.0f));
 
+    // 4. Color hex parser
     // 4. Color 十六進位解析
-    auto col1 = PropertyEditorModel::ParseColor("#FF5722");
+    [[maybe_unused]] const auto col1 = inspector::PropertyEditorModel::ParseColor("#FF5722");
     assert(col1.has_value());
     assert(col1->Get<core::Color>().value() == (core::Color{ 255, 87, 34, 255 }));
 
+    // 5. Enum parser
     // 5. Enum 解析
-    auto align = PropertyEditorModel::ParseEnum("HorizontalAlignment", "Center");
+    [[maybe_unused]] const auto align = inspector::PropertyEditorModel::ParseEnum("HorizontalAlignment", "Center");
     assert(align.has_value());
     assert(align->Get<layout::HorizontalAlignment>().value() == layout::HorizontalAlignment::Center);
 
+    // 6. ThemeToken integration
     // 6. ThemeToken 整合
-    auto tokenVal = PropertyEditorModel::CreateThemeTokenValue(ThemeTokenType::Color, "accentPrimary");
-    assert(tokenVal.Is<ThemeTokenRef>());
-    assert(tokenVal.Get<ThemeTokenRef>().value().tokenName == "accentPrimary");
-    assert(PropertyEditorModel::FormatDisplayString(tokenVal, false) == "@accentPrimary");
+    [[maybe_unused]] const auto tokenVal = inspector::PropertyEditorModel::CreateThemeTokenValue(
+        designer::ThemeTokenType::Color, "accentPrimary"
+    );
+    assert(tokenVal.Is<designer::ThemeTokenRef>());
+    assert(tokenVal.Get<designer::ThemeTokenRef>().value().tokenName == "accentPrimary");
+    assert(inspector::PropertyEditorModel::FormatDisplayString(tokenVal, false) == "@accentPrimary");
 
     compat::println("  [PASS] Specialized property editors & theme tokens verified.");
 }
 
-static void TestInputDefenseAndBoundarySafety() {
+/// <summary>
+/// 5. Verifies PropertyValidators defenses against invalid inputs, NaN/Inf, negative sizes, and bad identifiers.
+/// 5. 驗證輸入防禦與極端/非法數值安全檢查。
+/// </summary>
+static auto TestInputDefenseAndBoundarySafety() -> void {
+    namespace inspector = cppui::designer::inspector;
     compat::println("[Test 5] Input Defense & Extreme Value Safety...");
 
+    // 1. Non-numeric string defense
     // 1. 數值非數字字元防禦
-    auto resNonNum = PropertyValidators::ValidateDouble("abc");
+    [[maybe_unused]] const auto resNonNum = inspector::PropertyValidators::ValidateDouble("abc");
     assert(!resNonNum.isValid);
 
+    // 2. NaN and Inf boundary defense
     // 2. NaN 與 Inf 邊界防禦
-    auto resNaN = PropertyValidators::ValidateDouble("NaN");
+    [[maybe_unused]] const auto resNaN = inspector::PropertyValidators::ValidateDouble("NaN");
     assert(!resNaN.isValid);
 
-    auto resInf = PropertyValidators::ValidateDouble("inf");
+    [[maybe_unused]] const auto resInf = inspector::PropertyValidators::ValidateDouble("inf");
     assert(!resInf.isValid);
 
-    auto resNegInf = PropertyValidators::ValidateDouble("-infinity");
+    [[maybe_unused]] const auto resNegInf = inspector::PropertyValidators::ValidateDouble("-infinity");
     assert(!resNegInf.isValid);
 
+    // 3. Dimension defense (reject negative values)
     // 3. 尺寸維度防禦 (禁止負數)
-    auto resNegDim = PropertyValidators::ValidateDimension("-20");
+    [[maybe_unused]] const auto resNegDim = inspector::PropertyValidators::ValidateDimension("-20");
     assert(!resNegDim.isValid);
 
-    auto resPosDim = PropertyValidators::ValidateDimension("320.0");
+    [[maybe_unused]] const auto resPosDim = inspector::PropertyValidators::ValidateDimension("320.0");
     assert(resPosDim.isValid);
 
+    // 4. Thickness invalid component count defense
     // 4. Thickness 非法欄位數防禦
-    auto resThick3 = PropertyValidators::ValidateThickness("1, 2, 3");
+    [[maybe_unused]] const auto resThick3 = inspector::PropertyValidators::ValidateThickness("1, 2, 3");
     assert(!resThick3.isValid);
 
-    auto resThickNeg = PropertyValidators::ValidateThickness("10, -5");
+    [[maybe_unused]] const auto resThickNeg = inspector::PropertyValidators::ValidateThickness("10, -5");
     assert(!resThickNeg.isValid);
 
+    // 5. Color hex format defense
     // 5. 色彩十六進位格式防禦
-    auto resHexInvalid = PropertyValidators::ValidateColorHex("#ZZ0011");
+    [[maybe_unused]] const auto resHexInvalid = inspector::PropertyValidators::ValidateColorHex("#ZZ0011");
     assert(!resHexInvalid.isValid);
 
-    auto resHexLen = PropertyValidators::ValidateColorHex("12345");
+    [[maybe_unused]] const auto resHexLen = inspector::PropertyValidators::ValidateColorHex("12345");
     assert(!resHexLen.isValid);
 
+    // 6. C++ identifier legality defense (reserved words and invalid characters)
     // 6. C++ 識別字合法性防禦 (保留字與非法字元)
-    auto resKw = PropertyValidators::ValidateIdentifier("class");
+    [[maybe_unused]] const auto resKw = inspector::PropertyValidators::ValidateIdentifier("class");
     assert(!resKw.isValid);
 
-    auto resDigitStart = PropertyValidators::ValidateIdentifier("1button");
+    [[maybe_unused]] const auto resDigitStart = inspector::PropertyValidators::ValidateIdentifier("1button");
     assert(!resDigitStart.isValid);
 
-    auto resValidId = PropertyValidators::ValidateIdentifier("submitButton_1");
+    [[maybe_unused]] const auto resValidId = inspector::PropertyValidators::ValidateIdentifier("submitButton_1");
     assert(resValidId.isValid);
 
     compat::println("  [PASS] Input defense & extreme value safety verified.");
 }
 
-static void TestEventAutoNamingAndAstBinding() {
+/// <summary>
+/// 6. Verifies event handler auto-naming and AST event binding/unbinding via InspectorPanel.
+/// 6. 驗證事件自動命名規範與透過 InspectorPanel 綁定/解除綁定 AST 事件。
+/// </summary>
+static auto TestEventAutoNamingAndAstBinding() -> void {
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace surface = cppui::designer::surface;
     compat::println("[Test 6] Event Auto-Naming & AST Binding...");
 
+    // 1. Auto-naming convention verification
     // 1. 自動命名常規化測試
-    assert(InheritanceMetadataRegistry::GenerateDefaultHandlerName("submitBtn", "Click") == "OnSubmitBtnClick");
-    assert(InheritanceMetadataRegistry::GenerateDefaultHandlerName("txtInput", "TextChanged") == "OnTxtInputTextChanged");
-    assert(InheritanceMetadataRegistry::GenerateDefaultHandlerName("", "Click") == "OnClick");
+    assert(inspector::InheritanceMetadataRegistry::GenerateDefaultHandlerName("submitBtn", "Click") == "OnSubmitBtnClick");
+    assert(inspector::InheritanceMetadataRegistry::GenerateDefaultHandlerName("txtInput", "TextChanged") == "OnTxtInputTextChanged");
+    assert(inspector::InheritanceMetadataRegistry::GenerateDefaultHandlerName("", "Click") == "OnClick");
 
+    // 2. Auto-bind to AST via Inspector
     // 2. 透過 Inspector 自動綁定至 AST
-    FormDocumentNode doc;
-    auto root = std::make_unique<WidgetNode>(NodeType::Canvas, "root");
-    auto btn = std::make_unique<WidgetNode>(NodeType::Button, "saveBtn");
-    std::string btnUuid = btn->GetUuid();
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "root");
+    auto btn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "saveBtn");
+    const std::string btnUuid = btn->GetUuid();
 
     assert(root->AddChild(std::move(btn)).has_value());
     doc.SetRoot(std::move(root));
 
-    CommandHistoryManager history;
-    SelectionModel sm;
-    InspectorPanel inspector(&doc, &history, &sm);
+    designer::CommandHistoryManager history;
+    surface::SelectionModel sm;
+    inspector::InspectorPanel inspectorPanel(&doc, &history, &sm);
 
     sm.SetSelection(btnUuid);
-    inspector.SetCurrentTab(InspectorTab::Events);
+    inspectorPanel.SetCurrentTab(inspector::InspectorTab::Events);
 
-    auto events = inspector.GetInspectedEvents();
+    [[maybe_unused]] const auto events = inspectorPanel.GetInspectedEvents();
     assert(!events.empty());
 
+    // Execute auto-bind
     // 執行自動綁定
-    std::string handler = inspector.AutoBindEvent("Click");
+    [[maybe_unused]] const std::string handler = inspectorPanel.AutoBindEvent("Click");
     assert(handler == "OnSaveBtnClick");
 
+    // Verify AST mutation
     // 驗證 AST 寫入
-    WidgetNode* foundBtn = doc.FindByUuid(btnUuid);
+    designer::WidgetNode* const foundBtn = doc.FindByUuid(btnUuid);
     assert(foundBtn != nullptr);
     const auto& bindings = foundBtn->GetEventBindings();
     assert(bindings.size() == 1);
     assert(bindings[0].eventName == "Click");
     assert(bindings[0].handlerName == "OnSaveBtnClick");
 
+    // Verify unbind
     // 驗證解除綁定
-    bool unbindOk = inspector.UnbindEvent("Click");
+    [[maybe_unused]] const bool unbindOk = inspectorPanel.UnbindEvent("Click");
     assert(unbindOk);
     assert(foundBtn->GetEventBindings().empty());
 
     compat::println("  [PASS] Event auto-naming & AST binding verified.");
 }
 
-static void TestBatchMacroCommandUndoRedo() {
+/// <summary>
+/// 7. Verifies multi-selection batch MacroCommand Undo/Redo atomicity.
+/// 7. 驗證多選批次 MacroCommand Undo/Redo 原子操作。
+/// </summary>
+static auto TestBatchMacroCommandUndoRedo() -> void {
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace surface = cppui::designer::surface;
     compat::println("[Test 7] Multi-Selection Batch MacroCommand Undo/Redo...");
 
-    FormDocumentNode doc;
-    auto root = std::make_unique<WidgetNode>(NodeType::Canvas, "root");
-    auto btn1 = std::make_unique<WidgetNode>(NodeType::Button, "btn1");
-    auto btn2 = std::make_unique<WidgetNode>(NodeType::Button, "btn2");
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "root");
+    auto btn1 = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "btn1");
+    auto btn2 = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "btn2");
 
-    std::string uuid1 = btn1->GetUuid();
-    std::string uuid2 = btn2->GetUuid();
+    const std::string uuid1 = btn1->GetUuid();
+    const std::string uuid2 = btn2->GetUuid();
 
-    btn1->SetProperty("Width", PropertyValue(100.0));
-    btn2->SetProperty("Width", PropertyValue(100.0));
+    btn1->SetProperty("Width", designer::PropertyValue(100.0));
+    btn2->SetProperty("Width", designer::PropertyValue(100.0));
 
     assert(root->AddChild(std::move(btn1)).has_value());
     assert(root->AddChild(std::move(btn2)).has_value());
     doc.SetRoot(std::move(root));
 
-    CommandHistoryManager history;
-    SelectionModel sm;
-    InspectorPanel inspector(&doc, &history, &sm);
+    designer::CommandHistoryManager history;
+    surface::SelectionModel sm;
+    inspector::InspectorPanel inspectorPanel(&doc, &history, &sm);
 
+    // Multi-select two buttons
     // 多選兩個按鈕
     sm.SetSelection(uuid1);
     sm.AddToSelection(uuid2);
     assert(sm.GetSelectionCount() == 2);
 
+    // Batch modify property
     // 批次修改屬性
-    bool ok = inspector.ChangeProperty("Width", PropertyValue(250.0));
+    [[maybe_unused]] const bool ok = inspectorPanel.ChangeProperty("Width", designer::PropertyValue(250.0));
     assert(ok);
 
-    WidgetNode* n1 = doc.FindByUuid(uuid1);
-    WidgetNode* n2 = doc.FindByUuid(uuid2);
+    [[maybe_unused]] designer::WidgetNode* const n1 = doc.FindByUuid(uuid1);
+    [[maybe_unused]] designer::WidgetNode* const n2 = doc.FindByUuid(uuid2);
     assert(n1->GetProperty("Width")->Get<double>().value() == 250.0);
     assert(n2->GetProperty("Width")->Get<double>().value() == 250.0);
 
+    // Verify single Undo reverts both nodes together
     // 驗證單次 Undo 同時還原兩個節點
     assert(history.CanUndo());
-    auto undoRes = history.Undo(doc);
+    [[maybe_unused]] const auto undoRes = history.Undo(doc);
     assert(undoRes.has_value());
 
     assert(n1->GetProperty("Width")->Get<double>().value() == 100.0);
     assert(n2->GetProperty("Width")->Get<double>().value() == 100.0);
 
+    // Verify single Redo re-applies both nodes together
     // 驗證單次 Redo 同時前進兩個節點
     assert(history.CanRedo());
-    auto redoRes = history.Redo(doc);
+    [[maybe_unused]] const auto redoRes = history.Redo(doc);
     assert(redoRes.has_value());
 
     assert(n1->GetProperty("Width")->Get<double>().value() == 250.0);
@@ -428,51 +515,71 @@ static void TestBatchMacroCommandUndoRedo() {
     compat::println("  [PASS] Multi-selection batch MacroCommand Undo/Redo verified.");
 }
 
-static void TestResetToDefaultIntegrity() {
+/// <summary>
+/// 8. Verifies ResetPropertyToDefault integrity and Undo restoration.
+/// 8. 驗證重設為預設值 (Reset to Default) 完整性與 Undo 還原。
+/// </summary>
+static auto TestResetToDefaultIntegrity() -> void {
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace surface = cppui::designer::surface;
     compat::println("[Test 8] Reset to Default Integrity...");
 
-    FormDocumentNode doc;
-    auto root = std::make_unique<WidgetNode>(NodeType::Canvas, "root");
-    auto btn = std::make_unique<WidgetNode>(NodeType::Button, "resetBtn");
-    std::string uuid = btn->GetUuid();
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "root");
+    auto btn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "resetBtn");
+    const std::string uuid = btn->GetUuid();
 
+    // Override default value
     // 修改預設值
-    btn->SetProperty("IsEnabled", PropertyValue(false));
+    btn->SetProperty("IsEnabled", designer::PropertyValue(false));
 
     assert(root->AddChild(std::move(btn)).has_value());
     doc.SetRoot(std::move(root));
 
-    CommandHistoryManager history;
-    SelectionModel sm;
-    InspectorPanel inspector(&doc, &history, &sm);
+    designer::CommandHistoryManager history;
+    surface::SelectionModel sm;
+    inspector::InspectorPanel inspectorPanel(&doc, &history, &sm);
 
     sm.SetSelection(uuid);
-    WidgetNode* node = doc.FindByUuid(uuid);
+    [[maybe_unused]] designer::WidgetNode* const node = doc.FindByUuid(uuid);
     assert(node->GetProperty("IsEnabled")->Get<bool>().value() == false);
 
+    // Execute Reset to Default
     // 執行 Reset to Default
-    bool resetOk = inspector.ResetPropertyToDefault("IsEnabled");
+    [[maybe_unused]] const bool resetOk = inspectorPanel.ResetPropertyToDefault("IsEnabled");
     assert(resetOk);
 
+    // Default value is true
     // 預設值為 true
     assert(node->GetProperty("IsEnabled")->Get<bool>().value() == true);
 
+    // Undo restores false
     // Undo 復原為 false
     assert(history.CanUndo());
-    history.Undo(doc);
+    static_cast<void>(history.Undo(doc));
     assert(node->GetProperty("IsEnabled")->Get<bool>().value() == false);
 
     compat::println("  [PASS] Reset to Default integrity verified.");
 }
 
-static void TestDefectFixesRegression() {
+/// <summary>
+/// 9. Regression tests for Phase 8 defect fixes (hex color parsing, event binding, bool toggling).
+/// 9. Phase 8 缺陷修復回歸測試（色彩解析、事件綁定與布林屬性切換）。
+/// </summary>
+static auto TestDefectFixesRegression() -> void {
+    namespace core = cppui::core;
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace surface = cppui::designer::surface;
     compat::println("[Test 9] Phase 8 Defect Fixes Regression Tests...");
 
     // a) Verify Color Property Parsing & Editing
+    // a) 驗證色彩屬性解析與編輯
     // 1. Valid hex '#336699'
-    auto c1 = PropertyEditorModel::ParseColor("#336699");
+    const auto c1 = inspector::PropertyEditorModel::ParseColor("#336699");
     assert(c1.has_value());
-    auto color1 = c1->Get<core::Color>().value();
+    [[maybe_unused]] const auto color1 = c1->Get<core::Color>().value();
     assert(color1.r == 0x33);
     assert(color1.g == 0x66);
     assert(color1.b == 0x99);
@@ -480,9 +587,9 @@ static void TestDefectFixesRegression() {
     assert(color1 == (core::Color{ 0x33, 0x66, 0x99, 255 }));
 
     // 2. Valid hex '336699' (without # prefix)
-    auto c2 = PropertyEditorModel::ParseColor("336699");
+    const auto c2 = inspector::PropertyEditorModel::ParseColor("336699");
     assert(c2.has_value());
-    auto color2 = c2->Get<core::Color>().value();
+    [[maybe_unused]] const auto color2 = c2->Get<core::Color>().value();
     assert(color2.r == 0x33);
     assert(color2.g == 0x66);
     assert(color2.b == 0x99);
@@ -490,9 +597,9 @@ static void TestDefectFixesRegression() {
     assert(color2 == (core::Color{ 0x33, 0x66, 0x99, 255 }));
 
     // 3. Valid hex '#AABBCCDD' (with alpha component)
-    auto c3 = PropertyEditorModel::ParseColor("#AABBCCDD");
+    const auto c3 = inspector::PropertyEditorModel::ParseColor("#AABBCCDD");
     assert(c3.has_value());
-    auto color3 = c3->Get<core::Color>().value();
+    [[maybe_unused]] const auto color3 = c3->Get<core::Color>().value();
     assert(color3.r == 0xAA);
     assert(color3.g == 0xBB);
     assert(color3.b == 0xCC);
@@ -500,41 +607,44 @@ static void TestDefectFixesRegression() {
     assert(color3 == (core::Color{ 0xAA, 0xBB, 0xCC, 0xDD }));
 
     // 4. Invalid hex strings
-    auto cInvalid = PropertyEditorModel::ParseColor("#invalid");
+    [[maybe_unused]] const auto cInvalid = inspector::PropertyEditorModel::ParseColor("#invalid");
     assert(!cInvalid.has_value());
 
-    auto cEmpty = PropertyEditorModel::ParseColor("");
+    [[maybe_unused]] const auto cEmpty = inspector::PropertyEditorModel::ParseColor("");
     assert(!cEmpty.has_value());
 
     // AST and Inspector setup for editing tests
-    FormDocumentNode doc;
-    auto root = std::make_unique<WidgetNode>(NodeType::Canvas, "rootCanvas");
-    auto btn = std::make_unique<WidgetNode>(NodeType::Button, "SubmitBtn");
-    std::string btnUuid = btn->GetUuid();
+    // AST 與檢查器編輯測試配置
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "rootCanvas");
+    auto btn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "SubmitBtn");
+    const std::string btnUuid = btn->GetUuid();
 
     assert(root->AddChild(std::move(btn)).has_value());
     doc.SetRoot(std::move(root));
 
-    CommandHistoryManager history;
-    SelectionModel sm;
-    InspectorPanel inspector(&doc, &history, &sm);
+    designer::CommandHistoryManager history;
+    surface::SelectionModel sm;
+    inspector::InspectorPanel inspectorPanel(&doc, &history, &sm);
 
     sm.SetSelection(btnUuid);
 
-    // Verify changing a color property on a WidgetNode via inspector.ChangeProperty
-    core::Color expectedColor{ 0x33, 0x66, 0x99, 255 };
-    bool colorChangeOk = inspector.ChangeProperty("Background", PropertyValue(expectedColor));
+    // Verify changing a color property via inspector.ChangeProperty
+    // 驗證透過 Inspector 修改背景色屬性
+    const core::Color expectedColor{ 0x33, 0x66, 0x99, 255 };
+    [[maybe_unused]] const bool colorChangeOk = inspectorPanel.ChangeProperty("Background", designer::PropertyValue(expectedColor));
     assert(colorChangeOk);
 
-    WidgetNode* btnNode = doc.FindByUuid(btnUuid);
+    designer::WidgetNode* const btnNode = doc.FindByUuid(btnUuid);
     assert(btnNode != nullptr);
-    auto bgProp = btnNode->GetProperty("Background");
+    [[maybe_unused]] const auto bgProp = btnNode->GetProperty("Background");
     assert(bgProp.has_value());
     assert(bgProp->Get<core::Color>().value() == expectedColor);
 
     // b) Verify Event Binding & Unbinding
-    inspector.SetCurrentTab(InspectorTab::Events);
-    std::string autoHandler = inspector.AutoBindEvent("Click");
+    // b) 驗證事件綁定與解除綁定
+    inspectorPanel.SetCurrentTab(inspector::InspectorTab::Events);
+    [[maybe_unused]] const std::string autoHandler = inspectorPanel.AutoBindEvent("Click");
     assert(autoHandler == "OnSubmitBtnClick");
 
     const auto& eventBindings = btnNode->GetEventBindings();
@@ -542,33 +652,43 @@ static void TestDefectFixesRegression() {
     assert(eventBindings[0].eventName == "Click");
     assert(eventBindings[0].handlerName == "OnSubmitBtnClick");
 
-    bool unbindOk = inspector.UnbindEvent("Click");
+    [[maybe_unused]] const bool unbindOk = inspectorPanel.UnbindEvent("Click");
     assert(unbindOk);
     assert(btnNode->GetEventBindings().empty());
 
     // c) Verify Boolean Property Click Handling
-    inspector.SetCurrentTab(InspectorTab::Properties);
-    bool setFalseOk = inspector.ChangeProperty("IsEnabled", PropertyValue(false));
+    // c) 驗證布林屬性點擊切換處理
+    inspectorPanel.SetCurrentTab(inspector::InspectorTab::Properties);
+    [[maybe_unused]] const bool setFalseOk = inspectorPanel.ChangeProperty("IsEnabled", designer::PropertyValue(false));
     assert(setFalseOk);
-    auto boolProp = btnNode->GetProperty("IsEnabled");
+    const auto boolProp = btnNode->GetProperty("IsEnabled");
     assert(boolProp.has_value());
     assert(boolProp->Get<bool>().value() == false);
 
-    bool currVal = boolProp->Get<bool>().value();
-    bool toggleOk = inspector.ChangeProperty("IsEnabled", PropertyValue(!currVal));
+    const bool currVal = boolProp->Get<bool>().value();
+    [[maybe_unused]] const bool toggleOk = inspectorPanel.ChangeProperty("IsEnabled", designer::PropertyValue(!currVal));
     assert(toggleOk);
-    auto toggledProp = btnNode->GetProperty("IsEnabled");
+    [[maybe_unused]] const auto toggledProp = btnNode->GetProperty("IsEnabled");
     assert(toggledProp.has_value());
     assert(toggledProp->Get<bool>().value() == true);
 
     compat::println("  [PASS] Phase 8 defect fixes regression verified.");
 }
 
-static void TestTypographyAndFontWeightSupport() {
+/// <summary>
+/// 10. Verifies typography & FontWeight enum options, parsing, and AST binding.
+/// 10. 驗證字型與 FontWeight 列舉選項、解析及 AST 綁定。
+/// </summary>
+static auto TestTypographyAndFontWeightSupport() -> void {
+    namespace layout = cppui::layout;
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace surface = cppui::designer::surface;
     compat::println("[Test 10] Typography & FontWeight Enum Options, Parsing, and AST Binding...");
 
+    // 1. Verify FontWeight and FontFamily enum options
     // 1. 驗證 FontWeight 與 FontFamily enum 選項
-    auto fwOptions = InheritanceMetadataRegistry::GetEnumOptions("FontWeight");
+    const auto fwOptions = inspector::InheritanceMetadataRegistry::GetEnumOptions("FontWeight");
     assert(!fwOptions.empty());
     bool hasBold = false;
     bool hasNormal = false;
@@ -579,7 +699,7 @@ static void TestTypographyAndFontWeightSupport() {
     assert(hasBold);
     assert(hasNormal);
 
-    auto ffOptions = InheritanceMetadataRegistry::GetEnumOptions("FontFamily");
+    const auto ffOptions = inspector::InheritanceMetadataRegistry::GetEnumOptions("FontFamily");
     assert(!ffOptions.empty());
     bool hasSegoe = false;
     for (const auto& opt : ffOptions) {
@@ -587,142 +707,171 @@ static void TestTypographyAndFontWeightSupport() {
     }
     assert(hasSegoe);
 
+    // 2. Verify PropertyEditorModel::ParseEnum integer mapping for FontWeight
     // 2. 驗證 PropertyEditorModel::ParseEnum 針對 FontWeight 的整數對映
-    auto parsedBold = PropertyEditorModel::ParseEnum("FontWeight", "Bold");
+    [[maybe_unused]] const auto parsedBold = inspector::PropertyEditorModel::ParseEnum("FontWeight", "Bold");
     assert(parsedBold.has_value());
-    assert(parsedBold->Is<int32_t>());
-    assert(parsedBold->Get<int32_t>().value() == 700);
+    assert(parsedBold->Is<std::int32_t>());
+    assert(parsedBold->Get<std::int32_t>().value() == 700);
 
-    auto parsedNormal = PropertyEditorModel::ParseEnum("FontWeight", "Normal");
+    [[maybe_unused]] const auto parsedNormal = inspector::PropertyEditorModel::ParseEnum("FontWeight", "Normal");
     assert(parsedNormal.has_value());
-    assert(parsedNormal->Is<int32_t>());
-    assert(parsedNormal->Get<int32_t>().value() == 400);
+    assert(parsedNormal->Is<std::int32_t>());
+    assert(parsedNormal->Get<std::int32_t>().value() == 400);
 
-    auto parsedSemiBold = PropertyEditorModel::ParseEnum("FontWeight", "SemiBold");
+    [[maybe_unused]] const auto parsedSemiBold = inspector::PropertyEditorModel::ParseEnum("FontWeight", "SemiBold");
     assert(parsedSemiBold.has_value());
-    assert(parsedSemiBold->Get<int32_t>().value() == 600);
+    assert(parsedSemiBold->Get<std::int32_t>().value() == 600);
 
+    // 3. Verify PropertyEditorModel::ParseEnum enum mapping for Visibility
     // 3. 驗證 PropertyEditorModel::ParseEnum 針對 Visibility 的列舉對映
-    auto parsedVis = PropertyEditorModel::ParseEnum("Visibility", "Collapsed");
+    [[maybe_unused]] const auto parsedVis = inspector::PropertyEditorModel::ParseEnum("Visibility", "Collapsed");
     assert(parsedVis.has_value());
     assert(parsedVis->Is<layout::Visibility>());
     assert(parsedVis->Get<layout::Visibility>().value() == layout::Visibility::Collapsed);
 
+    // 4. Verify applying typography properties to AST via InspectorPanel
     // 4. 驗證 InspectorPanel 屬性套用至 AST
-    FormDocumentNode doc;
-    CommandHistoryManager history;
-    SelectionModel selection;
-    InspectorPanel inspector(&doc, &history, &selection);
+    designer::FormDocumentNode doc;
+    designer::CommandHistoryManager history;
+    surface::SelectionModel selection;
+    inspector::InspectorPanel inspectorPanel(&doc, &history, &selection);
 
-    auto root = std::make_unique<WidgetNode>(NodeType::Canvas, "rootCanvas");
-    auto textBlock = std::make_unique<WidgetNode>(NodeType::TextBlock, "labelTitle");
-    textBlock->SetProperty("Text", PropertyValue(std::string("Hello World")));
-    std::string tbUuid = textBlock->GetUuid();
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "rootCanvas");
+    auto textBlock = std::make_unique<designer::WidgetNode>(designer::NodeType::TextBlock, "labelTitle");
+    textBlock->SetProperty("Text", designer::PropertyValue(std::string("Hello World")));
+    const std::string tbUuid = textBlock->GetUuid();
 
-    WidgetNode* rawTb = textBlock.get();
-    root->AddChild(std::move(textBlock));
+    designer::WidgetNode* const rawTb = textBlock.get();
+    static_cast<void>(root->AddChild(std::move(textBlock)));
     doc.SetRoot(std::move(root));
 
     selection.SetSelection(tbUuid);
 
+    // Mutate FontWeight via inspector
     // 透過 inspector 修改 FontWeight
-    bool setFwOk = inspector.ChangeProperty("FontWeight", PropertyValue(int32_t(700)));
+    [[maybe_unused]] const bool setFwOk = inspectorPanel.ChangeProperty("FontWeight", designer::PropertyValue(std::int32_t(700)));
     assert(setFwOk);
-    auto fwProp = rawTb->GetProperty("FontWeight");
+    [[maybe_unused]] const auto fwProp = rawTb->GetProperty("FontWeight");
     assert(fwProp.has_value());
-    assert(fwProp->Get<int32_t>().value() == 700);
+    assert(fwProp->Get<std::int32_t>().value() == 700);
 
+    // Mutate FontSize via inspector
     // 透過 inspector 修改 FontSize
-    bool setFsOk = inspector.ChangeProperty("FontSize", PropertyValue(18.0));
+    [[maybe_unused]] const bool setFsOk = inspectorPanel.ChangeProperty("FontSize", designer::PropertyValue(18.0));
     assert(setFsOk);
-    auto fsProp = rawTb->GetProperty("FontSize");
+    [[maybe_unused]] const auto fsProp = rawTb->GetProperty("FontSize");
     assert(fsProp.has_value());
     assert(fsProp->Get<double>().value() == 18.0);
 
+    // Mutate FontFamily via inspector
     // 透過 inspector 修改 FontFamily
-    bool setFfOk = inspector.ChangeProperty("FontFamily", PropertyValue(std::string("Consolas")));
+    [[maybe_unused]] const bool setFfOk = inspectorPanel.ChangeProperty("FontFamily", designer::PropertyValue(std::string("Consolas")));
     assert(setFfOk);
-    auto ffProp = rawTb->GetProperty("FontFamily");
+    [[maybe_unused]] const auto ffProp = rawTb->GetProperty("FontFamily");
     assert(ffProp.has_value());
     assert(ffProp->Get<std::string>().value() == "Consolas");
 
     compat::println("  [PASS] Typography and FontWeight options & AST binding verified.");
 }
 
-static void TestLiveRunButtonAndInspectorTextBoxIntegration() {
+/// <summary>
+/// 11. Verifies Button background polymorphism, LiveFormRunner hex color parsing, and Inspector TextBox filtering.
+/// 11. 驗證 Button 背景色多型、LiveFormRunner 色彩還原與 Inspector 內嵌 TextBox 過濾整合。
+/// </summary>
+static auto TestLiveRunButtonAndInspectorTextBoxIntegration() -> void {
+    namespace core = cppui::core;
+    namespace controls = cppui::controls;
+    namespace layout = cppui::layout;
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace preview = cppui::designer::preview;
+    namespace surface = cppui::designer::surface;
     compat::println("[Test 11] Button Background Polymorphism, LiveFormRunner & Real TextBox Inspector Integration...");
 
+    // 1. Button background polymorphic assignment
     // 1. Button 背景色多型指派測試
-    std::shared_ptr<controls::Control> ctrl = std::make_shared<controls::Button>("ClickMe");
-    core::Color expectedBtnBg{ 220, 80, 60, 255 };
+    const std::shared_ptr<controls::Control> ctrl = std::make_shared<controls::Button>("ClickMe");
+    const core::Color expectedBtnBg{ 220, 80, 60, 255 };
     ctrl->SetBackground(expectedBtnBg);
     assert(ctrl->GetBackground() == expectedBtnBg);
 
+    // 2. LiveFormRunner Button instantiation with hex color parsing
     // 2. LiveFormRunner 實例化 Button 背景色還原測試 (包含 Hex 解析)
-    WidgetNode btnNode(NodeType::Button, "OkButton");
+    designer::WidgetNode btnNode(designer::NodeType::Button, "OkButton");
     btnNode.SetProperty("Background", std::string("#336699"));
     btnNode.SetProperty("Content", std::string("確定"));
-    auto liveElem = preview::LiveFormRunner::CreateWidget(btnNode);
+    const auto liveElem = preview::LiveFormRunner::CreateWidget(btnNode);
     assert(liveElem != nullptr);
-    auto liveBtn = std::dynamic_pointer_cast<controls::Button>(liveElem);
+    [[maybe_unused]] const auto liveBtn = std::dynamic_pointer_cast<controls::Button>(liveElem);
     assert(liveBtn != nullptr);
     assert(liveBtn->GetBackground() == (core::Color{ 0x33, 0x66, 0x99, 255 }));
 
+    // 3. LiveFormRunner Border instantiation with hex color parsing
     // 3. LiveFormRunner 實例化 Border 背景色還原測試
-    WidgetNode borderNode(NodeType::Border, "MainBorder");
+    designer::WidgetNode borderNode(designer::NodeType::Border, "MainBorder");
     borderNode.SetProperty("Background", std::string("#123456"));
     borderNode.SetProperty("BorderBrush", std::string("#654321"));
-    auto liveBorderElem = preview::LiveFormRunner::CreateWidget(borderNode);
+    const auto liveBorderElem = preview::LiveFormRunner::CreateWidget(borderNode);
     assert(liveBorderElem != nullptr);
-    auto liveBorder = std::dynamic_pointer_cast<layout::Border>(liveBorderElem);
+    [[maybe_unused]] const auto liveBorder = std::dynamic_pointer_cast<layout::Border>(liveBorderElem);
     assert(liveBorder != nullptr);
     assert(liveBorder->GetBackground() == (core::Color{ 0x12, 0x34, 0x56, 255 }));
     assert(liveBorder->GetBorderBrush() == (core::Color{ 0x65, 0x43, 0x21, 255 }));
 
+    // 4. InspectorPanel embedded real TextBox visual tree and search filter
     // 4. InspectorPanel 嵌入之真實 TextBox 視覺樹與搜尋過濾驗證
-    FormDocumentNode doc;
-    auto root = std::make_unique<WidgetNode>(NodeType::Canvas, "CanvasRoot");
-    auto childBtn = std::make_unique<WidgetNode>(NodeType::Button, "TargetButton");
-    std::string childUuid = childBtn->GetUuid();
-    root->AddChild(std::move(childBtn));
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "CanvasRoot");
+    auto childBtn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "TargetButton");
+    const std::string childUuid = childBtn->GetUuid();
+    static_cast<void>(root->AddChild(std::move(childBtn)));
     doc.SetRoot(std::move(root));
 
-    CommandHistoryManager history;
-    SelectionModel selection;
+    designer::CommandHistoryManager history;
+    surface::SelectionModel selection;
     selection.SetSelection(childUuid);
 
-    InspectorPanel inspector(&doc, &history, &selection);
+    inspector::InspectorPanel inspectorPanel(&doc, &history, &selection);
+    // Verify InspectorPanel contains embedded TextBox child controls (search box & inline editor)
     // 驗證 InspectorPanel 已包含真實 TextBox 子元件 (搜尋框與行內編輯器)
-    assert(inspector.GetVisualChildrenCount() >= 2);
+    assert(inspectorPanel.GetVisualChildrenCount() >= 2);
 
+    // Verify layout measure and arrange calls
     // 驗證排版測量與排列呼叫
-    inspector.Measure(core::Size(320.0f, 600.0f));
-    inspector.Arrange(core::Rect(0.0f, 0.0f, 320.0f, 600.0f));
+    inspectorPanel.Measure(core::Size(320.0f, 600.0f));
+    inspectorPanel.Arrange(core::Rect(0.0f, 0.0f, 320.0f, 600.0f));
 
+    // Verify search filter
     // 驗證搜尋過濾
-    inspector.SetFilterText("Width");
-    assert(inspector.GetFilterText() == "Width");
-    auto filteredProps = inspector.GetInspectedProperties();
+    inspectorPanel.SetFilterText("Width");
+    assert(inspectorPanel.GetFilterText() == "Width");
+    const auto filteredProps = inspectorPanel.GetInspectedProperties();
     assert(!filteredProps.empty());
     for (const auto& p : filteredProps) {
+        // Property name must contain "width" (case-insensitive)
         // 屬性名稱應包含 "width" (不區分大小寫)
         std::string pName = p.name;
-        for (char& ch : pName) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        for (char& ch : pName) {
+            ch = static_cast<char>(std::tolower(static_cast<std::uint8_t>(ch)));
+        }
         assert(pName.find("width") != std::string::npos);
     }
 
+    // Reset search filter
     // 重設搜尋過濾
-    inspector.SetFilterText("");
-    assert(inspector.GetFilterText().empty());
-    auto allProps = inspector.GetInspectedProperties();
+    inspectorPanel.SetFilterText("");
+    assert(inspectorPanel.GetFilterText().empty());
+    [[maybe_unused]] const auto allProps = inspectorPanel.GetInspectedProperties();
     assert(allProps.size() > filteredProps.size());
 
+    // Verify direct property mutation and AST synchronization
     // 驗證屬性直接設定與 AST 連結
-    bool setWidthOk = inspector.ChangeProperty("Width", PropertyValue(180.0));
+    [[maybe_unused]] const bool setWidthOk = inspectorPanel.ChangeProperty("Width", designer::PropertyValue(180.0));
     assert(setWidthOk);
-    WidgetNode* targetNode = doc.FindByUuid(childUuid);
+    designer::WidgetNode* const targetNode = doc.FindByUuid(childUuid);
     assert(targetNode != nullptr);
-    auto widthProp = targetNode->GetProperty("Width");
+    [[maybe_unused]] const auto widthProp = targetNode->GetProperty("Width");
     assert(widthProp.has_value());
     assert(widthProp->Get<double>().value() == 180.0);
 
@@ -730,38 +879,44 @@ static void TestLiveRunButtonAndInspectorTextBoxIntegration() {
 }
 
 /// <summary>
-/// 驗證 AutoSize 與 AutoSizeMode 屬性註冊、列舉選項與 FormDocument / WidgetNode 檢查器讀寫。
+/// 12. Verifies AutoSize and AutoSizeMode metadata registration, enum options, and FormDocument/WidgetNode inspection.
+/// 12. 驗證 AutoSize 與 AutoSizeMode 屬性註冊、列舉選項與 FormDocument / WidgetNode 檢查器讀寫。
 /// </summary>
-static void TestAutoSizeInspectorAndMetadata() {
+static auto TestAutoSizeInspectorAndMetadata() -> void {
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace surface = cppui::designer::surface;
     compat::println("[Test 12] AutoSize & AutoSizeMode Registry & Inspector Metadata Integration...");
 
+    // 1. Verify Control (Button) contains AutoSize property
     // 1. 驗證 Control (Button) 包含 AutoSize 屬性
-    const auto& btnProps = InheritanceMetadataRegistry::GetDescriptorsForType(NodeType::Button);
+    const auto& btnProps = inspector::InheritanceMetadataRegistry::GetDescriptorsForType(designer::NodeType::Button);
     bool btnHasAutoSize = false;
     for (const auto& p : btnProps) {
         if (p.name == "AutoSize") {
             btnHasAutoSize = true;
-            assert(p.category == PropertyCategory::Layout);
+            assert(p.category == designer::PropertyCategory::Layout);
             assert(p.defaultValue.Is<bool>());
             assert(p.defaultValue.Get<bool>().value_or(true) == false);
         }
     }
     assert(btnHasAutoSize);
 
+    // 2. Verify FormDocument contains AutoSize and AutoSizeMode properties
     // 2. 驗證 FormDocument 包含 AutoSize 與 AutoSizeMode 屬性
-    const auto& formProps = InheritanceMetadataRegistry::GetDescriptorsForType(NodeType::FormDocument);
+    const auto& formProps = inspector::InheritanceMetadataRegistry::GetDescriptorsForType(designer::NodeType::FormDocument);
     bool formHasAutoSize = false;
     bool formHasAutoSizeMode = false;
     for (const auto& p : formProps) {
         if (p.name == "AutoSize") {
             formHasAutoSize = true;
-            assert(p.category == PropertyCategory::Layout);
+            assert(p.category == designer::PropertyCategory::Layout);
             assert(p.defaultValue.Is<bool>());
             assert(p.defaultValue.Get<bool>().value_or(true) == false);
         }
         if (p.name == "AutoSizeMode") {
             formHasAutoSizeMode = true;
-            assert(p.category == PropertyCategory::Layout);
+            assert(p.category == designer::PropertyCategory::Layout);
             assert(p.defaultValue.Is<std::string>());
             assert(p.defaultValue.Get<std::string>().value_or("") == "GrowAndShrink");
         }
@@ -769,65 +924,71 @@ static void TestAutoSizeInspectorAndMetadata() {
     assert(formHasAutoSize);
     assert(formHasAutoSizeMode);
 
+    // 3. Verify AutoSizeMode enum options
     // 3. 驗證 AutoSizeMode 列舉選項
-    auto autoSizeModeOptions = InheritanceMetadataRegistry::GetEnumOptions("AutoSizeMode");
+    [[maybe_unused]] const auto autoSizeModeOptions = inspector::InheritanceMetadataRegistry::GetEnumOptions("AutoSizeMode");
     assert(autoSizeModeOptions.size() == 2);
     assert(autoSizeModeOptions[0] == "GrowAndShrink");
     assert(autoSizeModeOptions[1] == "GrowOnly");
 
+    // 4. Verify InspectorPanel reading and modifying AutoSize / AutoSizeMode when no node is selected (FormDocument)
     // 4. 驗證 InspectorPanel 在無選取 (FormDocument) 模式下讀取與修改 AutoSize / AutoSizeMode
-    FormDocumentNode doc;
-    CommandHistoryManager history;
-    SelectionModel sm;
-    InspectorPanel inspector(&doc, &history, &sm);
+    designer::FormDocumentNode doc;
+    designer::CommandHistoryManager history;
+    surface::SelectionModel sm;
+    inspector::InspectorPanel inspectorPanel(&doc, &history, &sm);
 
+    // Read FormDocument default values
     // 讀取 FormDocument 預設值
-    auto formInspectedProps = inspector.GetInspectedProperties();
-    (void)formInspectedProps;
-    auto formAutoSizeProp = inspector.FindProperty("AutoSize");
+    [[maybe_unused]] const auto formInspectedProps = inspectorPanel.GetInspectedProperties();
+    [[maybe_unused]] const auto formAutoSizeProp = inspectorPanel.FindProperty("AutoSize");
     assert(formAutoSizeProp.has_value());
     assert(formAutoSizeProp->currentValue.Is<bool>());
     assert(formAutoSizeProp->currentValue.Get<bool>().value_or(true) == false);
 
-    auto formAutoSizeModeProp = inspector.FindProperty("AutoSizeMode");
+    [[maybe_unused]] const auto formAutoSizeModeProp = inspectorPanel.FindProperty("AutoSizeMode");
     assert(formAutoSizeModeProp.has_value());
     assert(formAutoSizeModeProp->currentValue.Is<std::string>());
     assert(formAutoSizeModeProp->currentValue.Get<std::string>().value_or("") == "GrowAndShrink");
     assert(formAutoSizeModeProp->enumOptions.size() == 2);
 
+    // Change FormDocument AutoSize to true
     // 修改 FormDocument AutoSize 為 true
-    bool changeAutoSizeOk = inspector.ChangeProperty("AutoSize", PropertyValue(true));
+    [[maybe_unused]] const bool changeAutoSizeOk = inspectorPanel.ChangeProperty("AutoSize", designer::PropertyValue(true));
     assert(changeAutoSizeOk);
     assert(doc.GetSettings().autoSize == true);
 
+    // Change FormDocument AutoSizeMode to "GrowOnly"
     // 修改 FormDocument AutoSizeMode 為 "GrowOnly"
-    bool changeModeOk = inspector.ChangeProperty("AutoSizeMode", PropertyValue(std::string("GrowOnly")));
+    [[maybe_unused]] const bool changeModeOk = inspectorPanel.ChangeProperty("AutoSizeMode", designer::PropertyValue(std::string("GrowOnly")));
     assert(changeModeOk);
     assert(doc.GetSettings().autoSizeMode == "GrowOnly");
 
+    // Re-read updated values via Inspector
     // 重新透過 Inspector 讀取更新後的數值
-    auto updatedAutoSizeProp = inspector.FindProperty("AutoSize");
+    [[maybe_unused]] const auto updatedAutoSizeProp = inspectorPanel.FindProperty("AutoSize");
     assert(updatedAutoSizeProp.has_value());
     assert(updatedAutoSizeProp->currentValue.Get<bool>().value_or(false) == true);
 
-    auto updatedModeProp = inspector.FindProperty("AutoSizeMode");
+    [[maybe_unused]] const auto updatedModeProp = inspectorPanel.FindProperty("AutoSizeMode");
     assert(updatedModeProp.has_value());
     assert(updatedModeProp->currentValue.Get<std::string>().value_or("") == "GrowOnly");
 
+    // 5. Verify modifying AutoSize on a control node
     // 5. 驗證控制項節點之 AutoSize 修改
-    auto root = std::make_unique<WidgetNode>(NodeType::Canvas, "CanvasRoot");
-    auto btn = std::make_unique<WidgetNode>(NodeType::Button, "MyButton");
-    std::string btnUuid = btn->GetUuid();
-    root->AddChild(std::move(btn));
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "CanvasRoot");
+    auto btn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "MyButton");
+    const std::string btnUuid = btn->GetUuid();
+    static_cast<void>(root->AddChild(std::move(btn)));
     doc.SetRoot(std::move(root));
 
     sm.SetSelection(btnUuid);
-    bool setBtnAutoSizeOk = inspector.ChangeProperty("AutoSize", PropertyValue(true));
+    [[maybe_unused]] const bool setBtnAutoSizeOk = inspectorPanel.ChangeProperty("AutoSize", designer::PropertyValue(true));
     assert(setBtnAutoSizeOk);
 
-    WidgetNode* node = doc.FindByUuid(btnUuid);
+    designer::WidgetNode* const node = doc.FindByUuid(btnUuid);
     assert(node != nullptr);
-    auto nodeAutoSize = node->GetProperty("AutoSize");
+    [[maybe_unused]] const auto nodeAutoSize = node->GetProperty("AutoSize");
     assert(nodeAutoSize.has_value());
     assert(nodeAutoSize->Is<bool>());
     assert(nodeAutoSize->Get<bool>().value_or(false) == true);
@@ -835,7 +996,13 @@ static void TestAutoSizeInspectorAndMetadata() {
     compat::println("  [PASS] AutoSize & AutoSizeMode registry & inspector metadata integration verified.");
 }
 
+} // anonymous namespace
+
 int main() {
+    // Configure unbuffered stdout for immediate crash diagnostics
+    // 設定無緩衝標準輸出以確保崩潰前診斷訊息立即輸出
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+
     compat::println("=== CPPUI Designer Phase 4 Inspector Test Suite ===");
 
     TestInheritanceMetadataRegistry();

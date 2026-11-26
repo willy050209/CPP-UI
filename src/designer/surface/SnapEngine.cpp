@@ -1,148 +1,156 @@
+// filepath: src/designer/surface/SnapEngine.cpp
 /**
  * @file SnapEngine.cpp
- * @brief 智慧吸附純函數計算引擎實作
+ * @brief Implementation of the stateless pure-functional smart snapping calculation engine.
+ *        智慧吸附純函數計算引擎實作，採用宣告式摺疊與零狀態純函數設計。
  */
 
 #include "ui/designer/surface/SnapEngine.hpp"
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <limits>
+#include <ranges>
 
 namespace cppui {
 namespace designer {
 namespace surface {
 
-float SnapEngine::SnapToGrid(float val, float gridSize, float threshold) noexcept {
+namespace {
+
+struct AxisSnapAcc final {
+    bool found = false;
+    float bestDelta = 0.0f;
+    float guidePos = 0.0f;
+    float guideStart = 0.0f;
+    float guideEnd = 0.0f;
+};
+
+struct AlignPair final {
+    float target;
+    float sibling;
+    float guidePos;
+};
+
+// Evaluates best alignment candidate along a single axis (X or Y) using declarative fold_left
+// 使用宣告式 fold_left 計算單軸（X 或 Y）之最佳對齊吸附候選結果
+auto CalculateAxisSnap(
+    const core::Rect& targetBounds,
+    const compat::span<const core::Rect> siblingBounds,
+    const float snapThreshold,
+    const bool isVerticalGuide
+) -> compat::optional<AxisSnapAcc> {
+    const float tMin = isVerticalGuide ? targetBounds.x : targetBounds.y;
+    const float tSize = isVerticalGuide ? targetBounds.width : targetBounds.height;
+    const float tCenter = tMin + tSize * 0.5f;
+    const float tMax = tMin + tSize;
+
+    const float tOrthMin = isVerticalGuide ? targetBounds.y : targetBounds.x;
+    const float tOrthMax = tOrthMin + (isVerticalGuide ? targetBounds.height : targetBounds.width);
+
+    const AxisSnapAcc initAcc{ false, snapThreshold + 1.0f, 0.0f, 0.0f, 0.0f };
+
+    const AxisSnapAcc best = std::ranges::fold_left(
+        siblingBounds,
+        initAcc,
+        [&](AxisSnapAcc acc, const core::Rect& sib) -> AxisSnapAcc {
+            const float sMin = isVerticalGuide ? sib.x : sib.y;
+            const float sSize = isVerticalGuide ? sib.width : sib.height;
+            const float sCenter = sMin + sSize * 0.5f;
+            const float sMax = sMin + sSize;
+
+            const float sOrthMin = isVerticalGuide ? sib.y : sib.x;
+            const float sOrthMax = sOrthMin + (isVerticalGuide ? sib.height : sib.width);
+
+            const std::array<AlignPair, 5> pairs = {{
+                { tMin,    sMin,    sMin },    // Leading edge align / 前緣對齊
+                { tMax,    sMax,    sMax },    // Trailing edge align / 後緣對齊
+                { tCenter, sCenter, sCenter }, // Center align / 中心對齊
+                { tMin,    sMax,    sMax },    // Leading to trailing / 前緣貼齊後緣
+                { tMax,    sMin,    sMin }     // Trailing to leading / 後緣貼齊前緣
+            }};
+
+            return std::ranges::fold_left(
+                pairs,
+                acc,
+                [&](const AxisSnapAcc cur, const AlignPair& p) -> AxisSnapAcc {
+                    const float delta = p.sibling - p.target;
+                    if (std::abs(delta) <= snapThreshold && std::abs(delta) < std::abs(cur.bestDelta)) {
+                        return AxisSnapAcc{
+                            true,
+                            delta,
+                            p.guidePos,
+                            (std::min)(tOrthMin, sOrthMin) - 10.0f,
+                            (std::max)(tOrthMax, sOrthMax) + 10.0f
+                        };
+                    }
+                    return cur;
+                }
+            );
+        }
+    );
+
+    if (!best.found) {
+        return compat::nullopt;
+    }
+    return best;
+}
+
+} // anonymous namespace
+
+auto SnapEngine::SnapToGrid(const float val, const float gridSize, const float threshold) noexcept -> float {
     if (gridSize <= 0.0f) {
         return val;
     }
-    float rounded = std::round(val / gridSize) * gridSize;
+    const float rounded = std::round(val / gridSize) * gridSize;
     if (std::abs(val - rounded) <= threshold) {
         return rounded;
     }
     return val;
 }
 
-SnapResult SnapEngine::CalculateSnap(
+auto SnapEngine::CalculateSnap(
     const core::Rect& targetBounds,
-    compat::span<const core::Rect> siblingBounds,
+    const compat::span<const core::Rect> siblingBounds,
     const SurfaceOptions& options
-) {
+) -> SnapResult {
     SnapResult result;
     result.snappedPos = core::Point(targetBounds.x, targetBounds.y);
 
     if (options.snapToGuides) {
-        // --- 水平 X 軸吸附運算 ---
-        float bestDeltaX = options.snapThreshold + 1.0f;
-        float chosenGuideX = 0.0f;
-        float chosenGuideStartY = 0.0f;
-        float chosenGuideEndY = 0.0f;
-        bool foundGuideX = false;
-
-        float tLeft = targetBounds.x;
-        float tCenter = targetBounds.x + targetBounds.width * 0.5f;
-        float tRight = targetBounds.x + targetBounds.width;
-
-        for (const auto& sib : siblingBounds) {
-            float sLeft = sib.x;
-            float sCenter = sib.x + sib.width * 0.5f;
-            float sRight = sib.x + sib.width;
-
-            struct TestPair {
-                float target;
-                float sibling;
-                float guidePos;
-            };
-
-            const TestPair pairsX[] = {
-                { tLeft,   sLeft,   sLeft },   // 左緣對齊
-                { tRight,  sRight,  sRight },  // 右緣對齊
-                { tCenter, sCenter, sCenter }, // 中心對齊
-                { tLeft,   sRight,  sRight },  // 左靠右
-                { tRight,  sLeft,   sLeft }    // 右靠左
-            };
-
-            for (const auto& p : pairsX) {
-                float delta = p.sibling - p.target;
-                if (std::abs(delta) <= options.snapThreshold && std::abs(delta) < std::abs(bestDeltaX)) {
-                    bestDeltaX = delta;
-                    chosenGuideX = p.guidePos;
-                    chosenGuideStartY = std::min(targetBounds.y, sib.y) - 10.0f;
-                    chosenGuideEndY = std::max(targetBounds.y + targetBounds.height, sib.y + sib.height) + 10.0f;
-                    foundGuideX = true;
-                }
-            }
-        }
-
-        if (foundGuideX) {
-            result.snappedPos.x += bestDeltaX;
+        // Horizontal X axis snapping (vertical guide line)
+        // 水平 X 軸吸附運算（產生垂直導引線）
+        if (const auto snapX = CalculateAxisSnap(targetBounds, siblingBounds, options.snapThreshold, true)) {
+            result.snappedPos.x += snapX->bestDelta;
             result.snappedX = true;
 
             SnapLine line;
             line.orientation = SnapOrientation::Vertical;
-            line.position = chosenGuideX;
-            line.start = chosenGuideStartY;
-            line.end = chosenGuideEndY;
+            line.position = snapX->guidePos;
+            line.start = snapX->guideStart;
+            line.end = snapX->guideEnd;
             result.activeGuides.push_back(line);
         }
 
-        // --- 垂直 Y 軸吸附運算 ---
-        float bestDeltaY = options.snapThreshold + 1.0f;
-        float chosenGuideY = 0.0f;
-        float chosenGuideStartX = 0.0f;
-        float chosenGuideEndX = 0.0f;
-        bool foundGuideY = false;
-
-        float tTop = targetBounds.y;
-        float tCenterY = targetBounds.y + targetBounds.height * 0.5f;
-        float tBottom = targetBounds.y + targetBounds.height;
-
-        for (const auto& sib : siblingBounds) {
-            float sTop = sib.y;
-            float sCenterY = sib.y + sib.height * 0.5f;
-            float sBottom = sib.y + sib.height;
-
-            struct TestPair {
-                float target;
-                float sibling;
-                float guidePos;
-            };
-
-            const TestPair pairsY[] = {
-                { tTop,     sTop,     sTop },     // 頂緣對齊
-                { tBottom,  sBottom,  sBottom },  // 底緣對齊
-                { tCenterY, sCenterY, sCenterY }, // 中心對齊
-                { tTop,     sBottom,  sBottom },  // 頂靠底
-                { tBottom,  sTop,     sTop }      // 底靠頂
-            };
-
-            for (const auto& p : pairsY) {
-                float delta = p.sibling - p.target;
-                if (std::abs(delta) <= options.snapThreshold && std::abs(delta) < std::abs(bestDeltaY)) {
-                    bestDeltaY = delta;
-                    chosenGuideY = p.guidePos;
-                    chosenGuideStartX = std::min(targetBounds.x, sib.x) - 10.0f;
-                    chosenGuideEndX = std::max(targetBounds.x + targetBounds.width, sib.x + sib.width) + 10.0f;
-                    foundGuideY = true;
-                }
-            }
-        }
-
-        if (foundGuideY) {
-            result.snappedPos.y += bestDeltaY;
+        // Vertical Y axis snapping (horizontal guide line)
+        // 垂直 Y 軸吸附運算（產生水平導引線）
+        if (const auto snapY = CalculateAxisSnap(targetBounds, siblingBounds, options.snapThreshold, false)) {
+            result.snappedPos.y += snapY->bestDelta;
             result.snappedY = true;
 
             SnapLine line;
             line.orientation = SnapOrientation::Horizontal;
-            line.position = chosenGuideY;
-            line.start = chosenGuideStartX;
-            line.end = chosenGuideEndX;
+            line.position = snapY->guidePos;
+            line.start = snapY->guideStart;
+            line.end = snapY->guideEnd;
             result.activeGuides.push_back(line);
         }
     }
 
-    // --- 網格吸附 (若未觸發導引線) ---
+    // Grid snapping fallback when guide snapping did not engage
+    // 網格吸附（若未觸發導引線）
     if (!result.snappedX && options.snapToGrid) {
-        float gridX = SnapToGrid(result.snappedPos.x, options.gridSize, options.snapThreshold);
+        const float gridX = SnapToGrid(result.snappedPos.x, options.gridSize, options.snapThreshold);
         if (gridX != result.snappedPos.x) {
             result.snappedPos.x = gridX;
             result.snappedX = true;
@@ -150,7 +158,7 @@ SnapResult SnapEngine::CalculateSnap(
     }
 
     if (!result.snappedY && options.snapToGrid) {
-        float gridY = SnapToGrid(result.snappedPos.y, options.gridSize, options.snapThreshold);
+        const float gridY = SnapToGrid(result.snappedPos.y, options.gridSize, options.snapThreshold);
         if (gridY != result.snappedPos.y) {
             result.snappedPos.y = gridY;
             result.snappedY = true;

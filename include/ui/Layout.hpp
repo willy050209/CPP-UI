@@ -1,6 +1,8 @@
+// filepath: include/ui/Layout.hpp
 /**
  * @file Layout.hpp
- * @brief CPPUI 佈局系統與面板容器聚合標頭檔
+ * @brief Aggregate header for the CPPUI layout system and panel containers.
+ *        CPPUI 佈局系統與面板容器聚合標頭檔。
  */
 
 #pragma once

@@ -1,35 +1,40 @@
-/*
- * File: CounterModel.cpp
- * Purpose: Implements CounterModel bounds checking and state manipulation methods.
+// filepath: examples/mvvm_example/models/CounterModel.cpp
+/**
+ * @file CounterModel.cpp
+ * @brief Implements CounterModel bounds checking and state manipulation methods.
+ *        實作 CounterModel 邊界檢查與狀態操作方法。
  */
 
 #include "CounterModel.hpp"
 #include <cstdint>
 
-CounterModel::CounterModel(int32_t initialValue, int32_t minValue, int32_t maxValue)
+CounterModel::CounterModel(
+    const std::int32_t initialValue,
+    const std::int32_t minValue,
+    const std::int32_t maxValue)
     : m_value(initialValue), m_minValue(minValue), m_maxValue(maxValue) {}
 
-int32_t CounterModel::GetValue() const noexcept {
+auto CounterModel::GetValue() const noexcept -> std::int32_t {
     return m_value;
 }
 
-int32_t CounterModel::GetMinValue() const noexcept {
+auto CounterModel::GetMinValue() const noexcept -> std::int32_t {
     return m_minValue;
 }
 
-int32_t CounterModel::GetMaxValue() const noexcept {
+auto CounterModel::GetMaxValue() const noexcept -> std::int32_t {
     return m_maxValue;
 }
 
-bool CounterModel::CanIncrement() const noexcept {
+auto CounterModel::CanIncrement() const noexcept -> bool {
     return m_value < m_maxValue;
 }
 
-bool CounterModel::CanDecrement() const noexcept {
+auto CounterModel::CanDecrement() const noexcept -> bool {
     return m_value > m_minValue;
 }
 
-bool CounterModel::Increment() noexcept {
+auto CounterModel::Increment() noexcept -> bool {
     if (CanIncrement()) {
         m_value++;
         return true;
@@ -37,7 +42,7 @@ bool CounterModel::Increment() noexcept {
     return false;
 }
 
-bool CounterModel::Decrement() noexcept {
+auto CounterModel::Decrement() noexcept -> bool {
     if (CanDecrement()) {
         m_value--;
         return true;
@@ -45,6 +50,6 @@ bool CounterModel::Decrement() noexcept {
     return false;
 }
 
-void CounterModel::Reset() noexcept {
+auto CounterModel::Reset() noexcept -> void {
     m_value = m_minValue;
 }

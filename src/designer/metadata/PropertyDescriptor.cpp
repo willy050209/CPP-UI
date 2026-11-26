@@ -1,9 +1,12 @@
+// filepath: src/designer/metadata/PropertyDescriptor.cpp
 /**
  * @file PropertyDescriptor.cpp
- * @brief PropertyMetadataRegistry 註冊表實作
+ * @brief Implementation of PropertyMetadataRegistry global descriptor registry.
+ *        PropertyMetadataRegistry 註冊表實作。
  */
 
 #include "ui/designer/metadata/PropertyDescriptor.hpp"
+#include <array>
 #include <unordered_map>
 
 namespace cppui {
@@ -11,7 +14,7 @@ namespace designer {
 
 namespace {
 
-std::vector<PropertyDescriptor> CreateCommonDescriptors() {
+static auto createCommonDescriptors() -> std::vector<PropertyDescriptor> {
     return {
         { "Width", PropertyValue(0.0), PropertyCategory::Layout, false },
         { "Height", PropertyValue(0.0), PropertyCategory::Layout, false },
@@ -24,8 +27,8 @@ std::vector<PropertyDescriptor> CreateCommonDescriptors() {
     };
 }
 
-std::vector<PropertyDescriptor> BuildDescriptorsForType(NodeType type) {
-    std::vector<PropertyDescriptor> list = CreateCommonDescriptors();
+static auto buildDescriptorsForType(const NodeType type) -> std::vector<PropertyDescriptor> {
+    std::vector<PropertyDescriptor> list = createCommonDescriptors();
 
     switch (type) {
         case NodeType::Button:
@@ -80,10 +83,10 @@ std::vector<PropertyDescriptor> BuildDescriptorsForType(NodeType type) {
     return list;
 }
 
-const std::unordered_map<NodeType, std::vector<PropertyDescriptor>>& GetGlobalRegistry() {
-    static const auto registry = []() {
+static auto getGlobalRegistry() -> const std::unordered_map<NodeType, std::vector<PropertyDescriptor>>& {
+    static const auto registry = []() -> std::unordered_map<NodeType, std::vector<PropertyDescriptor>> {
         std::unordered_map<NodeType, std::vector<PropertyDescriptor>> map;
-        const NodeType allTypes[] = {
+        constexpr std::array<NodeType, 25> allTypes = {
             NodeType::FormDocument, NodeType::Canvas, NodeType::StackPanel, NodeType::VirtualizingStackPanel,
             NodeType::Grid, NodeType::Border, NodeType::ContentControl, NodeType::ScrollViewer, NodeType::Popup,
             NodeType::TreeView, NodeType::ContextMenu, NodeType::MenuItem, NodeType::Button, NodeType::CheckBox,
@@ -91,8 +94,8 @@ const std::unordered_map<NodeType, std::vector<PropertyDescriptor>>& GetGlobalRe
             NodeType::ProgressBar, NodeType::RadioButton, NodeType::Separator, NodeType::Slider, NodeType::TextBlock,
             NodeType::TextBox
         };
-        for (NodeType t : allTypes) {
-            map[t] = BuildDescriptorsForType(t);
+        for (const NodeType t : allTypes) {
+            map[t] = buildDescriptorsForType(t);
         }
         return map;
     }();
@@ -101,9 +104,9 @@ const std::unordered_map<NodeType, std::vector<PropertyDescriptor>>& GetGlobalRe
 
 } // anonymous namespace
 
-const std::vector<PropertyDescriptor>& PropertyMetadataRegistry::GetDescriptors(NodeType type) {
-    const auto& reg = GetGlobalRegistry();
-    auto it = reg.find(type);
+auto PropertyMetadataRegistry::GetDescriptors(const NodeType type) -> const std::vector<PropertyDescriptor>& {
+    const auto& reg = getGlobalRegistry();
+    const auto it = reg.find(type);
     if (it != reg.end()) {
         return it->second;
     }
@@ -111,18 +114,29 @@ const std::vector<PropertyDescriptor>& PropertyMetadataRegistry::GetDescriptors(
     return s_empty;
 }
 
-compat::optional<PropertyValue> PropertyMetadataRegistry::GetDefaultValue(NodeType type, compat::string_view propName) {
+auto PropertyMetadataRegistry::GetDefaultValue(
+    const NodeType type,
+    const compat::string_view propName
+) -> compat::optional<PropertyValue> {
     const auto& descriptors = GetDescriptors(type);
-    for (const auto& desc : descriptors) {
-        if (desc.name == propName) {
-            return desc.defaultValue;
+    const auto it = compat::ranges::find_if(
+        descriptors,
+        [propName](const PropertyDescriptor& desc) noexcept -> bool {
+            return desc.name == propName;
         }
+    );
+    if (it != descriptors.end()) {
+        return it->defaultValue;
     }
     return compat::nullopt;
 }
 
-bool PropertyMetadataRegistry::IsDefaultValue(NodeType type, compat::string_view propName, const PropertyValue& value) {
-    auto defVal = GetDefaultValue(type, propName);
+auto PropertyMetadataRegistry::IsDefaultValue(
+    const NodeType type,
+    const compat::string_view propName,
+    const PropertyValue& value
+) -> bool {
+    const auto defVal = GetDefaultValue(type, propName);
     if (!defVal.has_value()) {
         return false;
     }

@@ -1,18 +1,23 @@
+// filepath: src/designer/preview/LiveCodePreviewPanel.cpp
 /**
  * @file LiveCodePreviewPanel.cpp
- * @brief CPPUI Designer 即時代碼預覽面板實作
+ * @brief Implementation of the LiveCodePreviewPanel reactive code generation and SourceMap span lookup panel.
+ *        CPPUI Designer 即時代碼預覽面板實作。
  */
 
 #include "ui/designer/preview/LiveCodePreviewPanel.hpp"
-#include "ui/designer/codegen/FormCodegenPipeline.hpp"
 #include "ui/core/LifetimeToken.hpp"
+#include "ui/designer/codegen/FormCodegenPipeline.hpp"
 #include "ui/reactive/Signal.hpp"
+#include <cstddef>
+#include <sstream>
+#include <utility>
 
 namespace cppui {
 namespace designer {
 namespace preview {
 
-struct LiveCodePreviewPanel::Impl {
+struct LiveCodePreviewPanel::Impl final {
     FormDocumentNode* document = nullptr;
     surface::SelectionModel* selectionModel = nullptr;
     PreviewViewMode viewMode = PreviewViewMode::FluentDsl;
@@ -36,7 +41,7 @@ struct LiveCodePreviewPanel::Impl {
         lifetimeToken.Invalidate();
     }
 
-    void DisconnectDocumentSignals() {
+    auto DisconnectDocumentSignals() -> void {
         propConn.Disconnect();
         nodeAddConn.Disconnect();
         nodeRemConn.Disconnect();
@@ -44,29 +49,29 @@ struct LiveCodePreviewPanel::Impl {
         settingsConn.Disconnect();
     }
 
-    void ConnectDocumentSignals() {
+    auto ConnectDocumentSignals() -> void {
         DisconnectDocumentSignals();
 
         if (document) {
-            propConn = document->PropertyChangedSignal().Connect(lifetimeToken, [this](const PropertyChangedPayload&) {
+            propConn = document->PropertyChangedSignal().Connect(lifetimeToken, [this](const PropertyChangedPayload&) -> void {
                 RefreshCode();
             });
-            nodeAddConn = document->NodeAddedSignal().Connect(lifetimeToken, [this](const NodeAddedPayload&) {
+            nodeAddConn = document->NodeAddedSignal().Connect(lifetimeToken, [this](const NodeAddedPayload&) -> void {
                 RefreshCode();
             });
-            nodeRemConn = document->NodeRemovedSignal().Connect(lifetimeToken, [this](const NodeRemovedPayload&) {
+            nodeRemConn = document->NodeRemovedSignal().Connect(lifetimeToken, [this](const NodeRemovedPayload&) -> void {
                 RefreshCode();
             });
-            nodeMovConn = document->NodeMovedSignal().Connect(lifetimeToken, [this](const NodeMovedPayload&) {
+            nodeMovConn = document->NodeMovedSignal().Connect(lifetimeToken, [this](const NodeMovedPayload&) -> void {
                 RefreshCode();
             });
-            settingsConn = document->SettingsChangedSignal().Connect(lifetimeToken, [this](const FormSettingsChangedPayload&) {
+            settingsConn = document->SettingsChangedSignal().Connect(lifetimeToken, [this](const FormSettingsChangedPayload&) -> void {
                 RefreshCode();
             });
         }
     }
 
-    void RefreshCode() {
+    auto RefreshCode() -> void {
         if (!document) {
             cachedResult = codegen::CodegenResult{};
             activeText.clear();
@@ -86,7 +91,7 @@ struct LiveCodePreviewPanel::Impl {
         }
     }
 
-    void UpdateActiveText() {
+    auto UpdateActiveText() -> void {
         switch (viewMode) {
             case PreviewViewMode::FluentDsl:
                 activeText = cachedResult.fluentDslSnippet;
@@ -108,8 +113,8 @@ struct LiveCodePreviewPanel::Impl {
 };
 
 LiveCodePreviewPanel::LiveCodePreviewPanel(
-    FormDocumentNode* document,
-    surface::SelectionModel* selectionModel
+    FormDocumentNode* const document,
+    surface::SelectionModel* const selectionModel
 ) : m_impl(std::make_unique<Impl>()) {
     m_impl->document = document;
     m_impl->selectionModel = selectionModel;
@@ -119,7 +124,7 @@ LiveCodePreviewPanel::LiveCodePreviewPanel(
 
 LiveCodePreviewPanel::~LiveCodePreviewPanel() = default;
 
-void LiveCodePreviewPanel::SetDocument(FormDocumentNode* document) {
+auto LiveCodePreviewPanel::SetDocument(FormDocumentNode* const document) -> void {
     if (m_impl->document != document) {
         m_impl->document = document;
         m_impl->ConnectDocumentSignals();
@@ -127,19 +132,19 @@ void LiveCodePreviewPanel::SetDocument(FormDocumentNode* document) {
     }
 }
 
-FormDocumentNode* LiveCodePreviewPanel::GetDocument() const noexcept {
+auto LiveCodePreviewPanel::GetDocument() const noexcept -> FormDocumentNode* {
     return m_impl->document;
 }
 
-void LiveCodePreviewPanel::SetSelectionModel(surface::SelectionModel* selectionModel) {
+auto LiveCodePreviewPanel::SetSelectionModel(surface::SelectionModel* const selectionModel) -> void {
     m_impl->selectionModel = selectionModel;
 }
 
-surface::SelectionModel* LiveCodePreviewPanel::GetSelectionModel() const noexcept {
+auto LiveCodePreviewPanel::GetSelectionModel() const noexcept -> surface::SelectionModel* {
     return m_impl->selectionModel;
 }
 
-void LiveCodePreviewPanel::SetViewMode(PreviewViewMode mode) {
+auto LiveCodePreviewPanel::SetViewMode(const PreviewViewMode mode) -> void {
     if (m_impl->viewMode != mode) {
         m_impl->viewMode = mode;
         m_impl->UpdateActiveText();
@@ -147,75 +152,76 @@ void LiveCodePreviewPanel::SetViewMode(PreviewViewMode mode) {
     }
 }
 
-PreviewViewMode LiveCodePreviewPanel::GetViewMode() const noexcept {
+auto LiveCodePreviewPanel::GetViewMode() const noexcept -> PreviewViewMode {
     return m_impl->viewMode;
 }
 
-const std::string& LiveCodePreviewPanel::GetActiveCodeText() const noexcept {
+auto LiveCodePreviewPanel::GetActiveCodeText() const noexcept -> const std::string& {
     return m_impl->activeText;
 }
 
-void LiveCodePreviewPanel::Refresh() {
+auto LiveCodePreviewPanel::Refresh() -> void {
     m_impl->RefreshCode();
 }
 
-compat::optional<codegen::SourceSpan> LiveCodePreviewPanel::GetHighlightedSpan() const {
+auto LiveCodePreviewPanel::GetHighlightedSpan() const -> compat::optional<codegen::SourceSpan> {
     if (!m_impl->selectionModel) {
         return compat::nullopt;
     }
-    auto primary = m_impl->selectionModel->GetPrimarySelection();
+    const auto primary = m_impl->selectionModel->GetPrimarySelection();
     if (!primary.has_value()) {
         return compat::nullopt;
     }
     return GetSpanForNode(*primary);
 }
 
-compat::optional<codegen::SourceSpan> LiveCodePreviewPanel::GetSpanForNode(compat::string_view nodeUuid) const {
-    auto sym = m_impl->cachedResult.sourceMap.FindByNodeUuid(nodeUuid);
+auto LiveCodePreviewPanel::GetSpanForNode(const compat::string_view nodeUuid) const -> compat::optional<codegen::SourceSpan> {
+    const auto sym = m_impl->cachedResult.sourceMap.FindByNodeUuid(nodeUuid);
     if (!sym.has_value()) {
         return compat::nullopt;
     }
     return sym->spanInDesignerHpp;
 }
 
-DesignerEvent<std::pair<PreviewViewMode, std::string>>& LiveCodePreviewPanel::CodeUpdatedSignal() noexcept {
+auto LiveCodePreviewPanel::CodeUpdatedSignal() noexcept -> DesignerEvent<std::pair<PreviewViewMode, std::string>>& {
     return m_impl->codeUpdatedSignal;
 }
 
-void LiveCodePreviewPanel::OnRender(rendering::DrawingContext& dc) {
+auto LiveCodePreviewPanel::OnRender(rendering::DrawingContext& dc) -> void {
     float w = GetWidth();
     float h = GetHeight();
     if (w <= 0.0f) w = 660.0f;
     if (h <= 0.0f) h = 230.0f;
 
+    // Editor background and horizontal borders
     // 編輯器底色與外框
     dc.DrawRectangle(core::Rect(0.0f, 0.0f, w, h), core::Color(30, 30, 30));
     dc.DrawLine(core::Point(0.0f, 0.0f), core::Point(w, 0.0f), core::Color(51, 51, 51), 1.0f);
     dc.DrawLine(core::Point(0.0f, h - 1.0f), core::Point(w, h - 1.0f), core::Color(51, 51, 51), 1.0f);
 
-    // 左側行號槽
-    const float gutterWidth = 44.0f;
+    // Left line-number gutter / 左側行號槽
+    constexpr float gutterWidth = 44.0f;
     dc.DrawRectangle(core::Rect(0.0f, 0.0f, gutterWidth, h), core::Color(37, 37, 38));
     dc.DrawLine(core::Point(gutterWidth, 0.0f), core::Point(gutterWidth, h), core::Color(51, 51, 51), 1.0f);
 
-    // 切割行字串
+    // Split text into lines and render / 切割行字串並繪製
     std::istringstream stream(m_impl->activeText);
     std::string line;
-    size_t lineIdx = 0;
-    const float lineHeight = 18.0f;
+    std::size_t lineIdx = 0;
+    constexpr float lineHeight = 18.0f;
     float y = 6.0f;
 
     while (std::getline(stream, line)) {
         if (y + lineHeight > h) break;
 
-        // 行號 (右對齊)
-        std::string lineNoStr = std::to_string(lineIdx + 1);
-        float lineNoX = gutterWidth - static_cast<float>(lineNoStr.size() * 8) - 6.0f;
+        // Right-aligned line number / 行號（靠右對齊）
+        const std::string lineNoStr = std::to_string(lineIdx + 1);
+        const float lineNoX = gutterWidth - static_cast<float>(lineNoStr.size() * 8) - 6.0f;
         dc.DrawText(lineNoStr, core::Point(lineNoX, y),
                     text::FontDescriptor("Consolas", 11.0f),
                     core::Color(130, 130, 130));
 
-        // 簡要著色：關鍵字/符號
+        // Lightweight syntax coloring / 簡要著色：關鍵字/符號
         core::Color codeColor = core::Color(215, 215, 215);
         if (line.find("#include") != std::string::npos || line.find("#pragma") != std::string::npos) {
             codeColor = core::Color(197, 134, 192);

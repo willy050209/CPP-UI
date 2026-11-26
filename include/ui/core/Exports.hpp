@@ -1,6 +1,8 @@
+// filepath: include/ui/core/Exports.hpp
 /**
  * @file Exports.hpp
- * @brief CPPUI 跨平台公開符號匯出與可見性巨集定義 (Symbol Visibility & Shared Library Export)
+ * @brief Cross-platform public symbol export and visibility macro definitions for CPPUI.
+ *        CPPUI 跨平台公開符號匯出與可見性巨集定義 (Symbol Visibility & Shared Library Export)。
  */
 
 #pragma once

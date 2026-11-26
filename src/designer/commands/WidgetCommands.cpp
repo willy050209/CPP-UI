@@ -1,11 +1,17 @@
+// filepath: src/designer/commands/WidgetCommands.cpp
 /**
  * @file WidgetCommands.cpp
- * @brief WidgetCommands 拓撲增刪移命令實作
+ * @brief Implementation of AddWidgetCommand, RemoveWidgetCommand, and MoveWidgetCommand
+ *        for reversible AST topology manipulation.
+ *        WidgetCommands 拓撲增刪移命令實作。
  */
 
 #include "ui/designer/commands/WidgetCommands.hpp"
-#include "ui/designer/ast/FormDocumentNode.hpp"
 #include "ui/designer/ast/CardinalityValidator.hpp"
+#include "ui/designer/ast/FormDocumentNode.hpp"
+#include <cstddef>
+#include <limits>
+#include <utility>
 
 namespace cppui {
 namespace designer {
@@ -14,7 +20,7 @@ namespace designer {
 // AddWidgetCommand
 // ============================================================================
 
-AddWidgetCommand::AddWidgetCommand(std::string parentUuid, std::unique_ptr<WidgetNode> node, size_t index)
+AddWidgetCommand::AddWidgetCommand(std::string parentUuid, std::unique_ptr<WidgetNode> node, const std::size_t index)
     : m_parentUuid(std::move(parentUuid))
     , m_node(std::move(node))
     , m_targetIndex(index) {
@@ -25,11 +31,11 @@ AddWidgetCommand::AddWidgetCommand(std::string parentUuid, std::unique_ptr<Widge
 
 AddWidgetCommand::~AddWidgetCommand() = default;
 
-compat::expected<void, DesignerError> AddWidgetCommand::Execute(FormDocumentNode& doc) {
+auto AddWidgetCommand::Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
     return Redo(doc);
 }
 
-compat::expected<void, DesignerError> AddWidgetCommand::Redo(FormDocumentNode& doc) {
+auto AddWidgetCommand::Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
     if (!m_node) {
         DesignerError err;
         err.code = DesignerErrorCode::InvalidNode;
@@ -37,7 +43,7 @@ compat::expected<void, DesignerError> AddWidgetCommand::Redo(FormDocumentNode& d
         return compat::unexpected(std::move(err));
     }
 
-    WidgetNode* parent = doc.FindByUuid(m_parentUuid);
+    WidgetNode* const parent = doc.FindByUuid(m_parentUuid);
     if (!parent) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -45,32 +51,23 @@ compat::expected<void, DesignerError> AddWidgetCommand::Redo(FormDocumentNode& d
         return compat::unexpected(std::move(err));
     }
 
-    auto canAdd = CardinalityValidator::CanAddChild(*parent, m_node->GetType());
-    if (!canAdd.has_value()) {
-        return canAdd;
-    }
-
-    m_childUuid = m_node->GetUuid();
-    if (m_targetIndex == static_cast<size_t>(-1) || m_targetIndex >= parent->GetChildCount()) {
-        m_actualIndex = parent->GetChildCount();
-        auto res = parent->AddChild(std::move(m_node));
-        if (!res.has_value()) {
-            return res;
-        }
-    } else {
-        m_actualIndex = m_targetIndex;
-        auto res = parent->InsertChild(m_actualIndex, std::move(m_node));
-        if (!res.has_value()) {
-            return res;
-        }
-    }
-
-    doc.NodeAddedSignal().Notify({ m_parentUuid, m_childUuid, m_actualIndex });
-    return {};
+    return CardinalityValidator::CanAddChild(*parent, m_node->GetType())
+        .and_then([this, parent]() -> compat::expected<void, DesignerError> {
+            m_childUuid = m_node->GetUuid();
+            if (m_targetIndex == std::numeric_limits<std::size_t>::max() || m_targetIndex >= parent->GetChildCount()) {
+                m_actualIndex = parent->GetChildCount();
+                return parent->AddChild(std::move(m_node));
+            }
+            m_actualIndex = m_targetIndex;
+            return parent->InsertChild(m_actualIndex, std::move(m_node));
+        })
+        .transform([this, &doc]() -> void {
+            doc.NodeAddedSignal().Notify({ m_parentUuid, m_childUuid, m_actualIndex });
+        });
 }
 
-compat::expected<void, DesignerError> AddWidgetCommand::Undo(FormDocumentNode& doc) {
-    WidgetNode* parent = doc.FindByUuid(m_parentUuid);
+auto AddWidgetCommand::Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const parent = doc.FindByUuid(m_parentUuid);
     if (!parent) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -78,17 +75,14 @@ compat::expected<void, DesignerError> AddWidgetCommand::Undo(FormDocumentNode& d
         return compat::unexpected(std::move(err));
     }
 
-    auto removedRes = parent->RemoveChildByUuid(m_childUuid);
-    if (!removedRes.has_value()) {
-        return compat::unexpected(removedRes.error());
-    }
-
-    m_node = std::move(removedRes.value());
-    doc.NodeRemovedSignal().Notify({ m_parentUuid, m_childUuid });
-    return {};
+    return parent->RemoveChildByUuid(m_childUuid)
+        .transform([this, &doc](std::unique_ptr<WidgetNode> removed) -> void {
+            m_node = std::move(removed);
+            doc.NodeRemovedSignal().Notify({ m_parentUuid, m_childUuid });
+        });
 }
 
-std::string AddWidgetCommand::GetDescription() const {
+auto AddWidgetCommand::GetDescription() const -> std::string {
     return "新增控制項";
 }
 
@@ -102,12 +96,12 @@ RemoveWidgetCommand::RemoveWidgetCommand(std::string parentUuid, std::string chi
 
 RemoveWidgetCommand::~RemoveWidgetCommand() = default;
 
-compat::expected<void, DesignerError> RemoveWidgetCommand::Execute(FormDocumentNode& doc) {
+auto RemoveWidgetCommand::Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
     return Redo(doc);
 }
 
-compat::expected<void, DesignerError> RemoveWidgetCommand::Redo(FormDocumentNode& doc) {
-    WidgetNode* parent = doc.FindByUuid(m_parentUuid);
+auto RemoveWidgetCommand::Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const parent = doc.FindByUuid(m_parentUuid);
     if (!parent) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -115,7 +109,7 @@ compat::expected<void, DesignerError> RemoveWidgetCommand::Redo(FormDocumentNode
         return compat::unexpected(std::move(err));
     }
 
-    WidgetNode* child = parent->FindByUuid(m_childUuid);
+    const WidgetNode* const child = parent->FindByUuid(m_childUuid);
     if (!child) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -123,7 +117,7 @@ compat::expected<void, DesignerError> RemoveWidgetCommand::Redo(FormDocumentNode
         return compat::unexpected(std::move(err));
     }
 
-    auto idxOpt = parent->IndexOfChild(child);
+    const auto idxOpt = parent->IndexOfChild(child);
     if (!idxOpt.has_value()) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -132,17 +126,14 @@ compat::expected<void, DesignerError> RemoveWidgetCommand::Redo(FormDocumentNode
     }
     m_index = idxOpt.value();
 
-    auto removed = parent->RemoveChild(m_index);
-    if (!removed.has_value()) {
-        return compat::unexpected(removed.error());
-    }
-
-    m_removedSubtree = std::move(removed.value());
-    doc.NodeRemovedSignal().Notify({ m_parentUuid, m_childUuid });
-    return {};
+    return parent->RemoveChild(m_index)
+        .transform([this, &doc](std::unique_ptr<WidgetNode> removed) -> void {
+            m_removedSubtree = std::move(removed);
+            doc.NodeRemovedSignal().Notify({ m_parentUuid, m_childUuid });
+        });
 }
 
-compat::expected<void, DesignerError> RemoveWidgetCommand::Undo(FormDocumentNode& doc) {
+auto RemoveWidgetCommand::Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
     if (!m_removedSubtree) {
         DesignerError err;
         err.code = DesignerErrorCode::InvalidNode;
@@ -150,7 +141,7 @@ compat::expected<void, DesignerError> RemoveWidgetCommand::Undo(FormDocumentNode
         return compat::unexpected(std::move(err));
     }
 
-    WidgetNode* parent = doc.FindByUuid(m_parentUuid);
+    WidgetNode* const parent = doc.FindByUuid(m_parentUuid);
     if (!parent) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -158,21 +149,15 @@ compat::expected<void, DesignerError> RemoveWidgetCommand::Undo(FormDocumentNode
         return compat::unexpected(std::move(err));
     }
 
-    size_t insertIdx = m_index;
-    if (insertIdx > parent->GetChildCount()) {
-        insertIdx = parent->GetChildCount();
-    }
+    const std::size_t insertIdx = (m_index > parent->GetChildCount()) ? parent->GetChildCount() : m_index;
 
-    auto res = parent->InsertChild(insertIdx, std::move(m_removedSubtree));
-    if (!res.has_value()) {
-        return res;
-    }
-
-    doc.NodeAddedSignal().Notify({ m_parentUuid, m_childUuid, insertIdx });
-    return {};
+    return parent->InsertChild(insertIdx, std::move(m_removedSubtree))
+        .transform([this, &doc, insertIdx]() -> void {
+            doc.NodeAddedSignal().Notify({ m_parentUuid, m_childUuid, insertIdx });
+        });
 }
 
-std::string RemoveWidgetCommand::GetDescription() const {
+auto RemoveWidgetCommand::GetDescription() const -> std::string {
     return "移除控制項";
 }
 
@@ -180,15 +165,15 @@ std::string RemoveWidgetCommand::GetDescription() const {
 // MoveWidgetCommand
 // ============================================================================
 
-MoveWidgetCommand::MoveWidgetCommand(std::string nodeUuid, std::string newParentUuid, size_t newIndex)
+MoveWidgetCommand::MoveWidgetCommand(std::string nodeUuid, std::string newParentUuid, const std::size_t newIndex)
     : m_nodeUuid(std::move(nodeUuid))
     , m_newParentUuid(std::move(newParentUuid))
     , m_newIndex(newIndex) {}
 
 MoveWidgetCommand::~MoveWidgetCommand() = default;
 
-compat::expected<void, DesignerError> MoveWidgetCommand::Execute(FormDocumentNode& doc) {
-    WidgetNode* node = doc.FindByUuid(m_nodeUuid);
+auto MoveWidgetCommand::Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    const WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
     if (!node || !node->GetParent()) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -196,7 +181,7 @@ compat::expected<void, DesignerError> MoveWidgetCommand::Execute(FormDocumentNod
         return compat::unexpected(std::move(err));
     }
     m_oldParentUuid = node->GetParent()->GetUuid();
-    auto oldIdxOpt = node->GetParent()->IndexOfChild(node);
+    const auto oldIdxOpt = node->GetParent()->IndexOfChild(node);
     if (!oldIdxOpt.has_value()) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -207,9 +192,9 @@ compat::expected<void, DesignerError> MoveWidgetCommand::Execute(FormDocumentNod
     return Redo(doc);
 }
 
-compat::expected<void, DesignerError> MoveWidgetCommand::Redo(FormDocumentNode& doc) {
-    WidgetNode* oldParent = doc.FindByUuid(m_oldParentUuid);
-    WidgetNode* newParent = doc.FindByUuid(m_newParentUuid);
+auto MoveWidgetCommand::Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const oldParent = doc.FindByUuid(m_oldParentUuid);
+    WidgetNode* const newParent = doc.FindByUuid(m_newParentUuid);
     if (!oldParent || !newParent) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -217,7 +202,7 @@ compat::expected<void, DesignerError> MoveWidgetCommand::Redo(FormDocumentNode& 
         return compat::unexpected(std::move(err));
     }
 
-    WidgetNode* node = oldParent->FindByUuid(m_nodeUuid);
+    const WidgetNode* const node = oldParent->FindByUuid(m_nodeUuid);
     if (!node) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -225,38 +210,27 @@ compat::expected<void, DesignerError> MoveWidgetCommand::Redo(FormDocumentNode& 
         return compat::unexpected(std::move(err));
     }
 
-    auto cycleCheck = CardinalityValidator::CheckCycle(*newParent, *node);
-    if (!cycleCheck.has_value()) {
-        return cycleCheck;
-    }
-
-    auto canAdd = CardinalityValidator::CanAddChild(*newParent, node->GetType());
-    if (!canAdd.has_value()) {
-        return canAdd;
-    }
-
-    auto removedRes = oldParent->RemoveChildByUuid(m_nodeUuid);
-    if (!removedRes.has_value()) {
-        return compat::unexpected(removedRes.error());
-    }
-
-    size_t targetIdx = m_newIndex;
-    if (targetIdx > newParent->GetChildCount()) {
-        targetIdx = newParent->GetChildCount();
-    }
-
-    auto insertRes = newParent->InsertChild(targetIdx, std::move(removedRes.value()));
-    if (!insertRes.has_value()) {
-        return insertRes;
-    }
-
-    doc.NodeMovedSignal().Notify({ m_nodeUuid, m_oldParentUuid, m_newParentUuid, targetIdx });
-    return {};
+    return CardinalityValidator::CheckCycle(*newParent, *node)
+        .and_then([newParent, node]() -> compat::expected<void, DesignerError> {
+            return CardinalityValidator::CanAddChild(*newParent, node->GetType());
+        })
+        .and_then([this, oldParent]() -> compat::expected<std::unique_ptr<WidgetNode>, DesignerError> {
+            return oldParent->RemoveChildByUuid(m_nodeUuid);
+        })
+        .and_then([this, &doc, newParent](std::unique_ptr<WidgetNode> removedNode) -> compat::expected<void, DesignerError> {
+            const std::size_t targetIdx = (m_newIndex > newParent->GetChildCount())
+                ? newParent->GetChildCount()
+                : m_newIndex;
+            return newParent->InsertChild(targetIdx, std::move(removedNode))
+                .transform([this, &doc, targetIdx]() -> void {
+                    doc.NodeMovedSignal().Notify({ m_nodeUuid, m_oldParentUuid, m_newParentUuid, targetIdx });
+                });
+        });
 }
 
-compat::expected<void, DesignerError> MoveWidgetCommand::Undo(FormDocumentNode& doc) {
-    WidgetNode* newParent = doc.FindByUuid(m_newParentUuid);
-    WidgetNode* oldParent = doc.FindByUuid(m_oldParentUuid);
+auto MoveWidgetCommand::Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const newParent = doc.FindByUuid(m_newParentUuid);
+    WidgetNode* const oldParent = doc.FindByUuid(m_oldParentUuid);
     if (!newParent || !oldParent) {
         DesignerError err;
         err.code = DesignerErrorCode::NodeNotFound;
@@ -264,26 +238,19 @@ compat::expected<void, DesignerError> MoveWidgetCommand::Undo(FormDocumentNode& 
         return compat::unexpected(std::move(err));
     }
 
-    auto removedRes = newParent->RemoveChildByUuid(m_nodeUuid);
-    if (!removedRes.has_value()) {
-        return compat::unexpected(removedRes.error());
-    }
-
-    size_t targetIdx = m_oldIndex;
-    if (targetIdx > oldParent->GetChildCount()) {
-        targetIdx = oldParent->GetChildCount();
-    }
-
-    auto insertRes = oldParent->InsertChild(targetIdx, std::move(removedRes.value()));
-    if (!insertRes.has_value()) {
-        return insertRes;
-    }
-
-    doc.NodeMovedSignal().Notify({ m_nodeUuid, m_newParentUuid, m_oldParentUuid, targetIdx });
-    return {};
+    return newParent->RemoveChildByUuid(m_nodeUuid)
+        .and_then([this, &doc, oldParent](std::unique_ptr<WidgetNode> removedNode) -> compat::expected<void, DesignerError> {
+            const std::size_t targetIdx = (m_oldIndex > oldParent->GetChildCount())
+                ? oldParent->GetChildCount()
+                : m_oldIndex;
+            return oldParent->InsertChild(targetIdx, std::move(removedNode))
+                .transform([this, &doc, targetIdx]() -> void {
+                    doc.NodeMovedSignal().Notify({ m_nodeUuid, m_newParentUuid, m_oldParentUuid, targetIdx });
+                });
+        });
 }
 
-std::string MoveWidgetCommand::GetDescription() const {
+auto MoveWidgetCommand::GetDescription() const -> std::string {
     return "移動控制項";
 }
 

@@ -1,6 +1,8 @@
+// filepath: include/ui/Graphics.hpp
 /**
  * @file Graphics.hpp
- * @brief CPPUI GDI+ 風格 2D 向量繪圖與影像處理管線聚合標頭檔
+ * @brief Umbrella header aggregating the CPPUI GDI+-style 2D vector graphics and image processing pipeline.
+ *        CPPUI GDI+ 風格 2D 向量繪圖與影像處理管線聚合標頭檔。
  */
 
 #pragma once

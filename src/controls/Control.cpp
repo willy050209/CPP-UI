@@ -1,6 +1,9 @@
+// filepath: src/controls/Control.cpp
 /**
  * @file Control.cpp
- * @brief 基礎控制項基底類別實作，涵蓋 Windows Forms / WPF 規格對標之屬性、排版與繪圖
+ * @brief Implementation of the base Control class covering Windows Forms / WPF properties,
+ *        layout constraints, hierarchy navigation, focus/capture, and rendering.
+ *        基礎控制項基底類別實作，涵蓋 Windows Forms / WPF 規格對標之屬性、排版與繪圖。
  */
 
 #include "ui/controls/Control.hpp"
@@ -12,7 +15,11 @@
 #include "ui/theme/ThemeManager.hpp"
 #include "ui/theme/Theme.hpp"
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <ranges>
 #include <stdexcept>
+#include <utility>
 
 namespace cppui {
 namespace controls {
@@ -20,16 +27,21 @@ namespace controls {
 Control::Control() {
     SetFocusable(false);
 
+    // Attach pointer enter and leave event forwarding
     // 掛載指標進入與離開事件轉發
-    OnPointerEntered([this](input::PointerEventArgs&) {
-        if (!m_enabled) return;
+    OnPointerEntered([this](input::PointerEventArgs&) -> void {
+        if (!m_enabled) {
+            return;
+        }
         if (m_mouseEnterHandler) {
             m_mouseEnterHandler();
         }
     });
 
-    OnPointerExited([this](input::PointerEventArgs&) {
-        if (!m_enabled) return;
+    OnPointerExited([this](input::PointerEventArgs&) -> void {
+        if (!m_enabled) {
+            return;
+        }
         if (m_mouseLeaveHandler) {
             m_mouseLeaveHandler();
         }
@@ -37,25 +49,26 @@ Control::Control() {
 }
 
 Control::~Control() {
+    // Automatically release mouse capture on destruction to avoid dangling capture
     // 若當前捕獲滑鼠則自動釋放，避免懸空游標捕獲
     if (HasMouseCapture()) {
         ReleaseMouseCapture();
     }
 }
 
-// --- 1. 識別與自訂資料 (Identity & Tag) ---
+// --- 1. Identity & Tag / 識別與自訂資料 ---
 
-void Control::SetName(compat::string_view name) {
+auto Control::SetName(compat::string_view name) -> void {
     m_name = std::string(name.data(), name.size());
 }
 
-// --- 2. 文字協定與同步 (Text Protocol) ---
+// --- 2. Text Protocol / 文字協定與同步 ---
 
-compat::string_view Control::GetText() const noexcept {
+auto Control::GetText() const noexcept -> compat::string_view {
     return m_text;
 }
 
-void Control::SetText(compat::string_view text) {
+auto Control::SetText(compat::string_view text) -> void {
     std::string newStr(text.data(), text.size());
     if (m_text != newStr) {
         m_text = std::move(newStr);
@@ -68,9 +81,9 @@ void Control::SetText(compat::string_view text) {
     }
 }
 
-// --- 3. 可用狀態與可見性 (State & Availability) ---
+// --- 3. State & Availability / 可用狀態與可見性 ---
 
-void Control::SetEnabled(bool enabled) {
+auto Control::SetEnabled(const bool enabled) -> void {
     if (m_enabled != enabled) {
         m_enabled = enabled;
         SetFocusable(enabled);
@@ -82,12 +95,12 @@ void Control::SetEnabled(bool enabled) {
     }
 }
 
-bool Control::IsVisible() const noexcept {
+auto Control::IsVisible() const noexcept -> bool {
     return core::Visual::IsVisible() && (GetVisibility() == layout::Visibility::Visible);
 }
 
-void Control::SetVisible(bool visible) {
-    bool oldVisible = IsVisible();
+auto Control::SetVisible(const bool visible) -> void {
+    const bool oldVisible = IsVisible();
     core::Visual::SetVisible(visible);
     SetVisibility(visible ? layout::Visibility::Visible : layout::Visibility::Collapsed);
     if (oldVisible != visible) {
@@ -100,24 +113,24 @@ void Control::SetVisible(bool visible) {
     }
 }
 
-// --- 4. 幾何座標、邊界與客戶區 (Bounds & Client Area) ---
+// --- 4. Bounds & Client Area / 幾何座標、邊界與客戶區 ---
 
-float Control::GetRight() const noexcept {
+auto Control::GetRight() const noexcept -> float {
     return GetLeft() + GetSize().width;
 }
 
-float Control::GetBottom() const noexcept {
+auto Control::GetBottom() const noexcept -> float {
     return GetTop() + GetSize().height;
 }
 
-core::Point Control::GetLocation() const noexcept {
+auto Control::GetLocation() const noexcept -> core::Point {
     if (m_isArrangeValid) {
         return core::Point(m_renderBounds.x, m_renderBounds.y);
     }
     return m_location;
 }
 
-void Control::SetLocation(core::Point location) {
+auto Control::SetLocation(const core::Point location) -> void {
     if (m_location != location) {
         m_location = location;
         m_renderBounds.x = location.x;
@@ -131,18 +144,18 @@ void Control::SetLocation(core::Point location) {
     }
 }
 
-core::Size Control::GetSize() const noexcept {
+auto Control::GetSize() const noexcept -> core::Size {
     if (m_isArrangeValid && m_renderBounds.width > 0.0f && m_renderBounds.height > 0.0f) {
         return core::Size(m_renderBounds.width, m_renderBounds.height);
     }
-    float w = GetWidth();
-    float h = GetHeight();
+    const float w = GetWidth();
+    const float h = GetHeight();
     return core::Size((std::max)(0.0f, w >= 0.0f ? w : m_desiredSize.width),
                       (std::max)(0.0f, h >= 0.0f ? h : m_desiredSize.height));
 }
 
-void Control::SetSize(core::Size size) {
-    core::Size oldSize = GetSize();
+auto Control::SetSize(const core::Size size) -> void {
+    const core::Size oldSize = GetSize();
     SetWidth(size.width);
     SetHeight(size.height);
     if (oldSize != size) {
@@ -153,138 +166,138 @@ void Control::SetSize(core::Size size) {
     }
 }
 
-core::Rect Control::GetBounds() const noexcept {
-    core::Point loc = GetLocation();
-    core::Size sz = GetSize();
+auto Control::GetBounds() const noexcept -> core::Rect {
+    const core::Point loc = GetLocation();
+    const core::Size sz = GetSize();
     return core::Rect(loc, sz);
 }
 
-void Control::SetBounds(float x, float y, float width, float height) {
+auto Control::SetBounds(const float x, const float y, const float width, const float height) -> void {
     SetLocation(x, y);
     SetSize(width, height);
 }
 
-void Control::SetBounds(const core::Rect& bounds) {
+auto Control::SetBounds(const core::Rect& bounds) -> void {
     SetBounds(bounds.x, bounds.y, bounds.width, bounds.height);
 }
 
-core::Rect Control::GetClientRectangle() const noexcept {
-    core::Size clientSz = GetClientSize();
+auto Control::GetClientRectangle() const noexcept -> core::Rect {
+    const core::Size clientSz = GetClientSize();
     return core::Rect(0.0f, 0.0f, clientSz.width, clientSz.height);
 }
 
-core::Size Control::GetClientSize() const noexcept {
+auto Control::GetClientSize() const noexcept -> core::Size {
     return DeflateSize(GetSize());
 }
 
-// --- 5. 排版約束 (Anchor & Dock) ---
+// --- 5. Layout Constraints (Anchor & Dock) / 排版約束 ---
 
-void Control::SetAnchor(AnchorStyles anchor) {
+auto Control::SetAnchor(const AnchorStyles anchor) -> void {
     if (m_anchor != anchor) {
         m_anchor = anchor;
         InvalidateArrange();
     }
 }
 
-void Control::SetDock(DockStyle dock) {
+auto Control::SetDock(const DockStyle dock) -> void {
     if (m_dock != dock) {
         m_dock = dock;
         InvalidateArrange();
     }
 }
 
-// --- 6. 字型與環境屬性 (Font & Style Hierarchy) ---
+// --- 6. Font & Style Hierarchy / 字型與環境屬性 ---
 
-compat::string_view Control::GetFontFamily() const noexcept {
+auto Control::GetFontFamily() const noexcept -> compat::string_view {
     if (m_hasExplicitFont && !m_fontFamily.empty()) {
         return compat::string_view(m_fontFamily.data(), m_fontFamily.size());
     }
-    if (auto parentCtrl = GetParent()) {
+    if (const auto* const parentCtrl = GetParent()) {
         return parentCtrl->GetFontFamily();
     }
     const auto& theme = theme::ThemeManager::Get().GetCurrentTheme();
     return compat::string_view(theme.Typography().fontFamily.data(), theme.Typography().fontFamily.size());
 }
 
-void Control::SetFontFamily(compat::string_view family) {
+auto Control::SetFontFamily(compat::string_view family) -> void {
     m_fontFamily = std::string(family.data(), family.size());
     m_hasExplicitFont = true;
     InvalidateMeasure();
     InvalidateVisual();
 }
 
-float Control::GetFontSize() const noexcept {
+auto Control::GetFontSize() const noexcept -> float {
     if (m_hasExplicitFont && m_fontSize > 0.0f) {
         return m_fontSize;
     }
-    if (auto parentCtrl = GetParent()) {
+    if (const auto* const parentCtrl = GetParent()) {
         return parentCtrl->GetFontSize();
     }
     return theme::ThemeManager::Get().GetCurrentTheme().Typography().fontSizeBody;
 }
 
-void Control::SetFontSize(float size) {
+auto Control::SetFontSize(const float size) -> void {
     m_fontSize = (std::max)(1.0f, size);
     m_hasExplicitFont = true;
     InvalidateMeasure();
     InvalidateVisual();
 }
 
-text::FontWeight Control::GetFontWeight() const noexcept {
+auto Control::GetFontWeight() const noexcept -> text::FontWeight {
     if (m_hasExplicitFont) {
         return m_fontWeight;
     }
-    if (auto parentCtrl = GetParent()) {
+    if (const auto* const parentCtrl = GetParent()) {
         return parentCtrl->GetFontWeight();
     }
     return text::FontWeight::Normal;
 }
 
-void Control::SetFontWeight(text::FontWeight weight) {
+auto Control::SetFontWeight(const text::FontWeight weight) -> void {
     m_fontWeight = weight;
     m_hasExplicitFont = true;
     InvalidateMeasure();
     InvalidateVisual();
 }
 
-text::FontStyle Control::GetFontStyle() const noexcept {
+auto Control::GetFontStyle() const noexcept -> text::FontStyle {
     if (m_hasExplicitFont) {
         return m_fontStyle;
     }
-    if (auto parentCtrl = GetParent()) {
+    if (const auto* const parentCtrl = GetParent()) {
         return parentCtrl->GetFontStyle();
     }
     return text::FontStyle::Normal;
 }
 
-void Control::SetFontStyle(text::FontStyle style) {
+auto Control::SetFontStyle(const text::FontStyle style) -> void {
     m_fontStyle = style;
     m_hasExplicitFont = true;
     InvalidateMeasure();
     InvalidateVisual();
 }
 
-text::FontDescriptor Control::GetFont() const {
+auto Control::GetFont() const -> text::FontDescriptor {
     return text::FontDescriptor(GetFontFamily(), GetFontSize(), GetFontWeight(), GetFontStyle());
 }
 
-void Control::SetFont(const text::FontDescriptor& font) {
+auto Control::SetFont(const text::FontDescriptor& font) -> void {
     SetFontFamily(font.GetFamily());
     SetFontSize(font.GetSize());
     SetFontWeight(font.GetWeight());
     SetFontStyle(font.GetStyle());
 }
 
-// --- 8. 外觀色彩與邊框 (Appearance & Padding) ---
+// --- 8. Appearance & Padding / 外觀色彩與邊框 ---
 
-void Control::SetPadding(const core::Thickness& padding) {
+auto Control::SetPadding(const core::Thickness& padding) -> void {
     if (m_padding != padding) {
         m_padding = padding;
         InvalidateMeasure();
     }
 }
 
-void Control::SetBackground(core::Color bg) {
+auto Control::SetBackground(const core::Color bg) -> void {
     m_hasExplicitBackground = true;
     if (m_background != bg) {
         m_background = bg;
@@ -292,7 +305,7 @@ void Control::SetBackground(core::Color bg) {
     }
 }
 
-void Control::SetForeground(core::Color fg) {
+auto Control::SetForeground(const core::Color fg) -> void {
     m_hasExplicitForeground = true;
     if (m_foreground != fg) {
         m_foreground = fg;
@@ -300,7 +313,7 @@ void Control::SetForeground(core::Color fg) {
     }
 }
 
-void Control::SetBorderBrush(core::Color brush) {
+auto Control::SetBorderBrush(const core::Color brush) -> void {
     m_hasExplicitBorder = true;
     if (m_borderBrush != brush) {
         m_borderBrush = brush;
@@ -308,51 +321,55 @@ void Control::SetBorderBrush(core::Color brush) {
     }
 }
 
-void Control::ApplyTheme(const theme::Theme& theme) {
+auto Control::ApplyTheme(const theme::Theme& theme) -> void {
     if (!m_hasExplicitForeground) {
         m_foreground = theme.Colors().textPrimary;
     }
-    for (size_t i = 0; i < GetVisualChildrenCount(); ++i) {
-        if (auto* childCtrl = dynamic_cast<Control*>(GetVisualChild(i))) {
+    // Propagate theme tokens recursively to child controls
+    // 遞迴將主題規格套用至所有子控制項
+    for (const auto i : std::views::iota(std::size_t{0}, GetVisualChildrenCount())) {
+        if (auto* const childCtrl = dynamic_cast<Control*>(GetVisualChild(i))) {
             childCtrl->ApplyTheme(theme);
         }
     }
     InvalidateVisual();
 }
 
-void Control::SetBorderThickness(const core::Thickness& thickness) {
+auto Control::SetBorderThickness(const core::Thickness& thickness) -> void {
     if (m_borderThickness != thickness) {
         m_borderThickness = thickness;
         InvalidateMeasure();
     }
 }
 
-void Control::SetCornerRadius(float radius) {
+auto Control::SetCornerRadius(const float radius) -> void {
     if (m_cornerRadius != radius) {
         m_cornerRadius = (std::max)(0.0f, radius);
         InvalidateVisual();
     }
 }
 
-core::Size Control::DeflateSize(core::Size size) const noexcept {
-    float hInset = m_padding.Horizontal() + m_borderThickness.Horizontal();
-    float vInset = m_padding.Vertical() + m_borderThickness.Vertical();
+auto Control::DeflateSize(const core::Size size) const noexcept -> core::Size {
+    const float hInset = m_padding.Horizontal() + m_borderThickness.Horizontal();
+    const float vInset = m_padding.Vertical() + m_borderThickness.Vertical();
     return core::Size(
         (std::max)(0.0f, size.width - hInset),
         (std::max)(0.0f, size.height - vInset)
     );
 }
 
-core::Size Control::InflateSize(core::Size size) const noexcept {
-    float hInset = m_padding.Horizontal() + m_borderThickness.Horizontal();
-    float vInset = m_padding.Vertical() + m_borderThickness.Vertical();
+auto Control::InflateSize(const core::Size size) const noexcept -> core::Size {
+    const float hInset = m_padding.Horizontal() + m_borderThickness.Horizontal();
+    const float vInset = m_padding.Vertical() + m_borderThickness.Vertical();
     return core::Size(size.width + hInset, size.height + vInset);
 }
 
-void Control::RenderBackgroundAndBorder(rendering::DrawingContext& dc, const core::Rect& bounds) {
-    if (bounds.width <= 0.0f || bounds.height <= 0.0f) return;
+auto Control::RenderBackgroundAndBorder(rendering::DrawingContext& dc, const core::Rect& bounds) -> void {
+    if (bounds.width <= 0.0f || bounds.height <= 0.0f) {
+        return;
+    }
 
-    // 1. 繪製背景
+    // 1. Render background fill / 繪製背景
     if (m_background.a > 0) {
         if (m_cornerRadius > 0.5f) {
             dc.DrawRoundedRectangle(bounds, m_cornerRadius, m_background);
@@ -361,7 +378,7 @@ void Control::RenderBackgroundAndBorder(rendering::DrawingContext& dc, const cor
         }
     }
 
-    // 2. 繪製邊框
+    // 2. Render border edges / 繪製邊框
     if (m_borderBrush.a > 0) {
         if (m_borderThickness.top > 0.0f) {
             dc.DrawLine(core::Point(bounds.x, bounds.y),
@@ -386,23 +403,23 @@ void Control::RenderBackgroundAndBorder(rendering::DrawingContext& dc, const cor
     }
 }
 
-// --- 9. 視覺樹與階層導航 (Hierarchy Navigation) ---
+// --- 9. Hierarchy Navigation / 視覺樹與階層導航 ---
 
-Control* Control::GetParent() const noexcept {
-    const core::Visual* cur = GetVisualParent();
-    while (cur) {
-        if (auto ctrl = dynamic_cast<const Control*>(cur)) {
-            return const_cast<Control*>(ctrl);
+auto Control::GetParent() const noexcept -> Control* {
+    core::Visual* cur = GetVisualParent();
+    while (cur != nullptr) {
+        if (auto* const ctrl = dynamic_cast<Control*>(cur)) {
+            return ctrl;
         }
         cur = cur->GetVisualParent();
     }
     return nullptr;
 }
 
-app::Form* Control::FindForm() const noexcept {
+auto Control::FindForm() const noexcept -> app::Form* {
     const core::Visual* cur = this;
-    while (cur) {
-        if (auto form = dynamic_cast<const app::Form*>(cur)) {
+    while (cur != nullptr) {
+        if (const auto* const form = dynamic_cast<const app::Form*>(cur)) {
             return const_cast<app::Form*>(form);
         }
         cur = cur->GetVisualParent();
@@ -410,97 +427,105 @@ app::Form* Control::FindForm() const noexcept {
     return nullptr;
 }
 
-Control* Control::GetTopLevelControl() const noexcept {
+auto Control::GetTopLevelControl() const noexcept -> Control* {
     Control* top = const_cast<Control*>(this);
     Control* parent = top->GetParent();
-    while (parent) {
+    while (parent != nullptr) {
         top = parent;
         parent = top->GetParent();
     }
     return top;
 }
 
-bool Control::Contains(const Control* control) const noexcept {
-    if (!control) return false;
+auto Control::Contains(const Control* const control) const noexcept -> bool {
+    if (control == nullptr) {
+        return false;
+    }
     const core::Visual* cur = control->GetVisualParent();
-    while (cur) {
-        if (cur == this) return true;
+    while (cur != nullptr) {
+        if (cur == this) {
+            return true;
+        }
         cur = cur->GetVisualParent();
     }
     return false;
 }
 
-std::vector<Control*> Control::GetChildControls() const {
-    std::vector<Control*> result;
-    size_t count = GetVisualChildrenCount();
+auto Control::GetChildControls() const -> std::vector<Control*> {
+    auto result = std::vector<Control*>{};
+    const std::size_t count = GetVisualChildrenCount();
     result.reserve(count);
-    for (size_t i = 0; i < count; ++i) {
-        if (auto ctrl = dynamic_cast<Control*>(GetVisualChild(i))) {
+    for (const auto i : std::views::iota(std::size_t{0}, count)) {
+        if (auto* const ctrl = dynamic_cast<Control*>(GetVisualChild(i))) {
             result.push_back(ctrl);
         }
     }
     return result;
 }
 
-// --- 10. Z-Order 圖層堆疊管理 (Z-Order Management) ---
+// --- 10. Z-Order Management / Z-Order 圖層堆疊管理 ---
 
-void Control::BringToFront() {
-    if (auto parent = GetVisualParent()) {
+auto Control::BringToFront() -> void {
+    if (auto* const parent = GetVisualParent()) {
         parent->BringVisualChildToFront(this);
         InvalidateVisual();
     }
 }
 
-void Control::SendToBack() {
-    if (auto parent = GetVisualParent()) {
+auto Control::SendToBack() -> void {
+    if (auto* const parent = GetVisualParent()) {
         parent->SendVisualChildToBack(this);
         InvalidateVisual();
     }
 }
 
-// --- 11. 焦點與互動選擇 (Focus & Selection) ---
+// --- 11. Focus & Selection / 焦點與互動選擇 ---
 
-bool Control::Focus() {
+auto Control::Focus() -> bool {
     if (!IsFocusable() || !IsEnabled() || !IsVisible()) {
         return false;
     }
     return input::FocusManager::Get().SetFocus(this);
 }
 
-bool Control::ContainsFocus() const noexcept {
-    if (IsFocused()) return true;
-    size_t count = GetVisualChildrenCount();
-    for (size_t i = 0; i < count; ++i) {
-        if (auto childCtrl = dynamic_cast<const Control*>(GetVisualChild(i))) {
-            if (childCtrl->ContainsFocus()) return true;
-        } else if (auto childElem = dynamic_cast<const core::UIElement*>(GetVisualChild(i))) {
-            if (childElem->IsFocused()) return true;
-        }
+auto Control::ContainsFocus() const noexcept -> bool {
+    if (IsFocused()) {
+        return true;
     }
-    return false;
+    const std::size_t count = GetVisualChildrenCount();
+    return std::ranges::any_of(std::views::iota(std::size_t{0}, count), [this](const std::size_t i) noexcept -> bool {
+        const core::Visual* const child = GetVisualChild(i);
+        if (const auto* const childCtrl = dynamic_cast<const Control*>(child)) {
+            return childCtrl->ContainsFocus();
+        }
+        if (const auto* const childElem = dynamic_cast<const core::UIElement*>(child)) {
+            return childElem->IsFocused();
+        }
+        return false;
+    });
 }
 
-// --- 12. 滑鼠指標捕獲 (Mouse Capture) ---
+// --- 12. Mouse Capture / 滑鼠指標捕獲 ---
 
-bool Control::CaptureMouse() {
+auto Control::CaptureMouse() -> bool {
     return input::InputManager::Get().CapturePointer(this);
 }
 
-void Control::ReleaseMouseCapture() {
+auto Control::ReleaseMouseCapture() -> void {
     input::InputManager::Get().ReleasePointerCapture(this);
 }
 
-bool Control::HasMouseCapture() const noexcept {
+auto Control::HasMouseCapture() const noexcept -> bool {
     return input::InputManager::Get().GetCapturedElement() == this;
 }
 
-// --- 13. 佈局生命週期管理 (Layout Lifecycle) ---
+// --- 13. Layout Lifecycle / 佈局生命週期管理 ---
 
-void Control::SuspendLayout() noexcept {
+auto Control::SuspendLayout() noexcept -> void {
     ++m_layoutSuspendCount;
 }
 
-void Control::ResumeLayout(bool performLayout) {
+auto Control::ResumeLayout(const bool performLayout) -> void {
     if (m_layoutSuspendCount > 0) {
         --m_layoutSuspendCount;
         if (m_layoutSuspendCount == 0 && (performLayout || m_isLayoutPending)) {
@@ -510,52 +535,51 @@ void Control::ResumeLayout(bool performLayout) {
     }
 }
 
-void Control::PerformLayout() {
+auto Control::PerformLayout() -> void {
     InvalidateMeasure();
     InvalidateArrange();
 }
 
-// --- 14. 重繪與即時更新 (Repaint & Refresh) ---
+// --- 14. Repaint & Refresh / 重繪與即時更新 ---
 
-void Control::Invalidate() {
+auto Control::Invalidate() -> void {
     InvalidateVisual();
 }
 
-void Control::Invalidate(const core::Rect& rect) {
-    (void)rect;
+auto Control::Invalidate([[maybe_unused]] const core::Rect& rect) -> void {
     InvalidateVisual();
 }
 
-void Control::Update() {
+auto Control::Update() -> void {
     if (!IsArrangeValid()) {
         InvalidateArrange();
     }
 }
 
-void Control::Refresh() {
+auto Control::Refresh() -> void {
     Invalidate();
     Update();
 }
 
-// --- 15. 圖形互操作與自訂繪製 (Graphics Interop) ---
+// --- 15. Graphics Interop / 圖形互操作與自訂繪製 ---
 
-std::unique_ptr<graphics::Graphics> Control::CreateGraphics() {
-    core::Size sz = GetClientSize();
-    uint32_t w = static_cast<uint32_t>((std::max)(1.0f, sz.width));
-    uint32_t h = static_cast<uint32_t>((std::max)(1.0f, sz.height));
+auto Control::CreateGraphics() -> std::unique_ptr<graphics::Graphics> {
+    const core::Size sz = GetClientSize();
+    const auto w = static_cast<std::uint32_t>((std::max)(1.0f, sz.width));
+    const auto h = static_cast<std::uint32_t>((std::max)(1.0f, sz.height));
     auto bmp = std::make_shared<graphics::Bitmap>(w, h);
-    return std::make_unique<graphics::Graphics>(bmp);
+    return std::make_unique<graphics::Graphics>(std::move(bmp));
 }
 
-void Control::OnPaint(graphics::Graphics& g) {
-    (void)g;
+auto Control::OnPaint([[maybe_unused]] graphics::Graphics& g) -> void {
 }
 
-void Control::OnRender(rendering::DrawingContext& dc) {
-    core::Size curSize = GetSize();
-    core::Rect bounds(0.0f, 0.0f, curSize.width, curSize.height);
+auto Control::OnRender(rendering::DrawingContext& dc) -> void {
+    const core::Size curSize = GetSize();
+    const core::Rect bounds(0.0f, 0.0f, curSize.width, curSize.height);
     RenderBackgroundAndBorder(dc, bounds);
 
+    // Dispatch GDI+-style unified graphics scheduler
     // GDI+ 風格統一繪圖排程派發
     graphics::Graphics g = graphics::Graphics::FromDrawingContext(dc);
     OnPaint(g);
@@ -564,92 +588,87 @@ void Control::OnRender(rendering::DrawingContext& dc) {
     }
 }
 
-// --- 16. 座標與矩形轉換 (Coordinate Conversion) ---
+// --- 16. Coordinate Conversion / 座標與矩形轉換 ---
 
-core::Rect Control::RectangleToScreen(const core::Rect& clientRect) const {
-    core::Point p = PointToScreen(core::Point(clientRect.x, clientRect.y));
+auto Control::RectangleToScreen(const core::Rect& clientRect) const -> core::Rect {
+    const core::Point p = PointToScreen(core::Point(clientRect.x, clientRect.y));
     return core::Rect(p.x, p.y, clientRect.width, clientRect.height);
 }
 
-core::Rect Control::RectangleToClient(const core::Rect& screenRect) const {
-    core::Point p = PointToClient(core::Point(screenRect.x, screenRect.y));
+auto Control::RectangleToClient(const core::Rect& screenRect) const -> core::Rect {
+    const core::Point p = PointToClient(core::Point(screenRect.x, screenRect.y));
     return core::Rect(p.x, p.y, screenRect.width, screenRect.height);
 }
 
-// --- 17. 常用事件監聽器掛載 (Event Listeners) ---
+// --- 17. Event Listeners / 常用事件監聽器掛載 ---
 
-void Control::OnClick(std::function<void()> handler) {
+auto Control::OnClick(std::function<void()> handler) -> void {
     m_clickHandler = std::move(handler);
 }
 
-void Control::OnDoubleClick(std::function<void()> handler) {
+auto Control::OnDoubleClick(std::function<void()> handler) -> void {
     m_doubleClickHandler = std::move(handler);
 }
 
-void Control::OnTextChanged(std::function<void(compat::string_view)> handler) {
+auto Control::OnTextChanged(std::function<void(compat::string_view)> handler) -> void {
     m_textChangedHandler = std::move(handler);
 }
 
-void Control::OnEnabledChanged(std::function<void(bool)> handler) {
+auto Control::OnEnabledChanged(std::function<void(bool)> handler) -> void {
     m_enabledChangedHandler = std::move(handler);
 }
 
-void Control::OnVisibleChanged(std::function<void(bool)> handler) {
+auto Control::OnVisibleChanged(std::function<void(bool)> handler) -> void {
     m_visibleChangedHandler = std::move(handler);
 }
 
-void Control::OnSizeChanged(std::function<void(core::Size)> handler) {
+auto Control::OnSizeChanged(std::function<void(core::Size)> handler) -> void {
     m_sizeChangedHandler = std::move(handler);
 }
 
-void Control::OnLocationChanged(std::function<void(core::Point)> handler) {
+auto Control::OnLocationChanged(std::function<void(core::Point)> handler) -> void {
     m_locationChangedHandler = std::move(handler);
 }
 
-void Control::OnMouseEnter(std::function<void()> handler) {
+auto Control::OnMouseEnter(std::function<void()> handler) -> void {
     m_mouseEnterHandler = std::move(handler);
 }
 
-void Control::OnMouseLeave(std::function<void()> handler) {
+auto Control::OnMouseLeave(std::function<void()> handler) -> void {
     m_mouseLeaveHandler = std::move(handler);
 }
 
-void Control::OnPaintHandler(std::function<void(graphics::Graphics&)> handler) {
+auto Control::OnPaintHandler(std::function<void(graphics::Graphics&)> handler) -> void {
     m_paintHandler = std::move(handler);
 }
 
-// --- Protected Virtual Hooks ---
+// --- Protected Virtual Hooks / 衍生類別虛擬回呼點 ---
 
-void Control::OnClickCore() {
+auto Control::OnClickCore() -> void {
     if (m_clickHandler) {
         m_clickHandler();
     }
 }
 
-void Control::OnDoubleClickCore() {
+auto Control::OnDoubleClickCore() -> void {
     if (m_doubleClickHandler) {
         m_doubleClickHandler();
     }
 }
 
-void Control::OnTextChangedCore(compat::string_view newText) {
-    (void)newText;
+auto Control::OnTextChangedCore([[maybe_unused]] compat::string_view newText) -> void {
 }
 
-void Control::OnEnabledChangedCore(bool enabled) {
-    (void)enabled;
+auto Control::OnEnabledChangedCore([[maybe_unused]] const bool enabled) -> void {
 }
 
-void Control::OnVisibleChangedCore(bool visible) {
-    (void)visible;
+auto Control::OnVisibleChangedCore([[maybe_unused]] const bool visible) -> void {
 }
 
-void Control::OnResizeCore(core::Size newSize) {
-    (void)newSize;
+auto Control::OnResizeCore([[maybe_unused]] const core::Size newSize) -> void {
 }
 
-void Control::OnMoveCore(core::Point newLocation) {
-    (void)newLocation;
+auto Control::OnMoveCore([[maybe_unused]] const core::Point newLocation) -> void {
 }
 
 } // namespace controls

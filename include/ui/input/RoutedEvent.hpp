@@ -1,6 +1,8 @@
+// filepath: include/ui/input/RoutedEvent.hpp
 /**
  * @file RoutedEvent.hpp
- * @brief 路由事件元資料描述項與全域標準事件常數定義
+ * @brief Routed event metadata descriptor and standard global event constants.
+ *        路由事件元資料描述項與全域標準事件常數定義。
  */
 
 #pragma once
@@ -13,64 +15,70 @@ namespace cppui {
 namespace input {
 
 /// <summary>
-/// 路由事件元資料描述符
+/// Routed event metadata descriptor.
+/// 路由事件元資料描述符。
 /// </summary>
 class RoutedEvent {
 public:
     /// <summary>
+    /// Constructs a routed event descriptor.
     /// 建構路由事件描述項。
     /// </summary>
-    /// <param name="id">唯一整數識別碼。</param>
-    /// <param name="name">事件名稱字串指標。</param>
-    /// <param name="strategy">路由傳播策略 (Direct/Tunnel/Bubble)。</param>
-    constexpr RoutedEvent(uint32_t id, const char* name, RoutingStrategy strategy) noexcept
+    /// <param name="id">Unique integer identifier. / 唯一整數識別碼。</param>
+    /// <param name="name">Event name string pointer. / 事件名稱字串指標。</param>
+    /// <param name="strategy">Routing propagation strategy (Direct/Tunnel/Bubble). / 路由傳播策略 (Direct/Tunnel/Bubble)。</param>
+    constexpr RoutedEvent(std::uint32_t id, const char* name, RoutingStrategy strategy) noexcept
         : m_id(id), m_name(name), m_strategy(strategy) {}
 
     /// <summary>
+    /// Gets the event identifier.
     /// 取得事件識別碼。
     /// </summary>
-    /// <returns>識別碼整數值。</returns>
-    COMPAT_NODISCARD constexpr uint32_t GetId() const noexcept { return m_id; }
+    /// <returns>Identifier integer value. / 識別碼整數值。</returns>
+    COMPAT_NODISCARD constexpr auto GetId() const noexcept -> std::uint32_t { return m_id; }
 
     /// <summary>
+    /// Gets the event name string pointer.
     /// 取得事件名稱字串指標。
     /// </summary>
-    /// <returns>字串指標。</returns>
-    COMPAT_NODISCARD constexpr const char* GetName() const noexcept { return m_name; }
+    /// <returns>Name string pointer. / 字串指標。</returns>
+    COMPAT_NODISCARD constexpr auto GetName() const noexcept -> const char* { return m_name; }
 
     /// <summary>
+    /// Gets the routing propagation strategy.
     /// 取得路由傳播策略。
     /// </summary>
-    /// <returns>RoutingStrategy 列舉值。</returns>
-    COMPAT_NODISCARD constexpr RoutingStrategy GetStrategy() const noexcept { return m_strategy; }
+    /// <returns>RoutingStrategy enumeration value. / RoutingStrategy 列舉值。</returns>
+    COMPAT_NODISCARD constexpr auto GetStrategy() const noexcept -> RoutingStrategy { return m_strategy; }
 
     /// <summary>
+    /// Equality comparison operator.
     /// 相等比較運算子。
     /// </summary>
-    /// <param name="other">另一個路由事件。</param>
-    /// <returns>若識別碼相同傳回 true。</returns>
-    COMPAT_NODISCARD constexpr bool operator==(const RoutedEvent& other) const noexcept {
+    /// <param name="other">Another routed event. / 另一個路由事件。</param>
+    /// <returns>True if identifiers match. / 若識別碼相同傳回 true。</returns>
+    COMPAT_NODISCARD constexpr auto operator==(const RoutedEvent& other) const noexcept -> bool {
         return m_id == other.m_id;
     }
 
     /// <summary>
+    /// Inequality comparison operator.
     /// 不相等比較運算子。
     /// </summary>
-    /// <param name="other">另一個路由事件。</param>
-    /// <returns>若識別碼不同傳回 true。</returns>
-    COMPAT_NODISCARD constexpr bool operator!=(const RoutedEvent& other) const noexcept {
+    /// <param name="other">Another routed event. / 另一個路由事件。</param>
+    /// <returns>True if identifiers differ. / 若識別碼不同傳回 true。</returns>
+    COMPAT_NODISCARD constexpr auto operator!=(const RoutedEvent& other) const noexcept -> bool {
         return m_id != other.m_id;
     }
 
 private:
-    uint32_t        m_id;
+    std::uint32_t   m_id;
     const char*     m_name;
     RoutingStrategy m_strategy;
 };
 
-/// <summary>
-/// 全域預定義標準路由事件常數
-/// </summary>
+// Predefined standard global routed event constants
+// 全域預定義標準路由事件常數
 namespace StandardEvents {
     COMPAT_INLINE_VAR constexpr RoutedEvent PreviewPointerPressed(1, "PreviewPointerPressed", RoutingStrategy::Tunnel);
     COMPAT_INLINE_VAR constexpr RoutedEvent PointerPressed(2, "PointerPressed", RoutingStrategy::Bubble);

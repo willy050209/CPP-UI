@@ -1,17 +1,21 @@
-/*
- * File: ClipboardWayland.cpp
- * Purpose: Implements Linux native Wayland clipboard using wl_data_device_manager protocol.
+// filepath: src/pal/wayland/ClipboardWayland.cpp
+/**
+ * @file ClipboardWayland.cpp
+ * @brief Implements the Linux native Wayland clipboard using wl_data_device_manager protocol.
+ *        實作 Linux 原生 Wayland 剪貼簿，使用 wl_data_device_manager 協定與記憶體備援機制。
  */
 
 #if defined(CPPUI_HAS_WAYLAND) && CPPUI_HAS_WAYLAND
 
 #include "src/pal/wayland/ClipboardWayland.hpp"
-#include <unistd.h>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <fcntl.h>
 #include <poll.h>
-#include <cstring>
+#include <unistd.h>
 #include <vector>
-#include <chrono>
 
 namespace cppui {
 namespace pal {
@@ -19,36 +23,45 @@ namespace wayland {
 
 namespace {
 
-static void DataSourceTarget(void* data, struct wl_data_source* source, const char* mime_type) {
-    (void)data;
-    (void)source;
-    (void)mime_type;
+static auto DataSourceTarget(
+    [[maybe_unused]] void* data,
+    [[maybe_unused]] struct wl_data_source* source,
+    [[maybe_unused]] const char* mime_type
+) -> void {
 }
 
-static void DataSourceSend(void* data, struct wl_data_source* source, const char* mime_type, int32_t fd) {
-    (void)source;
-    auto* clipboard = static_cast<ClipboardWayland*>(data);
+static auto DataSourceSend(
+    void* const data,
+    [[maybe_unused]] struct wl_data_source* source,
+    const char* const mime_type,
+    const std::int32_t fd
+) -> void {
+    const auto* const clipboard = static_cast<ClipboardWayland*>(data);
     if (clipboard && mime_type) {
         if (std::strcmp(mime_type, "text/plain;charset=utf-8") == 0 ||
             std::strcmp(mime_type, "text/plain") == 0 ||
             std::strcmp(mime_type, "UTF8_STRING") == 0) {
             const auto& text = clipboard->GetCachedText();
-            size_t total = text.size();
-            const char* ptr = text.data();
-            size_t written = 0;
+            const std::size_t total = text.size();
+            const char* const ptr = text.data();
+            std::size_t written = 0;
             while (written < total) {
-                ssize_t ret = write(fd, ptr + written, total - written);
-                if (ret <= 0) break;
-                written += static_cast<size_t>(ret);
+                const ssize_t ret = write(fd, ptr + written, total - written);
+                if (ret <= 0) {
+                    break;
+                }
+                written += static_cast<std::size_t>(ret);
             }
         }
     }
     close(fd);
 }
 
-static void DataSourceCancelled(void* data, struct wl_data_source* source) {
-    (void)source;
-    auto* clipboard = static_cast<ClipboardWayland*>(data);
+static auto DataSourceCancelled(
+    void* const data,
+    [[maybe_unused]] struct wl_data_source* source
+) -> void {
+    auto* const clipboard = static_cast<ClipboardWayland*>(data);
     if (clipboard) {
         clipboard->OnDataSourceCancelled();
     }
@@ -60,24 +73,29 @@ static const struct wl_data_source_listener s_dataSourceListener = {
     DataSourceCancelled
 };
 
-static void DataOfferOffer(void* data, struct wl_data_offer* offer, const char* mime_type) {
-    (void)offer;
-    auto* clipboard = static_cast<ClipboardWayland*>(data);
+static auto DataOfferOffer(
+    void* const data,
+    [[maybe_unused]] struct wl_data_offer* offer,
+    const char* const mime_type
+) -> void {
+    auto* const clipboard = static_cast<ClipboardWayland*>(data);
     if (clipboard && mime_type) {
         clipboard->OnOfferMimeType(mime_type);
     }
 }
 
-static void DataOfferSourceActions(void* data, struct wl_data_offer* offer, uint32_t source_actions) {
-    (void)data;
-    (void)offer;
-    (void)source_actions;
+static auto DataOfferSourceActions(
+    [[maybe_unused]] void* data,
+    [[maybe_unused]] struct wl_data_offer* offer,
+    [[maybe_unused]] std::uint32_t source_actions
+) -> void {
 }
 
-static void DataOfferAction(void* data, struct wl_data_offer* offer, uint32_t dnd_action) {
-    (void)data;
-    (void)offer;
-    (void)dnd_action;
+static auto DataOfferAction(
+    [[maybe_unused]] void* data,
+    [[maybe_unused]] struct wl_data_offer* offer,
+    [[maybe_unused]] std::uint32_t dnd_action
+) -> void {
 }
 
 static const struct wl_data_offer_listener s_dataOfferListener = {
@@ -86,48 +104,55 @@ static const struct wl_data_offer_listener s_dataOfferListener = {
     DataOfferAction
 };
 
-static void DataDeviceDataOffer(void* data, struct wl_data_device* device, struct wl_data_offer* id) {
-    (void)device;
-    auto* clipboard = static_cast<ClipboardWayland*>(data);
+static auto DataDeviceDataOffer(
+    void* const data,
+    [[maybe_unused]] struct wl_data_device* device,
+    struct wl_data_offer* const id
+) -> void {
+    auto* const clipboard = static_cast<ClipboardWayland*>(data);
     if (clipboard && id) {
         clipboard->OnDataOffer(id);
     }
 }
 
-static void DataDeviceEnter(void* data, struct wl_data_device* device, uint32_t serial,
-                            struct wl_surface* surface, wl_fixed_t x, wl_fixed_t y,
-                            struct wl_data_offer* id) {
-    (void)data;
-    (void)device;
-    (void)serial;
-    (void)surface;
-    (void)x;
-    (void)y;
-    (void)id;
+static auto DataDeviceEnter(
+    [[maybe_unused]] void* data,
+    [[maybe_unused]] struct wl_data_device* device,
+    [[maybe_unused]] std::uint32_t serial,
+    [[maybe_unused]] struct wl_surface* surface,
+    [[maybe_unused]] wl_fixed_t x,
+    [[maybe_unused]] wl_fixed_t y,
+    [[maybe_unused]] struct wl_data_offer* id
+) -> void {
 }
 
-static void DataDeviceLeave(void* data, struct wl_data_device* device) {
-    (void)data;
-    (void)device;
+static auto DataDeviceLeave(
+    [[maybe_unused]] void* data,
+    [[maybe_unused]] struct wl_data_device* device
+) -> void {
 }
 
-static void DataDeviceMotion(void* data, struct wl_data_device* device, uint32_t time,
-                             wl_fixed_t x, wl_fixed_t y) {
-    (void)data;
-    (void)device;
-    (void)time;
-    (void)x;
-    (void)y;
+static auto DataDeviceMotion(
+    [[maybe_unused]] void* data,
+    [[maybe_unused]] struct wl_data_device* device,
+    [[maybe_unused]] std::uint32_t time,
+    [[maybe_unused]] wl_fixed_t x,
+    [[maybe_unused]] wl_fixed_t y
+) -> void {
 }
 
-static void DataDeviceDrop(void* data, struct wl_data_device* device) {
-    (void)data;
-    (void)device;
+static auto DataDeviceDrop(
+    [[maybe_unused]] void* data,
+    [[maybe_unused]] struct wl_data_device* device
+) -> void {
 }
 
-static void DataDeviceSelection(void* data, struct wl_data_device* device, struct wl_data_offer* id) {
-    (void)device;
-    auto* clipboard = static_cast<ClipboardWayland*>(data);
+static auto DataDeviceSelection(
+    void* const data,
+    [[maybe_unused]] struct wl_data_device* device,
+    struct wl_data_offer* const id
+) -> void {
+    auto* const clipboard = static_cast<ClipboardWayland*>(data);
     if (clipboard) {
         clipboard->OnSelection(id);
     }
@@ -142,30 +167,37 @@ static const struct wl_data_device_listener s_dataDeviceListener = {
     DataDeviceSelection
 };
 
-static void RegistryHandleGlobal(void* data, struct wl_registry* registry, uint32_t id,
-                                 const char* interface, uint32_t version) {
-    (void)version;
-    auto* cb = static_cast<ClipboardWayland*>(data);
-    if (!cb) return;
+static auto RegistryHandleGlobal(
+    void* const data,
+    struct wl_registry* const registry,
+    const std::uint32_t id,
+    const char* const interface,
+    [[maybe_unused]] std::uint32_t version
+) -> void {
+    auto* const cb = static_cast<ClipboardWayland*>(data);
+    if (!cb) {
+        return;
+    }
 
     if (std::strcmp(interface, wl_data_device_manager_interface.name) == 0) {
-        // 綁定 wl_data_device_manager (version 3)
-        auto* mgr = static_cast<struct wl_data_device_manager*>(
+        // Bind wl_data_device_manager (version 3) / 綁定 wl_data_device_manager (version 3)
+        auto* const mgr = static_cast<struct wl_data_device_manager*>(
             wl_registry_bind(registry, id, &wl_data_device_manager_interface, 3)
         );
         cb->SetWaylandContext(nullptr, nullptr, mgr);
     } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
-        auto* seat = static_cast<struct wl_seat*>(
+        auto* const seat = static_cast<struct wl_seat*>(
             wl_registry_bind(registry, id, &wl_seat_interface, 1)
         );
         cb->SetWaylandContext(nullptr, seat, nullptr);
     }
 }
 
-static void RegistryHandleGlobalRemove(void* data, struct wl_registry* registry, uint32_t id) {
-    (void)data;
-    (void)registry;
-    (void)id;
+static auto RegistryHandleGlobalRemove(
+    [[maybe_unused]] void* data,
+    [[maybe_unused]] struct wl_registry* registry,
+    [[maybe_unused]] std::uint32_t id
+) -> void {
 }
 
 static const struct wl_registry_listener s_registryListener = {
@@ -181,8 +213,8 @@ ClipboardWayland::~ClipboardWayland() {
     CleanupWayland();
 }
 
-void ClipboardWayland::CleanupWayland() {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardWayland::CleanupWayland() -> void {
+    const std::lock_guard<std::mutex> lock(m_mutex);
 
     if (m_currentOffer) {
         wl_data_offer_destroy(m_currentOffer);
@@ -215,13 +247,16 @@ void ClipboardWayland::CleanupWayland() {
     }
 }
 
-void ClipboardWayland::EnsureInitialized() {
-    if (m_isInitialized) return;
+auto ClipboardWayland::EnsureInitialized() -> void {
+    if (m_isInitialized) {
+        return;
+    }
     m_isInitialized = true;
 
     if (!m_display) {
         m_display = wl_display_connect(nullptr);
         if (!m_display) {
+            // Headless CI or no Wayland compositor: degrade gracefully to in-memory cache
             // 無頭 CI 或無 Wayland 伺服器，自動降級為純記憶體快取
             return;
         }
@@ -239,8 +274,12 @@ void ClipboardWayland::EnsureInitialized() {
     }
 }
 
-void ClipboardWayland::SetWaylandContext(struct wl_display* display, struct wl_seat* seat, struct wl_data_device_manager* dataDeviceManager) {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardWayland::SetWaylandContext(
+    struct wl_display* const display,
+    struct wl_seat* const seat,
+    struct wl_data_device_manager* const dataDeviceManager
+) -> void {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     if (display) {
         if (m_ownsDisplay && m_display && m_display != display) {
             wl_display_disconnect(m_display);
@@ -263,8 +302,8 @@ void ClipboardWayland::SetWaylandContext(struct wl_display* display, struct wl_s
     m_isInitialized = true;
 }
 
-void ClipboardWayland::ResetWaylandContext(struct wl_display* display) {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardWayland::ResetWaylandContext(struct wl_display* const display) -> void {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     if (m_display == display && !m_ownsDisplay) {
         if (m_currentOffer) {
             wl_data_offer_destroy(m_currentOffer);
@@ -285,20 +324,20 @@ void ClipboardWayland::ResetWaylandContext(struct wl_display* display) {
     }
 }
 
-void ClipboardWayland::OnDataSourceCancelled() noexcept {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardWayland::OnDataSourceCancelled() noexcept -> void {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     if (m_dataSource) {
         wl_data_source_destroy(m_dataSource);
         m_dataSource = nullptr;
     }
 }
 
-void ClipboardWayland::OnDataOffer(struct wl_data_offer* offer) noexcept {
+auto ClipboardWayland::OnDataOffer(struct wl_data_offer* const offer) noexcept -> void {
     wl_data_offer_add_listener(offer, &s_dataOfferListener, this);
 }
 
-void ClipboardWayland::OnSelection(struct wl_data_offer* offer) noexcept {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardWayland::OnSelection(struct wl_data_offer* const offer) noexcept -> void {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     if (m_currentOffer && m_currentOffer != offer) {
         wl_data_offer_destroy(m_currentOffer);
     }
@@ -306,7 +345,7 @@ void ClipboardWayland::OnSelection(struct wl_data_offer* offer) noexcept {
     m_offerHasText = false;
 }
 
-void ClipboardWayland::OnOfferMimeType(compat::string_view mimeType) noexcept {
+auto ClipboardWayland::OnOfferMimeType(const compat::string_view mimeType) noexcept -> void {
     if (mimeType == "text/plain;charset=utf-8" ||
         mimeType == "text/plain" ||
         mimeType == "UTF8_STRING") {
@@ -314,8 +353,8 @@ void ClipboardWayland::OnOfferMimeType(compat::string_view mimeType) noexcept {
     }
 }
 
-bool ClipboardWayland::ContainsText() const {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardWayland::ContainsText() const -> bool {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     const_cast<ClipboardWayland*>(this)->EnsureInitialized();
 
     if (!m_display || !m_dataDevice) {
@@ -333,8 +372,8 @@ bool ClipboardWayland::ContainsText() const {
     return !m_localText.empty();
 }
 
-std::string ClipboardWayland::GetText() const {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardWayland::GetText() const -> std::string {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     const_cast<ClipboardWayland*>(this)->EnsureInitialized();
 
     if (!m_display || !m_dataDevice) {
@@ -348,7 +387,7 @@ std::string ClipboardWayland::GetText() const {
     }
 
     if (m_currentOffer && m_offerHasText) {
-        int fds[2];
+        int fds[2]; // POSIX pipe file descriptors / POSIX pipe 檔案描述符
         if (pipe(fds) == 0) {
             wl_data_offer_receive(m_currentOffer, "text/plain;charset=utf-8", fds[1]);
             close(fds[1]);
@@ -357,14 +396,17 @@ std::string ClipboardWayland::GetText() const {
             struct pollfd pfd;
             pfd.fd = fds[0];
             pfd.events = POLLIN;
+            pfd.revents = 0;
 
             std::string result;
             char buffer[1024];
 
             while (poll(&pfd, 1, 200) > 0) {
-                ssize_t bytes = read(fds[0], buffer, sizeof(buffer));
-                if (bytes <= 0) break;
-                result.append(buffer, static_cast<size_t>(bytes));
+                const ssize_t bytes = read(fds[0], buffer, sizeof(buffer));
+                if (bytes <= 0) {
+                    break;
+                }
+                result.append(buffer, static_cast<std::size_t>(bytes));
             }
             close(fds[0]);
 
@@ -378,11 +420,11 @@ std::string ClipboardWayland::GetText() const {
     return m_localText;
 }
 
-void ClipboardWayland::SetText(compat::string_view text) {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardWayland::SetText(const compat::string_view text) -> void {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     EnsureInitialized();
 
-    m_localText = std::string(text.data(), text.size());
+    m_localText.assign(text.data(), text.size());
 
     if (!m_display || !m_dataDeviceManager || !m_dataDevice) {
         return;
@@ -394,7 +436,9 @@ void ClipboardWayland::SetText(compat::string_view text) {
     }
 
     m_dataSource = wl_data_device_manager_create_data_source(m_dataDeviceManager);
-    if (!m_dataSource) return;
+    if (!m_dataSource) {
+        return;
+    }
 
     wl_data_source_add_listener(m_dataSource, &s_dataSourceListener, this);
     wl_data_source_offer(m_dataSource, "text/plain;charset=utf-8");
@@ -405,8 +449,8 @@ void ClipboardWayland::SetText(compat::string_view text) {
     wl_display_flush(m_display);
 }
 
-void ClipboardWayland::Clear() {
-    std::lock_guard<std::mutex> lock(m_mutex);
+auto ClipboardWayland::Clear() -> void {
+    const std::lock_guard<std::mutex> lock(m_mutex);
     EnsureInitialized();
 
     m_localText.clear();

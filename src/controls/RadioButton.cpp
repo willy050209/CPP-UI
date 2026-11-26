@@ -1,12 +1,17 @@
+// filepath: src/controls/RadioButton.cpp
 /**
  * @file RadioButton.cpp
- * @brief 單選按鈕控制項實作，支援群組互斥選取與向量繪製
+ * @brief Implementation of the RadioButton control supporting mutual-exclusion groups and vector rendering.
+ *        單選按鈕控制項實作，支援群組互斥選取與向量繪製。
  */
 
 #include "ui/controls/RadioButton.hpp"
 #include "ui/theme/ThemeManager.hpp"
 #include "ui/theme/Theme.hpp"
 #include <algorithm>
+#include <cstddef>
+#include <ranges>
+#include <utility>
 
 namespace cppui {
 namespace controls {
@@ -16,13 +21,17 @@ const input::RoutedEvent RadioButton::UncheckedEvent(105, "Unchecked", input::Ro
 
 namespace {
 
-void CollectRadioButtons(core::Visual* root, std::vector<RadioButton*>& outList) {
-    if (!root) return;
-    if (auto* rb = dynamic_cast<RadioButton*>(root)) {
+// Recursively collects all RadioButton descendants under a visual root
+// 遞迴收集指定視覺根節點底下的所有 RadioButton 元件
+auto CollectRadioButtons(core::Visual* const root, std::vector<RadioButton*>& outList) -> void {
+    if (root == nullptr) {
+        return;
+    }
+    if (auto* const rb = dynamic_cast<RadioButton*>(root)) {
         outList.push_back(rb);
     }
-    size_t count = root->GetVisualChildrenCount();
-    for (size_t i = 0; i < count; ++i) {
+    const std::size_t count = root->GetVisualChildrenCount();
+    for (const auto i : std::views::iota(std::size_t{0}, count)) {
         CollectRadioButtons(root->GetVisualChild(i), outList);
     }
 }
@@ -36,7 +45,7 @@ RadioButton::RadioButton() {
     SetBackground(core::Color(0, 0, 0, 0));
     m_checkColor = theme.Colors().accentPrimary;
 
-    OnClick([this]() {
+    OnClick([this]() -> void {
         if (!m_isChecked) {
             SetChecked(true);
         }
@@ -47,7 +56,7 @@ RadioButton::RadioButton(compat::string_view label) : RadioButton() {
     SetContent(label);
 }
 
-void RadioButton::SetChecked(bool checked) {
+auto RadioButton::SetChecked(const bool checked) -> void {
     if (m_isChecked != checked) {
         m_isChecked = checked;
         InvalidateVisual();
@@ -63,113 +72,117 @@ void RadioButton::SetChecked(bool checked) {
     }
 }
 
-void RadioButton::SetGroupName(compat::string_view name) {
+auto RadioButton::SetGroupName(compat::string_view name) -> void {
     m_groupName = std::string(name.data(), name.size());
 }
 
-void RadioButton::ClearOtherRadioButtonsInGroup() {
+auto RadioButton::ClearOtherRadioButtonsInGroup() -> void {
     core::Visual* scope = nullptr;
     if (!m_groupName.empty()) {
-        const core::Visual* cur = this;
-        while (cur->GetVisualParent()) {
+        core::Visual* cur = this;
+        while (cur->GetVisualParent() != nullptr) {
             cur = cur->GetVisualParent();
         }
-        scope = const_cast<core::Visual*>(cur);
+        scope = cur;
     } else {
-        scope = const_cast<core::Visual*>(GetVisualParent());
+        scope = GetVisualParent();
     }
 
-    if (!scope) return;
+    if (scope == nullptr) {
+        return;
+    }
 
-    std::vector<RadioButton*> list;
+    auto list = std::vector<RadioButton*>{};
     CollectRadioButtons(scope, list);
 
-    for (auto* rb : list) {
-        if (rb != this) {
-            if (m_groupName.empty()) {
-                if (rb->GetGroupName().empty() && rb->IsChecked()) {
-                    rb->SetChecked(false);
-                }
-            } else {
-                if (rb->GetGroupName() == m_groupName && rb->IsChecked()) {
-                    rb->SetChecked(false);
-                }
-            }
+    // Uncheck other RadioButtons sharing the same group scope
+    // 取消選取同群組範圍內的其他 RadioButton
+    auto isOtherCheckedInGroup = [this](const RadioButton* const rb) noexcept -> bool {
+        if (rb == this || !rb->IsChecked()) {
+            return false;
         }
+        return m_groupName.empty() ? rb->GetGroupName().empty() : (rb->GetGroupName() == m_groupName);
+    };
+
+    for (auto* const rb : list | std::views::filter(isOtherCheckedInGroup)) {
+        rb->SetChecked(false);
     }
 }
 
-void RadioButton::OnCheckedChanged(std::function<void(bool)> handler) {
-    AddHandler(CheckedEvent, [handler](input::RoutedEventArgs&) {
+auto RadioButton::OnCheckedChanged(std::function<void(bool)> handler) -> void {
+    AddHandler(CheckedEvent, [handler](input::RoutedEventArgs&) -> void {
         handler(true);
     });
-    AddHandler(UncheckedEvent, [handler](input::RoutedEventArgs&) {
+    AddHandler(UncheckedEvent, [handler = std::move(handler)](input::RoutedEventArgs&) -> void {
         handler(false);
     });
 }
 
-core::Size RadioButton::MeasureOverride(core::Size availableSize) {
-    core::Size deflated = DeflateSize(availableSize);
-    float circleDiameter = m_circleRadius * 2.0f;
+auto RadioButton::MeasureOverride(const core::Size availableSize) -> core::Size {
+    const core::Size deflated = DeflateSize(availableSize);
+    const float circleDiameter = m_circleRadius * 2.0f;
     float totalWidth = circleDiameter;
 
     core::Size contentDesired(0.0f, 0.0f);
     if (m_content) {
-        float availW = (std::max)(0.0f, deflated.width - (circleDiameter + m_boxSpacing));
+        const float availW = (std::max)(0.0f, deflated.width - (circleDiameter + m_boxSpacing));
         m_content->Measure(core::Size(availW, deflated.height));
         contentDesired = m_content->GetDesiredSize();
         totalWidth += m_boxSpacing + contentDesired.width;
     }
 
-    float totalHeight = (std::max)(circleDiameter, contentDesired.height);
+    const float totalHeight = (std::max)(circleDiameter, contentDesired.height);
     return InflateSize(core::Size(totalWidth, totalHeight));
 }
 
-void RadioButton::ArrangeOverride(core::Size finalSize) {
-    if (!m_content) return;
+auto RadioButton::ArrangeOverride(const core::Size finalSize) -> void {
+    if (!m_content) {
+        return;
+    }
 
-    float left = m_padding.left + m_borderThickness.left;
-    float top = m_padding.top + m_borderThickness.top;
-    float circleDiameter = m_circleRadius * 2.0f;
-    float contentX = left + circleDiameter + m_boxSpacing;
-    float contentW = (std::max)(0.0f, finalSize.width - (m_padding.Horizontal() + m_borderThickness.Horizontal() + circleDiameter + m_boxSpacing));
-    float contentH = (std::max)(0.0f, finalSize.height - (m_padding.Vertical() + m_borderThickness.Vertical()));
+    const float left = m_padding.left + m_borderThickness.left;
+    const float top = m_padding.top + m_borderThickness.top;
+    const float circleDiameter = m_circleRadius * 2.0f;
+    const float contentX = left + circleDiameter + m_boxSpacing;
+    const float contentW = (std::max)(0.0f, finalSize.width - (m_padding.Horizontal() + m_borderThickness.Horizontal() + circleDiameter + m_boxSpacing));
+    const float contentH = (std::max)(0.0f, finalSize.height - (m_padding.Vertical() + m_borderThickness.Vertical()));
 
-    float contentY = top + (contentH - m_content->GetDesiredSize().height) * 0.5f;
+    const float contentY = top + (contentH - m_content->GetDesiredSize().height) * 0.5f;
     m_content->Arrange(core::Rect(contentX, contentY, contentW, m_content->GetDesiredSize().height));
 }
 
-void RadioButton::OnRender(rendering::DrawingContext& dc) {
-    float left = m_padding.left + m_borderThickness.left;
-    float top = m_padding.top + m_borderThickness.top;
-    float h = GetRenderBounds().height - (m_padding.Vertical() + m_borderThickness.Vertical());
-    float circleDiameter = m_circleRadius * 2.0f;
-    float circleY = top + (h - circleDiameter) * 0.5f;
+auto RadioButton::OnRender(rendering::DrawingContext& dc) -> void {
+    const float left = m_padding.left + m_borderThickness.left;
+    const float top = m_padding.top + m_borderThickness.top;
+    const float h = GetRenderBounds().height - (m_padding.Vertical() + m_borderThickness.Vertical());
+    const float circleDiameter = m_circleRadius * 2.0f;
+    const float circleY = top + (h - circleDiameter) * 0.5f;
 
-    core::Rect circleRect(left, circleY, circleDiameter, circleDiameter);
+    const core::Rect circleRect(left, circleY, circleDiameter, circleDiameter);
 
     if (m_isChecked) {
+        // Selected state: dark fill, accentPrimary border, and centered solid dot
         // 選取態：外圈填深色，邊框使用 accentPrimary，中心實心圓
         dc.FillEllipse(circleRect, core::Color(25, 30, 42, 255));
         dc.DrawEllipse(circleRect, m_checkColor, 1.5f);
 
-        float dotRadius = m_circleRadius * 0.5f;
-        core::Rect dotRect(left + m_circleRadius - dotRadius, circleY + m_circleRadius - dotRadius, dotRadius * 2.0f, dotRadius * 2.0f);
+        const float dotRadius = m_circleRadius * 0.5f;
+        const core::Rect dotRect(left + m_circleRadius - dotRadius, circleY + m_circleRadius - dotRadius, dotRadius * 2.0f, dotRadius * 2.0f);
         dc.FillEllipse(dotRect, m_checkColor);
     } else {
-        // 未選取態
-        core::Color bg = m_isHovered ? core::Color(45, 52, 65, 255) : core::Color(30, 35, 45, 255);
+        // Unselected state / 未選取態
+        const core::Color bg = m_isHovered ? core::Color(45, 52, 65, 255) : core::Color(30, 35, 45, 255);
         dc.FillEllipse(circleRect, bg);
         dc.DrawEllipse(circleRect, m_normalBorder, 1.5f);
     }
 
     if (IsFocused()) {
-        core::Rect ring(circleRect.x - 2.0f, circleRect.y - 2.0f, circleRect.width + 4.0f, circleRect.height + 4.0f);
+        const core::Rect ring(circleRect.x - 2.0f, circleRect.y - 2.0f, circleRect.width + 4.0f, circleRect.height + 4.0f);
         dc.DrawEllipse(ring, m_focusBorder, 1.5f);
     }
 }
 
-void RadioButton::ApplyTheme(const theme::Theme& theme) {
+auto RadioButton::ApplyTheme(const theme::Theme& theme) -> void {
     Button::ApplyTheme(theme);
     m_checkColor = theme.Colors().accentPrimary;
     InvalidateVisual();

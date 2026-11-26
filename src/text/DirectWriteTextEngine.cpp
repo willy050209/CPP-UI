@@ -1,95 +1,145 @@
-/*
- * File: DirectWriteTextEngine.cpp
- * Purpose: Implements the DirectWrite text layout, shaping, and measurement engine for Windows.
+// filepath: src/text/DirectWriteTextEngine.cpp
+/**
+ * @file DirectWriteTextEngine.cpp
+ * @brief Implements the DirectWrite text layout, formatting cache, UTF-8/UTF-16 transcoding,
+ *        and font metrics measurement engine for Windows.
+ *        實作 Windows 平台之 DirectWrite 文字排版、格式快取、UTF-8/UTF-16 編碼轉換與字型度量引擎。
  */
 
 #include "DirectWriteTextEngine.hpp"
-#include <cstdint>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <ranges>
 
 #ifdef _WIN32
 
 #pragma comment(lib, "dwrite.lib")
 
+// Local ASan suppression macro checking __clang__ first to avoid -Wignored-attributes on clang-cl/clang++.
+// 局部 ASan 抑制巨集，優先檢查 __clang__ 以避免 clang-cl/clang++ 觸發 -Wignored-attributes 警告。
+#if defined(__clang__)
+#  if defined(__has_feature)
+#    if __has_feature(address_sanitizer)
+#      define CPPUI_NO_ASAN __attribute__((no_sanitize("address")))
+#    else
+#      define CPPUI_NO_ASAN
+#    endif
+#  elif defined(__SANITIZE_ADDRESS__)
+#    define CPPUI_NO_ASAN __attribute__((no_sanitize("address")))
+#  else
+#    define CPPUI_NO_ASAN
+#  endif
+#elif defined(_MSC_VER) && defined(__SANITIZE_ADDRESS__)
+#  define CPPUI_NO_ASAN __declspec(no_sanitize_address)
+#else
+#  define CPPUI_NO_ASAN
+#endif
+
+// Suppress -Wlanguage-extension-token for DirectWrite interfaces lacking exported IID_* symbols in dwrite.lib.
+// 針對 dwrite.lib 未匯出 IID_* 符號之 DirectWrite 介面，於 Clang 下以 __extension__ 抑制擴充語法警告。
+#if defined(__clang__)
+#  define CPPUI_UUIDOF(T) __extension__ __uuidof(T)
+#else
+#  define CPPUI_UUIDOF(T) __uuidof(T)
+#endif
+
 namespace cppui {
 namespace text {
 
-DirectWriteTextEngine& DirectWriteTextEngine::Get() {
+auto DirectWriteTextEngine::Get() -> DirectWriteTextEngine& {
     static DirectWriteTextEngine instance;
     return instance;
 }
 
 DirectWriteTextEngine::DirectWriteTextEngine() {
-    HRESULT hr = DWriteCreateFactory(
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
+#endif
+    [[maybe_unused]] const HRESULT hr = DWriteCreateFactory(
         DWRITE_FACTORY_TYPE_SHARED,
-        __uuidof(IDWriteFactory),
+        CPPUI_UUIDOF(IDWriteFactory),
         reinterpret_cast<IUnknown**>(&m_factory)
     );
-    (void)hr;
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 }
 
 DirectWriteTextEngine::~DirectWriteTextEngine() {
-    for (auto& pair : m_formatCache) {
-        if (pair.second) {
-            pair.second->Release();
+    std::ranges::for_each(m_formatCache | std::views::values, [](IDWriteTextFormat* const format) noexcept -> void {
+        if (format != nullptr) {
+            format->Release();
         }
-    }
+    });
     m_formatCache.clear();
 
-    if (m_factory) {
+    if (m_factory != nullptr) {
         m_factory->Release();
         m_factory = nullptr;
     }
 }
 
-std::wstring DirectWriteTextEngine::Utf8ToUtf16(compat::string_view utf8Str) {
-    if (utf8Str.empty()) return std::wstring();
+auto DirectWriteTextEngine::Utf8ToUtf16(const compat::string_view utf8Str) -> std::wstring {
+    if (utf8Str.empty()) {
+        return std::wstring();
+    }
 
-    int32_t len = MultiByteToWideChar(
+    const std::int32_t len = static_cast<std::int32_t>(MultiByteToWideChar(
         CP_UTF8,
         0,
         utf8Str.data(),
-        static_cast<int32_t>(utf8Str.size()),
+        static_cast<std::int32_t>(utf8Str.size()),
         nullptr,
         0
-    );
-    if (len <= 0) return std::wstring();
+    ));
+    if (len <= 0) {
+        return std::wstring();
+    }
 
-    std::wstring result(static_cast<size_t>(len), L'\0');
+    std::wstring result(static_cast<std::size_t>(len), L'\0');
     MultiByteToWideChar(
         CP_UTF8,
         0,
         utf8Str.data(),
-        static_cast<int32_t>(utf8Str.size()),
-        &result[0],
+        static_cast<std::int32_t>(utf8Str.size()),
+        result.data(),
         len
     );
     return result;
 }
 
-std::string DirectWriteTextEngine::Utf16ToUtf8(const wchar_t* utf16Str, size_t length) {
-    if (!utf16Str || length == 0) return std::string();
+auto DirectWriteTextEngine::Utf16ToUtf8(
+    const wchar_t* const utf16Str,
+    const std::size_t length
+) -> std::string {
+    if (utf16Str == nullptr || length == 0) {
+        return std::string();
+    }
 
-    int32_t len = WideCharToMultiByte(
+    const std::int32_t len = static_cast<std::int32_t>(WideCharToMultiByte(
         CP_UTF8,
         0,
         utf16Str,
-        static_cast<int32_t>(length),
+        static_cast<std::int32_t>(length),
         nullptr,
         0,
         nullptr,
         nullptr
-    );
-    if (len <= 0) return std::string();
+    ));
+    if (len <= 0) {
+        return std::string();
+    }
 
-    std::string result(static_cast<size_t>(len), '\0');
+    std::string result(static_cast<std::size_t>(len), '\0');
     WideCharToMultiByte(
         CP_UTF8,
         0,
         utf16Str,
-        static_cast<int32_t>(length),
-        &result[0],
+        static_cast<std::int32_t>(length),
+        result.data(),
         len,
         nullptr,
         nullptr
@@ -97,45 +147,50 @@ std::string DirectWriteTextEngine::Utf16ToUtf8(const wchar_t* utf16Str, size_t l
     return result;
 }
 
-COMPAT_NO_ASAN IDWriteTextFormat* DirectWriteTextEngine::GetOrCreateTextFormat(const FontDescriptor& font) {
-    if (!m_factory) return nullptr;
+CPPUI_NO_ASAN auto DirectWriteTextEngine::GetOrCreateTextFormat(
+    const FontDescriptor& font
+) -> IDWriteTextFormat* {
+    if (m_factory == nullptr) {
+        return nullptr;
+    }
 
+    // Build cache key from font descriptor attributes
     // 依據字型屬性建構快取識別字串
-    std::string key = compat::format("{}_{}_{}_{}_{}",
+    const std::string key = compat::format("{}_{}_{}_{}_{}",
         font.GetFamily(),
         font.GetSize(),
-        static_cast<uint16_t>(font.GetWeight()),
-        static_cast<uint32_t>(font.GetStyle()),
-        static_cast<uint32_t>(font.GetStretch()));
+        static_cast<std::uint16_t>(font.GetWeight()),
+        static_cast<std::uint32_t>(font.GetStyle()),
+        static_cast<std::uint32_t>(font.GetStretch()));
 
-    auto it = m_formatCache.find(key);
+    const auto it = m_formatCache.find(key);
     if (it != m_formatCache.end()) {
         return it->second;
     }
 
-    std::wstring wideFamily = Utf8ToUtf16(font.GetFamily());
-    DWRITE_FONT_WEIGHT weight = static_cast<DWRITE_FONT_WEIGHT>(font.GetWeight());
-    DWRITE_FONT_STYLE style   = DWRITE_FONT_STYLE_NORMAL;
+    const std::wstring wideFamily = Utf8ToUtf16(font.GetFamily());
+    const DWRITE_FONT_WEIGHT weight = static_cast<DWRITE_FONT_WEIGHT>(font.GetWeight());
+    DWRITE_FONT_STYLE style = DWRITE_FONT_STYLE_NORMAL;
     if (font.GetStyle() == FontStyle::Italic) {
         style = DWRITE_FONT_STYLE_ITALIC;
     } else if (font.GetStyle() == FontStyle::Oblique) {
         style = DWRITE_FONT_STYLE_OBLIQUE;
     }
-    DWRITE_FONT_STRETCH stretch = static_cast<DWRITE_FONT_STRETCH>(font.GetStretch());
+    const DWRITE_FONT_STRETCH stretch = static_cast<DWRITE_FONT_STRETCH>(font.GetStretch());
 
     IDWriteTextFormat* pFormat = nullptr;
-    HRESULT hr = m_factory->CreateTextFormat(
+    const HRESULT hr = m_factory->CreateTextFormat(
         wideFamily.c_str(),
         nullptr,
         weight,
         style,
         stretch,
         font.GetSize(),
-        L"", // 預設系統地區語系
+        L"", // Default system locale / 預設系統地區語系
         &pFormat
     );
 
-    if (SUCCEEDED(hr) && pFormat) {
+    if (SUCCEEDED(hr) && pFormat != nullptr) {
         m_formatCache[key] = pFormat;
         return pFormat;
     }
@@ -143,60 +198,66 @@ COMPAT_NO_ASAN IDWriteTextFormat* DirectWriteTextEngine::GetOrCreateTextFormat(c
     return nullptr;
 }
 
-COMPAT_NO_ASAN FontMetrics DirectWriteTextEngine::GetFontMetrics(const FontDescriptor& font) {
+CPPUI_NO_ASAN auto DirectWriteTextEngine::GetFontMetrics(const FontDescriptor& font) -> FontMetrics {
     FontMetrics fm;
-    IDWriteTextFormat* pFormat = GetOrCreateTextFormat(font);
-    if (!pFormat || !m_factory) {
+    IDWriteTextFormat* const pFormat = GetOrCreateTextFormat(font);
+    if (pFormat == nullptr || m_factory == nullptr) {
+        // Fall back to estimated metrics aligned with FallbackFontHelper specification
         // 退回預設估算度量 (與 FallbackFontHelper 規範對齊)
-        fm.ascent = std::round(font.GetSize() * 0.8f);
-        fm.descent = std::round(font.GetSize() * 0.2f);
-        fm.lineGap = (std::max)(0.0f, std::ceil(font.GetSize() * 1.25f) - (fm.ascent + fm.descent));
+        fm.ascent    = std::round(font.GetSize() * 0.8f);
+        fm.descent   = std::round(font.GetSize() * 0.2f);
+        fm.lineGap   = (std::max)(0.0f, std::ceil(font.GetSize() * 1.25f) - (fm.ascent + fm.descent));
         fm.capHeight = fm.ascent * 0.7f;
-        fm.xHeight = fm.ascent * 0.5f;
+        fm.xHeight   = fm.ascent * 0.5f;
         return fm;
     }
 
+    // Query live line metrics via a dummy CreateTextLayout call
     // 透過 CreateTextLayout 查詢即時度量資訊
-    const wchar_t dummy[] = L"Mg";
+    static constexpr wchar_t kDummy[] = L"Mg";
     IDWriteTextLayout* pLayout = nullptr;
-    HRESULT hr = m_factory->CreateTextLayout(dummy, 2, pFormat, 100.0f, 100.0f, &pLayout);
-    if (SUCCEEDED(hr) && pLayout) {
-        DWRITE_LINE_METRICS lineMetrics;
+    const HRESULT hr = m_factory->CreateTextLayout(kDummy, 2, pFormat, 100.0f, 100.0f, &pLayout);
+    if (SUCCEEDED(hr) && pLayout != nullptr) {
+        DWRITE_LINE_METRICS lineMetrics{};
         UINT32 actualCount = 0;
         pLayout->GetLineMetrics(&lineMetrics, 1, &actualCount);
         if (actualCount > 0) {
-            fm.ascent = lineMetrics.baseline;
-            fm.descent = lineMetrics.height - lineMetrics.baseline;
-            fm.lineGap = (std::max)(0.0f, std::ceil(lineMetrics.height) - lineMetrics.height);
+            fm.ascent    = lineMetrics.baseline;
+            fm.descent   = lineMetrics.height - lineMetrics.baseline;
+            fm.lineGap   = (std::max)(0.0f, std::ceil(lineMetrics.height) - lineMetrics.height);
             fm.capHeight = lineMetrics.baseline * 0.7f;
-            fm.xHeight = lineMetrics.baseline * 0.5f;
+            fm.xHeight   = lineMetrics.baseline * 0.5f;
         }
         pLayout->Release();
     }
     return fm;
 }
 
-COMPAT_NO_ASAN IDWriteTextLayout* DirectWriteTextEngine::CreateNativeTextLayout(
-    compat::string_view text,
+CPPUI_NO_ASAN auto DirectWriteTextEngine::CreateNativeTextLayout(
+    const compat::string_view text,
     const FontDescriptor& font,
-    float maxWidth,
-    float maxHeight,
-    TextAlignment alignment,
-    TextWrapping wrapping,
-    TextTrimming trimming
-) {
-    if (!m_factory) return nullptr;
+    const float maxWidth,
+    const float maxHeight,
+    const TextAlignment alignment,
+    const TextWrapping wrapping,
+    const TextTrimming trimming
+) -> IDWriteTextLayout* {
+    if (m_factory == nullptr) {
+        return nullptr;
+    }
 
-    IDWriteTextFormat* pFormat = GetOrCreateTextFormat(font);
-    if (!pFormat) return nullptr;
+    IDWriteTextFormat* const pFormat = GetOrCreateTextFormat(font);
+    if (pFormat == nullptr) {
+        return nullptr;
+    }
 
-    std::wstring wideText = Utf8ToUtf16(text);
+    const std::wstring wideText = Utf8ToUtf16(text);
     IDWriteTextLayout* pLayout = nullptr;
 
-    float layoutW = (maxWidth > 0.0f) ? (std::min)(maxWidth, 10000.0f) : 10000.0f;
-    float layoutH = (maxHeight > 0.0f) ? (std::min)(maxHeight, 10000.0f) : 10000.0f;
+    const float layoutW = (maxWidth > 0.0f) ? (std::min)(maxWidth, 10000.0f) : 10000.0f;
+    const float layoutH = (maxHeight > 0.0f) ? (std::min)(maxHeight, 10000.0f) : 10000.0f;
 
-    HRESULT hr = m_factory->CreateTextLayout(
+    const HRESULT hr = m_factory->CreateTextLayout(
         wideText.c_str(),
         static_cast<UINT32>(wideText.size()),
         pFormat,
@@ -205,11 +266,11 @@ COMPAT_NO_ASAN IDWriteTextLayout* DirectWriteTextEngine::CreateNativeTextLayout(
         &pLayout
     );
 
-    if (FAILED(hr) || !pLayout) {
+    if (FAILED(hr) || pLayout == nullptr) {
         return nullptr;
     }
 
-    // 設定文字水平對齊
+    // Configure horizontal text alignment / 設定文字水平對齊
     switch (alignment) {
         case TextAlignment::Left:
             pLayout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -225,7 +286,7 @@ COMPAT_NO_ASAN IDWriteTextLayout* DirectWriteTextEngine::CreateNativeTextLayout(
             break;
     }
 
-    // 設定自動折行模式
+    // Configure word wrapping policy / 設定自動折行模式
     switch (wrapping) {
         case TextWrapping::NoWrap:
             pLayout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -238,16 +299,16 @@ COMPAT_NO_ASAN IDWriteTextLayout* DirectWriteTextEngine::CreateNativeTextLayout(
             break;
     }
 
-    // 設定省略號 (Trimming)
+    // Configure ellipsis trimming / 設定省略號 (Trimming)
     if (trimming != TextTrimming::None) {
-        DWRITE_TRIMMING trimmingOptions = {};
+        DWRITE_TRIMMING trimmingOptions{};
         trimmingOptions.granularity = (trimming == TextTrimming::CharacterEllipsis)
                                     ? DWRITE_TRIMMING_GRANULARITY_CHARACTER
                                     : DWRITE_TRIMMING_GRANULARITY_WORD;
         IDWriteInlineObject* ellipsisSign = nullptr;
         m_factory->CreateEllipsisTrimmingSign(pFormat, &ellipsisSign);
         pLayout->SetTrimming(&trimmingOptions, ellipsisSign);
-        if (ellipsisSign) {
+        if (ellipsisSign != nullptr) {
             ellipsisSign->Release();
         }
     }

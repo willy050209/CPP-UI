@@ -1,6 +1,9 @@
+// filepath: include/ui/Diagnostics.hpp
 /**
  * @file Diagnostics.hpp
- * @brief CPPUI 診斷除錯與效能分析工具 (VisualTreeInspector, DirtyRectTracker) 聚合標頭檔
+ * @brief Aggregate header for CPPUI diagnostics and performance profiling tools
+ *        (VisualTreeInspector, DirtyRectTracker, DiagnosticsOptions).
+ *        CPPUI 診斷除錯與效能分析工具 (VisualTreeInspector, DirtyRectTracker, DiagnosticsOptions) 聚合標頭檔。
  */
 
 #pragma once

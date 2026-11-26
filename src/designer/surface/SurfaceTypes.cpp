@@ -1,6 +1,8 @@
+// filepath: src/designer/surface/SurfaceTypes.cpp
 /**
  * @file SurfaceTypes.cpp
- * @brief CPPUI Designer 設計表面基礎型別與幾何 Handle 計算實作
+ * @brief Implementation of design surface handle cursor mapping and geometric handle rectangle helpers.
+ *        CPPUI Designer 設計表面基礎型別與幾何 Handle 計算實作。
  */
 
 #include "ui/designer/surface/SurfaceTypes.hpp"
@@ -9,7 +11,9 @@ namespace cppui {
 namespace designer {
 namespace surface {
 
-controls::CursorType GetCursorForHandle(HandleType handle) {
+auto GetCursorForHandle(const HandleType handle) noexcept -> controls::CursorType {
+    // Map each eight-way handle to its corresponding resize cursor
+    // 將八向控制點映射至對應的縮放游標樣式
     switch (handle) {
         case HandleType::TopLeft:
         case HandleType::BottomRight:
@@ -28,11 +32,13 @@ controls::CursorType GetCursorForHandle(HandleType handle) {
     }
 }
 
-core::Rect GetHandleRect(const core::Rect& bounds, HandleType handle, float size) {
-    float half = size * 0.5f;
-    float cx = bounds.x + bounds.width * 0.5f;
-    float cy = bounds.y + bounds.height * 0.5f;
+auto GetHandleRect(const core::Rect& bounds, const HandleType handle, const float size) noexcept -> core::Rect {
+    const float half = size * 0.5f;
+    const float cx = bounds.x + bounds.width * 0.5f;
+    const float cy = bounds.y + bounds.height * 0.5f;
 
+    // Compute square handle rectangle centered on each edge/corner anchor
+    // 計算每個邊緣或角落錨點為中心之控制點方塊矩形
     switch (handle) {
         case HandleType::TopLeft:
             return core::Rect(bounds.x - half, bounds.y - half, size, size);

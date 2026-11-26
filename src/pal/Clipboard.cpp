@@ -1,6 +1,8 @@
-/*
- * File: Clipboard.cpp
- * Purpose: Implements global static Clipboard facade with platform delegation.
+// filepath: src/pal/Clipboard.cpp
+/**
+ * @file Clipboard.cpp
+ * @brief Implements the global static Clipboard facade with platform backend delegation.
+ *        實作全域靜態 Clipboard 門面，依據執行平台委派至對應剪貼簿後端。
  */
 
 #include "ui/pal/IClipboard.hpp"
@@ -18,12 +20,22 @@ namespace pal {
 
 namespace {
 
-static std::shared_ptr<IClipboard>& GetCustomInstance() {
+/// <summary>
+/// Returns the mutable singleton slot holding a custom clipboard override.
+/// 取得儲存自訂剪貼簿覆寫實例的可變單例參考。
+/// </summary>
+/// <returns>Reference to the custom clipboard shared pointer. / 自訂剪貼簿智慧指標參考。</returns>
+static auto GetCustomInstance() -> std::shared_ptr<IClipboard>& {
     static std::shared_ptr<IClipboard> s_custom;
     return s_custom;
 }
 
-static std::shared_ptr<IClipboard> GetDefaultInstance() {
+/// <summary>
+/// Returns the platform-default clipboard singleton instance.
+/// 取得當前平台預設之剪貼簿單例實例。
+/// </summary>
+/// <returns>Shared pointer to the default clipboard instance. / 預設剪貼簿智慧指標。</returns>
+static auto GetDefaultInstance() -> std::shared_ptr<IClipboard> {
 #if defined(_WIN32) || defined(WIN32)
     static auto s_default = std::make_shared<ClipboardWin32>();
 #elif defined(CPPUI_HAS_WAYLAND) && CPPUI_HAS_WAYLAND
@@ -36,8 +48,13 @@ static std::shared_ptr<IClipboard> GetDefaultInstance() {
     return s_default;
 }
 
-static IClipboard* GetActiveClipboard() {
-    auto& custom = GetCustomInstance();
+/// <summary>
+/// Resolves the currently active clipboard backend (custom override takes precedence).
+/// 解析目前作用中之剪貼簿後端（自訂覆寫實例優先）。
+/// </summary>
+/// <returns>Pointer to the active IClipboard instance. / 目前作用中之 IClipboard 指標。</returns>
+static auto GetActiveClipboard() -> IClipboard* {
+    const auto& custom = GetCustomInstance();
     if (custom) {
         return custom.get();
     }
@@ -46,35 +63,35 @@ static IClipboard* GetActiveClipboard() {
 
 } // namespace
 
-bool Clipboard::ContainsText() {
-    auto* cb = GetActiveClipboard();
+auto Clipboard::ContainsText() -> bool {
+    const auto* const cb = GetActiveClipboard();
     return cb ? cb->ContainsText() : false;
 }
 
-std::string Clipboard::GetText() {
-    auto* cb = GetActiveClipboard();
+auto Clipboard::GetText() -> std::string {
+    const auto* const cb = GetActiveClipboard();
     return cb ? cb->GetText() : std::string();
 }
 
-void Clipboard::SetText(compat::string_view text) {
-    auto* cb = GetActiveClipboard();
+auto Clipboard::SetText(const compat::string_view text) -> void {
+    auto* const cb = GetActiveClipboard();
     if (cb) {
         cb->SetText(text);
     }
 }
 
-void Clipboard::Clear() {
-    auto* cb = GetActiveClipboard();
+auto Clipboard::Clear() -> void {
+    auto* const cb = GetActiveClipboard();
     if (cb) {
         cb->Clear();
     }
 }
 
-void Clipboard::SetCustomClipboard(std::shared_ptr<IClipboard> customClipboard) {
+auto Clipboard::SetCustomClipboard(std::shared_ptr<IClipboard> customClipboard) -> void {
     GetCustomInstance() = std::move(customClipboard);
 }
 
-IClipboard* Clipboard::GetCurrent() {
+auto Clipboard::GetCurrent() -> IClipboard* {
     return GetActiveClipboard();
 }
 

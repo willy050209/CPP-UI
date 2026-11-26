@@ -1,6 +1,8 @@
+// filepath: src/dialogs/MessageBoxForm.cpp
 /**
  * @file MessageBoxForm.cpp
- * @brief 實作純 CPPUI 主題渲染之模態訊息視窗 (MessageBoxForm)
+ * @brief Implements the pure CPPUI themed modal message box window (MessageBoxForm).
+ *        實作純 CPPUI 主題渲染之模態訊息視窗 (MessageBoxForm)。
  */
 
 #include "ui/dialogs/MessageBoxForm.hpp"
@@ -14,11 +16,11 @@
 namespace cppui {
 namespace dialogs {
 
-MessageBoxForm::MessageBoxForm(compat::string_view text,
-                               compat::string_view caption,
-                               MessageBoxButtons buttons,
-                               MessageBoxIcon icon,
-                               MessageBoxDefaultButton defaultButton)
+MessageBoxForm::MessageBoxForm(const compat::string_view text,
+                               const compat::string_view caption,
+                               const MessageBoxButtons buttons,
+                               const MessageBoxIcon icon,
+                               const MessageBoxDefaultButton defaultButton)
     : m_messageText(text)
     , m_captionText(caption.empty() ? "訊息" : std::string(caption))
     , m_buttons(buttons)
@@ -31,17 +33,17 @@ MessageBoxForm::MessageBoxForm(compat::string_view text,
     BuildUI();
 }
 
-void MessageBoxForm::OnLoad() {
+auto MessageBoxForm::OnLoad() -> void {
     app::Form::OnLoad();
     ApplyTheme(theme::ThemeManager::Get().GetCurrentTheme());
 }
 
-void MessageBoxForm::SimulateButtonClick(app::DialogResult result) {
+auto MessageBoxForm::SimulateButtonClick(const app::DialogResult result) -> void {
     SetDialogResult(result);
     Close();
 }
 
-void MessageBoxForm::BuildUI() {
+auto MessageBoxForm::BuildUI() -> void {
     const auto& theme = theme::ThemeManager::Get().GetCurrentTheme();
     const auto& colors = theme.Colors();
     const auto& metrics = theme.Metrics();
@@ -56,12 +58,12 @@ void MessageBoxForm::BuildUI() {
     auto mainStack = std::make_shared<layout::StackPanel>(layout::Orientation::Vertical);
     mainStack->SetSpacing(16.0f);
 
-    // 上層訊息與圖示區塊
+    // Top message and icon area / 上層訊息與圖示區塊
     auto bodyStack = std::make_shared<layout::StackPanel>(layout::Orientation::Horizontal);
     bodyStack->SetSpacing(14.0f);
     bodyStack->SetVerticalAlignment(layout::VerticalAlignment::Center);
 
-    // 圖示文字塊
+    // Icon glyph block / 圖示文字塊
     if (m_icon != MessageBoxIcon::None) {
         auto iconBlock = std::make_shared<controls::TextBlock>();
         iconBlock->SetFontSize(24.0f);
@@ -90,7 +92,7 @@ void MessageBoxForm::BuildUI() {
         bodyStack->AddChild(iconBlock);
     }
 
-    // 提示文字區塊
+    // Message text block / 提示文字區塊
     m_textBlock = std::make_shared<controls::TextBlock>(m_messageText);
     m_textBlock->SetForeground(colors.textPrimary);
     m_textBlock->SetFontSize(14.0f);
@@ -99,12 +101,14 @@ void MessageBoxForm::BuildUI() {
 
     mainStack->AddChild(bodyStack);
 
-    // 底部按鈕排版區塊 (水平靠右)
+    // Bottom button layout row (right-aligned) / 底部按鈕排版區塊 (水平靠右)
     auto buttonRow = std::make_shared<layout::StackPanel>(layout::Orientation::Horizontal);
     buttonRow->SetSpacing(10.0f);
     buttonRow->SetHorizontalAlignment(layout::HorizontalAlignment::Right);
 
-    auto addButton = [this, &buttonRow, colors](compat::string_view label, app::DialogResult res, bool isPrimary) {
+    const auto addButton = [this, &buttonRow, colors](const compat::string_view label,
+                                                      const app::DialogResult res,
+                                                      const bool isPrimary) -> void {
         auto btn = std::make_shared<controls::Button>(label);
         btn->SetWidth(80.0f);
         btn->SetHeight(34.0f);
@@ -119,7 +123,7 @@ void MessageBoxForm::BuildUI() {
             btn->SetHoverBackground(colors.controlHoverBackground);
             btn->SetPressedBackground(colors.controlPressedBackground);
         }
-        btn->OnClick([this, res]() {
+        btn->OnClick([this, res]() -> void {
             SetDialogResult(res);
             Close();
         });
@@ -161,11 +165,11 @@ void MessageBoxForm::BuildUI() {
     SetContent(rootBorder);
 }
 
-void MessageBoxForm::ApplyTheme(const theme::Theme& theme) {
+auto MessageBoxForm::ApplyTheme(const theme::Theme& theme) -> void {
     app::Form::ApplyTheme(theme);
     const auto& colors = theme.Colors();
 
-    if (auto border = std::dynamic_pointer_cast<layout::Border>(GetContent())) {
+    if (const auto border = std::dynamic_pointer_cast<layout::Border>(GetContent())) {
         border->SetBackground(colors.windowBackground);
         border->SetBorderBrush(colors.surfaceBorder);
     }

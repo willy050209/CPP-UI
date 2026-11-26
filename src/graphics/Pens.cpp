@@ -1,6 +1,8 @@
+// filepath: src/graphics/Pens.cpp
 /**
  * @file Pens.cpp
- * @brief GDI+ 對標之常用標準畫筆集合 (Stock Pens) 實作
+ * @brief Implementation of the GDI+-aligned stock pen collection (Pens).
+ *        GDI+ 對標之常用標準畫筆集合 (Stock Pens) 實作。
  */
 
 #include "ui/graphics/Pens.hpp"
@@ -9,142 +11,142 @@
 namespace cppui {
 namespace graphics {
 
-const Pen& Pens::Transparent() {
+auto Pens::Transparent() -> const Pen& {
     static const Pen pen(Colors::Transparent, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Black() {
+auto Pens::Black() -> const Pen& {
     static const Pen pen(Colors::Black, 1.0f);
     return pen;
 }
 
-const Pen& Pens::White() {
+auto Pens::White() -> const Pen& {
     static const Pen pen(Colors::White, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Red() {
+auto Pens::Red() -> const Pen& {
     static const Pen pen(Colors::Red, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Green() {
+auto Pens::Green() -> const Pen& {
     static const Pen pen(Colors::Green, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Blue() {
+auto Pens::Blue() -> const Pen& {
     static const Pen pen(Colors::Blue, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Yellow() {
+auto Pens::Yellow() -> const Pen& {
     static const Pen pen(Colors::Yellow, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Cyan() {
+auto Pens::Cyan() -> const Pen& {
     static const Pen pen(Colors::Cyan, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Magenta() {
+auto Pens::Magenta() -> const Pen& {
     static const Pen pen(Colors::Magenta, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Gray() {
+auto Pens::Gray() -> const Pen& {
     static const Pen pen(Colors::Gray, 1.0f);
     return pen;
 }
 
-const Pen& Pens::LightGray() {
+auto Pens::LightGray() -> const Pen& {
     static const Pen pen(Colors::LightGray, 1.0f);
     return pen;
 }
 
-const Pen& Pens::DarkGray() {
+auto Pens::DarkGray() -> const Pen& {
     static const Pen pen(Colors::DarkGray, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Orange() {
+auto Pens::Orange() -> const Pen& {
     static const Pen pen(Colors::Orange, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Purple() {
+auto Pens::Purple() -> const Pen& {
     static const Pen pen(Colors::Purple, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Brown() {
+auto Pens::Brown() -> const Pen& {
     static const Pen pen(Colors::Brown, 1.0f);
     return pen;
 }
 
-const Pen& Pens::SteelBlue() {
+auto Pens::SteelBlue() -> const Pen& {
     static const Pen pen(Colors::SteelBlue, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Navy() {
+auto Pens::Navy() -> const Pen& {
     static const Pen pen(Colors::Navy, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Gold() {
+auto Pens::Gold() -> const Pen& {
     static const Pen pen(Colors::Gold, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Lime() {
+auto Pens::Lime() -> const Pen& {
     static const Pen pen(Colors::Lime, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Pink() {
+auto Pens::Pink() -> const Pen& {
     static const Pen pen(Colors::Pink, 1.0f);
     return pen;
 }
 
-const Pen& Pens::DarkRed() {
+auto Pens::DarkRed() -> const Pen& {
     static const Pen pen(Colors::DarkRed, 1.0f);
     return pen;
 }
 
-const Pen& Pens::DarkBlue() {
+auto Pens::DarkBlue() -> const Pen& {
     static const Pen pen(Colors::DarkBlue, 1.0f);
     return pen;
 }
 
-const Pen& Pens::DarkGreen() {
+auto Pens::DarkGreen() -> const Pen& {
     static const Pen pen(Colors::DarkGreen, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Olive() {
+auto Pens::Olive() -> const Pen& {
     static const Pen pen(Colors::Olive, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Teal() {
+auto Pens::Teal() -> const Pen& {
     static const Pen pen(Colors::Teal, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Maroon() {
+auto Pens::Maroon() -> const Pen& {
     static const Pen pen(Colors::Maroon, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Coral() {
+auto Pens::Coral() -> const Pen& {
     static const Pen pen(Colors::Coral, 1.0f);
     return pen;
 }
 
-const Pen& Pens::Silver() {
+auto Pens::Silver() -> const Pen& {
     static const Pen pen(Colors::Silver, 1.0f);
     return pen;
 }

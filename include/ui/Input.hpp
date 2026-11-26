@@ -1,6 +1,8 @@
+// filepath: include/ui/Input.hpp
 /**
  * @file Input.hpp
- * @brief CPPUI 輸入分發、鍵盤滑鼠焦點與路由事件系統聚合標頭檔
+ * @brief Umbrella header for CPPUI input dispatch, keyboard/mouse focus, and routed events system.
+ *        CPPUI 輸入分發、鍵盤滑鼠焦點與路由事件系統聚合標頭檔。
  */
 
 #pragma once

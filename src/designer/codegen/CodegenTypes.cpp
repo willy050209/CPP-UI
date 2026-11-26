@@ -1,18 +1,23 @@
+// filepath: src/designer/codegen/CodegenTypes.cpp
 /**
  * @file CodegenTypes.cpp
- * @brief CPPUI Designer 程式碼生成型別、命名風格與 SourceMap 實作
+ * @brief Implementation of CodegenTypes SourceMap lookups, identifier formatting,
+ *        and NodeType-to-C++/DSL mappings.
+ *        CPPUI Designer 程式碼生成型別、命名風格與 SourceMap 實作。
  */
 
 #include "ui/designer/codegen/CodegenTypes.hpp"
-#include <cctype>
 #include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
 
 namespace cppui {
 namespace designer {
 namespace codegen {
 
-void SourceMap::RegisterSymbol(const SymbolInfo& info) {
-    size_t idx = m_symbols.size();
+auto SourceMap::RegisterSymbol(const SymbolInfo& info) -> void {
+    const std::size_t idx = m_symbols.size();
     m_symbols.push_back(info);
     if (!info.nodeUuid.empty()) {
         m_uuidIndex[info.nodeUuid] = idx;
@@ -25,71 +30,75 @@ void SourceMap::RegisterSymbol(const SymbolInfo& info) {
     }
 }
 
-compat::optional<SymbolInfo> SourceMap::FindByNodeUuid(compat::string_view uuid) const {
-    std::string key(uuid.data(), uuid.size());
-    auto it = m_uuidIndex.find(key);
+auto SourceMap::FindByNodeUuid(const compat::string_view uuid) const -> compat::optional<SymbolInfo> {
+    const std::string key(uuid.data(), uuid.size());
+    const auto it = m_uuidIndex.find(key);
     if (it != m_uuidIndex.end() && it->second < m_symbols.size()) {
         return m_symbols[it->second];
     }
     return compat::nullopt;
 }
 
-compat::optional<SymbolInfo> SourceMap::FindByVariableName(compat::string_view name) const {
-    std::string key(name.data(), name.size());
-    auto itVar = m_varIndex.find(key);
+auto SourceMap::FindByVariableName(const compat::string_view name) const -> compat::optional<SymbolInfo> {
+    const std::string key(name.data(), name.size());
+    const auto itVar = m_varIndex.find(key);
     if (itVar != m_varIndex.end() && itVar->second < m_symbols.size()) {
         return m_symbols[itVar->second];
     }
-    auto itMember = m_memberIndex.find(key);
+    const auto itMember = m_memberIndex.find(key);
     if (itMember != m_memberIndex.end() && itMember->second < m_symbols.size()) {
         return m_symbols[itMember->second];
     }
     return compat::nullopt;
 }
 
-compat::optional<SymbolInfo> SourceMap::FindByLine(size_t line) const {
-    for (const auto& sym : m_symbols) {
-        if (sym.spanInDesignerHpp.startLine <= line && line <= sym.spanInDesignerHpp.endLine) {
-            return sym;
+auto SourceMap::FindByLine(const std::size_t line) const -> compat::optional<SymbolInfo> {
+    const auto it = compat::ranges::find_if(
+        m_symbols,
+        [line](const SymbolInfo& sym) noexcept -> bool {
+            return sym.spanInDesignerHpp.startLine <= line && line <= sym.spanInDesignerHpp.endLine;
         }
+    );
+    if (it != m_symbols.end()) {
+        return *it;
     }
     return compat::nullopt;
 }
 
-const std::vector<SymbolInfo>& SourceMap::GetAllSymbols() const noexcept {
+auto SourceMap::GetAllSymbols() const noexcept -> const std::vector<SymbolInfo>& {
     return m_symbols;
 }
 
-void SourceMap::Clear() noexcept {
+auto SourceMap::Clear() noexcept -> void {
     m_symbols.clear();
     m_uuidIndex.clear();
     m_varIndex.clear();
     m_memberIndex.clear();
 }
 
-std::string FormatIdentifier(compat::string_view rawName, NamingStyle style) {
+auto FormatIdentifier(const compat::string_view rawName, const NamingStyle style) -> std::string {
     if (rawName.empty()) {
         return "";
     }
 
     std::string str(rawName.data(), rawName.size());
-    // 去除常見前綴 m_ 或 m
+    // Strip common "m_" member prefix / 去除常見前綴 m_
     if (str.rfind("m_", 0) == 0 && str.size() > 2) {
         str = str.substr(2);
     }
 
-    // 分詞分析 (按底線或大寫字母切分)
+    // Tokenize words by separators or CamelCase transitions / 分詞分析 (按底線或大寫字母切分)
     std::vector<std::string> words;
     std::string currentWord;
-    for (size_t i = 0; i < str.size(); ++i) {
-        char ch = str[i];
+    for (std::size_t i = 0; i < str.size(); ++i) {
+        const char ch = str[i];
         if (ch == '_' || ch == '-' || ch == ' ') {
             if (!currentWord.empty()) {
                 words.push_back(currentWord);
                 currentWord.clear();
             }
-        } else if (std::isupper(static_cast<unsigned char>(ch))) {
-            if (!currentWord.empty() && (i + 1 < str.size() && std::islower(static_cast<unsigned char>(str[i + 1])))) {
+        } else if (std::isupper(static_cast<std::uint8_t>(ch))) {
+            if (!currentWord.empty() && (i + 1 < str.size() && std::islower(static_cast<std::uint8_t>(str[i + 1])))) {
                 words.push_back(currentWord);
                 currentWord.clear();
             }
@@ -109,15 +118,17 @@ std::string FormatIdentifier(compat::string_view rawName, NamingStyle style) {
     switch (style) {
         case NamingStyle::CamelCase: {
             std::string result;
-            for (size_t i = 0; i < words.size(); ++i) {
+            for (std::size_t i = 0; i < words.size(); ++i) {
                 std::string w = words[i];
                 if (i == 0) {
-                    for (char& c : w) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    for (char& c : w) {
+                        c = static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
+                    }
                 } else {
                     if (!w.empty()) {
-                        w[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(w[0])));
-                        for (size_t j = 1; j < w.size(); ++j) {
-                            w[j] = static_cast<char>(std::tolower(static_cast<unsigned char>(w[j])));
+                        w[0] = static_cast<char>(std::toupper(static_cast<std::uint8_t>(w[0])));
+                        for (std::size_t j = 1; j < w.size(); ++j) {
+                            w[j] = static_cast<char>(std::tolower(static_cast<std::uint8_t>(w[j])));
                         }
                     }
                 }
@@ -129,9 +140,9 @@ std::string FormatIdentifier(compat::string_view rawName, NamingStyle style) {
             std::string result;
             for (auto& w : words) {
                 if (!w.empty()) {
-                    w[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(w[0])));
-                    for (size_t j = 1; j < w.size(); ++j) {
-                        w[j] = static_cast<char>(std::tolower(static_cast<unsigned char>(w[j])));
+                    w[0] = static_cast<char>(std::toupper(static_cast<std::uint8_t>(w[0])));
+                    for (std::size_t j = 1; j < w.size(); ++j) {
+                        w[j] = static_cast<char>(std::tolower(static_cast<std::uint8_t>(w[j])));
                     }
                 }
                 result += w;
@@ -140,10 +151,12 @@ std::string FormatIdentifier(compat::string_view rawName, NamingStyle style) {
         }
         case NamingStyle::SnakeCase: {
             std::string result;
-            for (size_t i = 0; i < words.size(); ++i) {
+            for (std::size_t i = 0; i < words.size(); ++i) {
                 if (i > 0) result += '_';
                 std::string w = words[i];
-                for (char& c : w) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                for (char& c : w) {
+                    c = static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
+                }
                 result += w;
             }
             return result;
@@ -155,7 +168,7 @@ std::string FormatIdentifier(compat::string_view rawName, NamingStyle style) {
     return str;
 }
 
-std::string GetWidgetCppType(NodeType type) {
+auto GetWidgetCppType(const NodeType type) -> std::string {
     switch (type) {
         case NodeType::Canvas:                 return "cppui::layout::Canvas";
         case NodeType::StackPanel:             return "cppui::layout::StackPanel";
@@ -185,10 +198,10 @@ std::string GetWidgetCppType(NodeType type) {
     }
 }
 
-std::string GetWidgetDslFactory(NodeType type) {
+auto GetWidgetDslFactory(const NodeType type) -> std::string {
     switch (type) {
         case NodeType::Canvas:                 return "Canvas";
-        case NodeType::StackPanel:             return "VStack"; // 預設 VStack，依 Orientation 可變更為 HStack
+        case NodeType::StackPanel:             return "VStack"; // Defaults to VStack; HStack when Orientation is Horizontal / 預設 VStack，依 Orientation 可變更為 HStack
         case NodeType::VirtualizingStackPanel: return "VirtualizingStackPanel";
         case NodeType::Grid:                   return "Grid";
         case NodeType::Border:                 return "Border";

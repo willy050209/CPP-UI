@@ -1,15 +1,18 @@
-/*
- * File: ScrollViewer.cpp
- * Purpose: Implements ScrollViewer control with viewport scrolling, pointer interaction,
- *          wheel scrolling, and theme-adaptive scrollbars.
+// filepath: src/controls/ScrollViewer.cpp
+/**
+ * @file ScrollViewer.cpp
+ * @brief Implements ScrollViewer control with viewport scrolling, pointer thumb dragging, wheel scrolling, and theme-adaptive scrollbars.
+ *        實作 ScrollViewer 滾動容器控制項，包含視區滾動、滑鼠滾輪、滑塊拖曳互動與主題自適應卷軸繪製。
  */
 
 #include "ui/controls/ScrollViewer.hpp"
-#include <algorithm>
-#include <cmath>
-#include <limits>
 #include "ui/input/InputManager.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <utility>
 
 namespace cppui {
 namespace controls {
@@ -20,28 +23,32 @@ ScrollViewer::ScrollViewer() : ContentControl() {
 }
 
 ScrollViewer::ScrollViewer(std::shared_ptr<core::UIElement> content)
-    : ContentControl(content) {
+    : ContentControl(std::move(content)) {
     SetClipToBounds(true);
     InitializeHandlers();
 }
 
-void ScrollViewer::InitializeHandlers() {
-    OnPointerWheel([this](input::PointerEventArgs& e) {
-        int32_t deltaY = e.GetWheelDeltaY();
+auto ScrollViewer::InitializeHandlers() -> void {
+    OnPointerWheel([this](input::PointerEventArgs& e) -> void {
+        const std::int32_t deltaY = e.GetWheelDeltaY();
         if (deltaY != 0 && m_extentHeight > m_viewportHeight) {
-            float deltaSteps = static_cast<float>(deltaY) / 120.0f;
+            const float deltaSteps = static_cast<float>(deltaY) / 120.0f;
             SetVerticalOffset(m_verticalOffset - deltaSteps * m_scrollStep);
             e.SetHandled(true);
         }
     });
 
-    OnPointerPressed([this](input::PointerEventArgs& e) {
-        if (!m_enabled || !e.IsLeftButton()) return;
-        if (m_extentHeight <= m_viewportHeight) return;
+    OnPointerPressed([this](input::PointerEventArgs& e) -> void {
+        if (!m_enabled || !e.IsLeftButton()) {
+            return;
+        }
+        if (m_extentHeight <= m_viewportHeight) {
+            return;
+        }
 
-        core::Point pos = e.GetPosition(this);
-        core::Rect thumbRect = GetThumbRect();
-        core::Rect trackRect = GetTrackRect();
+        const core::Point pos = e.GetPosition(this);
+        const core::Rect thumbRect = GetThumbRect();
+        const core::Rect trackRect = GetTrackRect();
 
         if (thumbRect.Contains(pos)) {
             m_isDraggingThumb = true;
@@ -60,21 +67,23 @@ void ScrollViewer::InitializeHandlers() {
         }
     });
 
-    OnPointerMoved([this](input::PointerEventArgs& e) {
-        if (!m_enabled) return;
-        core::Point pos = e.GetPosition(this);
+    OnPointerMoved([this](input::PointerEventArgs& e) -> void {
+        if (!m_enabled) {
+            return;
+        }
+        const core::Point pos = e.GetPosition(this);
         if (m_isDraggingThumb) {
-            float deltaY = pos.y - m_dragStartMouseY;
-            float thumbH = GetThumbRect().height;
-            float trackScrollable = m_viewportHeight - thumbH;
-            float maxScroll = m_extentHeight - m_viewportHeight;
+            const float deltaY = pos.y - m_dragStartMouseY;
+            const float thumbH = GetThumbRect().height;
+            const float trackScrollable = m_viewportHeight - thumbH;
+            const float maxScroll = m_extentHeight - m_viewportHeight;
             if (trackScrollable > 0.0f && maxScroll > 0.0f) {
-                float offsetDelta = (deltaY / trackScrollable) * maxScroll;
+                const float offsetDelta = (deltaY / trackScrollable) * maxScroll;
                 SetVerticalOffset(m_dragStartOffset + offsetDelta);
             }
             e.SetHandled(true);
         } else {
-            bool wasHovered = m_isThumbHovered;
+            const bool wasHovered = m_isThumbHovered;
             m_isThumbHovered = GetThumbRect().Contains(pos);
             if (wasHovered != m_isThumbHovered) {
                 InvalidateVisual();
@@ -82,7 +91,7 @@ void ScrollViewer::InitializeHandlers() {
         }
     });
 
-    OnPointerReleased([this](input::PointerEventArgs& e) {
+    OnPointerReleased([this](input::PointerEventArgs& e) -> void {
         if (m_isDraggingThumb) {
             m_isDraggingThumb = false;
             input::InputManager::Get().ReleasePointerCapture(this);
@@ -91,7 +100,7 @@ void ScrollViewer::InitializeHandlers() {
         }
     });
 
-    OnPointerExited([this](input::PointerEventArgs&) {
+    OnPointerExited([this](input::PointerEventArgs&) -> void {
         if (m_isThumbHovered && !m_isDraggingThumb) {
             m_isThumbHovered = false;
             InvalidateVisual();
@@ -99,9 +108,9 @@ void ScrollViewer::InitializeHandlers() {
     });
 }
 
-void ScrollViewer::SetVerticalOffset(float offset) {
-    float maxOffset = (std::max)(0.0f, m_extentHeight - m_viewportHeight);
-    float clamped = compat::clamp(offset, 0.0f, maxOffset);
+auto ScrollViewer::SetVerticalOffset(const float offset) -> void {
+    const float maxOffset = (std::max)(0.0f, m_extentHeight - m_viewportHeight);
+    const float clamped = compat::clamp(offset, 0.0f, maxOffset);
     if (std::abs(m_verticalOffset - clamped) > 0.001f) {
         m_verticalOffset = clamped;
         InvalidateArrange();
@@ -109,9 +118,9 @@ void ScrollViewer::SetVerticalOffset(float offset) {
     }
 }
 
-void ScrollViewer::SetHorizontalOffset(float offset) {
-    float maxOffset = (std::max)(0.0f, m_extentWidth - m_viewportWidth);
-    float clamped = compat::clamp(offset, 0.0f, maxOffset);
+auto ScrollViewer::SetHorizontalOffset(const float offset) -> void {
+    const float maxOffset = (std::max)(0.0f, m_extentWidth - m_viewportWidth);
+    const float clamped = compat::clamp(offset, 0.0f, maxOffset);
     if (std::abs(m_horizontalOffset - clamped) > 0.001f) {
         m_horizontalOffset = clamped;
         InvalidateArrange();
@@ -119,45 +128,45 @@ void ScrollViewer::SetHorizontalOffset(float offset) {
     }
 }
 
-void ScrollViewer::SetScrollStep(float step) noexcept {
+auto ScrollViewer::SetScrollStep(const float step) noexcept -> void {
     m_scrollStep = (std::max)(1.0f, step);
 }
 
-void ScrollViewer::SetScrollBarWidth(float width) noexcept {
+auto ScrollViewer::SetScrollBarWidth(const float width) noexcept -> void {
     m_scrollBarWidth = (std::max)(4.0f, width);
     InvalidateArrange();
     InvalidateVisual();
 }
 
-void ScrollViewer::ScrollToHome() {
+auto ScrollViewer::ScrollToHome() -> void {
     SetVerticalOffset(0.0f);
 }
 
-void ScrollViewer::ScrollToEnd() {
+auto ScrollViewer::ScrollToEnd() -> void {
     SetVerticalOffset(m_extentHeight);
 }
 
-void ScrollViewer::LineUp() {
+auto ScrollViewer::LineUp() -> void {
     SetVerticalOffset(m_verticalOffset - m_scrollStep);
 }
 
-void ScrollViewer::LineDown() {
+auto ScrollViewer::LineDown() -> void {
     SetVerticalOffset(m_verticalOffset + m_scrollStep);
 }
 
-void ScrollViewer::PageUp() {
+auto ScrollViewer::PageUp() -> void {
     SetVerticalOffset(m_verticalOffset - m_viewportHeight);
 }
 
-void ScrollViewer::PageDown() {
+auto ScrollViewer::PageDown() -> void {
     SetVerticalOffset(m_verticalOffset + m_viewportHeight);
 }
 
-core::Size ScrollViewer::MeasureOverride(core::Size availableSize) {
+auto ScrollViewer::MeasureOverride(const core::Size availableSize) -> core::Size {
     if (m_content) {
-        core::Size unconstrainedSize(availableSize.width, 10000000.0f);
+        const core::Size unconstrainedSize(availableSize.width, 10000000.0f);
         m_content->Measure(unconstrainedSize);
-        core::Size contentDesired = m_content->GetDesiredSize();
+        const core::Size contentDesired = m_content->GetDesiredSize();
         m_extentWidth = contentDesired.width;
         m_extentHeight = contentDesired.height;
     } else {
@@ -165,46 +174,46 @@ core::Size ScrollViewer::MeasureOverride(core::Size availableSize) {
         m_extentHeight = 0.0f;
     }
 
-    float w = (m_width >= 0.0f) ? m_width : (std::min)(availableSize.width, m_extentWidth);
-    float h = (m_height >= 0.0f) ? m_height : (std::min)(availableSize.height, m_extentHeight);
+    const float w = (m_width >= 0.0f) ? m_width : (std::min)(availableSize.width, m_extentWidth);
+    const float h = (m_height >= 0.0f) ? m_height : (std::min)(availableSize.height, m_extentHeight);
     return core::Size(w, h);
 }
 
-void ScrollViewer::ArrangeOverride(core::Size finalSize) {
+auto ScrollViewer::ArrangeOverride(const core::Size finalSize) -> void {
     m_viewportWidth = finalSize.width;
     m_viewportHeight = finalSize.height;
 
-    float maxOffsetY = (std::max)(0.0f, m_extentHeight - m_viewportHeight);
+    const float maxOffsetY = (std::max)(0.0f, m_extentHeight - m_viewportHeight);
     m_verticalOffset = compat::clamp(m_verticalOffset, 0.0f, maxOffsetY);
 
-    float maxOffsetX = (std::max)(0.0f, m_extentWidth - m_viewportWidth);
+    const float maxOffsetX = (std::max)(0.0f, m_extentWidth - m_viewportWidth);
     m_horizontalOffset = compat::clamp(m_horizontalOffset, 0.0f, maxOffsetX);
 
     if (m_content) {
-        bool needsScrollbar = (m_extentHeight > m_viewportHeight);
-        float baseW = needsScrollbar
+        const bool needsScrollbar = (m_extentHeight > m_viewportHeight);
+        const float baseW = needsScrollbar
             ? (std::max)(0.0f, finalSize.width - m_scrollBarWidth)
             : finalSize.width;
-        float contentW = (std::max)(m_extentWidth, baseW);
-        float contentH = (std::max)(m_extentHeight, finalSize.height);
+        const float contentW = (std::max)(m_extentWidth, baseW);
+        const float contentH = (std::max)(m_extentHeight, finalSize.height);
 
         m_content->Arrange(core::Rect(-m_horizontalOffset, -m_verticalOffset, contentW, contentH));
     }
 }
 
-core::Rect ScrollViewer::GetTrackRect() const noexcept {
+auto ScrollViewer::GetTrackRect() const noexcept -> core::Rect {
     return core::Rect(m_viewportWidth - m_scrollBarWidth, 0.0f, m_scrollBarWidth, m_viewportHeight);
 }
 
-core::Rect ScrollViewer::GetThumbRect() const noexcept {
-    float maxOffset = (std::max)(0.0f, m_extentHeight - m_viewportHeight);
+auto ScrollViewer::GetThumbRect() const noexcept -> core::Rect {
+    const float maxOffset = (std::max)(0.0f, m_extentHeight - m_viewportHeight);
     if (maxOffset <= 0.0f || m_viewportHeight <= 0.0f) {
         return core::Rect(0.0f, 0.0f, 0.0f, 0.0f);
     }
 
-    float thumbH = (std::max)(24.0f, m_viewportHeight * (m_viewportHeight / m_extentHeight));
-    float trackScrollable = m_viewportHeight - thumbH;
-    float thumbY = (trackScrollable > 0.0f && maxOffset > 0.0f)
+    const float thumbH = (std::max)(24.0f, m_viewportHeight * (m_viewportHeight / m_extentHeight));
+    const float trackScrollable = m_viewportHeight - thumbH;
+    const float thumbY = (trackScrollable > 0.0f && maxOffset > 0.0f)
         ? (m_verticalOffset / maxOffset) * trackScrollable
         : 0.0f;
 
@@ -216,37 +225,37 @@ core::Rect ScrollViewer::GetThumbRect() const noexcept {
     );
 }
 
-void ScrollViewer::OnRender(rendering::DrawingContext& dc) {
+auto ScrollViewer::OnRender(rendering::DrawingContext& dc) -> void {
     ContentControl::OnRender(dc);
 }
 
-void ScrollViewer::OnPostRender(rendering::DrawingContext& dc) {
-    bool showV = false;
-    if (m_verticalScrollBarVisibility == ScrollBarVisibility::Visible) {
-        showV = true;
-    } else if (m_verticalScrollBarVisibility == ScrollBarVisibility::Auto) {
-        showV = (m_extentHeight > m_viewportHeight && m_viewportHeight > 0.0f);
-    }
+auto ScrollViewer::OnPostRender(rendering::DrawingContext& dc) -> void {
+    const bool showV = (m_verticalScrollBarVisibility == ScrollBarVisibility::Visible)
+        || (m_verticalScrollBarVisibility == ScrollBarVisibility::Auto
+            && m_extentHeight > m_viewportHeight && m_viewportHeight > 0.0f);
 
     if (showV && m_viewportHeight > 0.0f) {
+        // Draw vertical scrollbar track
         // 繪製卷軸軌道
         dc.DrawRectangle(GetTrackRect(), m_trackColor);
 
+        // Draw vertical scrollbar thumb
         // 繪製卷軸滑塊
-        core::Color thumbClr = m_isDraggingThumb
+        const core::Color thumbClr = m_isDraggingThumb
             ? m_thumbPressedColor
             : (m_isThumbHovered ? m_thumbHoverColor : m_thumbColor);
 
-        core::Rect thumbRect = GetThumbRect();
-        float radius = (std::min)(thumbRect.width, thumbRect.height) * 0.5f;
+        const core::Rect thumbRect = GetThumbRect();
+        const float radius = (std::min)(thumbRect.width, thumbRect.height) * 0.5f;
         dc.DrawRoundedRectangle(thumbRect, radius, thumbClr);
     }
 }
 
-void ScrollViewer::ApplyTheme(const theme::Theme& theme) {
+auto ScrollViewer::ApplyTheme(const theme::Theme& theme) -> void {
     ContentControl::ApplyTheme(theme);
     const auto& colors = theme.Colors();
 
+    // Adapt scrollbar colors according to light/dark theme mode
     // 依據主題明暗模式微調卷軸色彩
     if (theme.GetMode() == theme::ThemeMode::Dark) {
         m_trackColor        = core::Color(25, 28, 38, 140);

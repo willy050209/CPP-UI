@@ -1,9 +1,12 @@
-/*
- * File: SkiaRenderContext.cpp
- * Purpose: Implements the Skia 2D graphics rendering context with software fallback.
+// filepath: src/rendering/backend/SkiaRenderContext.cpp
+/**
+ * @file SkiaRenderContext.cpp
+ * @brief Implements the Skia 2D graphics rendering context with automatic software fallback.
+ *        實作 Skia 2D 向量繪圖渲染上下文，並支援自動軟體渲染回退機制。
  */
 
 #include "SkiaRenderContext.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
@@ -11,19 +14,20 @@ namespace cppui {
 namespace rendering {
 
 SkiaRenderContext::SkiaRenderContext() = default;
+
 SkiaRenderContext::~SkiaRenderContext() {
     Destroy();
 }
 
-bool SkiaRenderContext::Init(void* nativeWindowHandle, uint32_t width, uint32_t height) {
+auto SkiaRenderContext::Init(void* nativeWindowHandle, const std::uint32_t width, const std::uint32_t height) -> bool {
     m_nativeWindowHandle = nativeWindowHandle;
     m_width = width;
     m_height = height;
 
 #if defined(CPPUI_HAS_SKIA) && CPPUI_HAS_SKIA
-    SkImageInfo info = SkImageInfo::Make(
-        static_cast<int32_t>(width > 0 ? width : 1),
-        static_cast<int32_t>(height > 0 ? height : 1),
+    const SkImageInfo info = SkImageInfo::Make(
+        static_cast<std::int32_t>(width > 0 ? width : 1),
+        static_cast<std::int32_t>(height > 0 ? height : 1),
         kBGRA_8888_SkColorType,
         kPremul_SkAlphaType
     );
@@ -40,16 +44,18 @@ bool SkiaRenderContext::Init(void* nativeWindowHandle, uint32_t width, uint32_t 
     return m_fallbackContext.Init(nativeWindowHandle, width, height);
 }
 
-void SkiaRenderContext::Resize(uint32_t width, uint32_t height) {
-    if (m_width == width && m_height == height) return;
+auto SkiaRenderContext::Resize(const std::uint32_t width, const std::uint32_t height) -> void {
+    if (m_width == width && m_height == height) {
+        return;
+    }
     m_width = width;
     m_height = height;
 
 #if defined(CPPUI_HAS_SKIA) && CPPUI_HAS_SKIA
     if (m_useSkia) {
-        SkImageInfo info = SkImageInfo::Make(
-            static_cast<int32_t>(width > 0 ? width : 1),
-            static_cast<int32_t>(height > 0 ? height : 1),
+        const SkImageInfo info = SkImageInfo::Make(
+            static_cast<std::int32_t>(width > 0 ? width : 1),
+            static_cast<std::int32_t>(height > 0 ? height : 1),
             kBGRA_8888_SkColorType,
             kPremul_SkAlphaType
         );
@@ -63,7 +69,7 @@ void SkiaRenderContext::Resize(uint32_t width, uint32_t height) {
     m_fallbackContext.Resize(width, height);
 }
 
-IRenderTarget* SkiaRenderContext::BeginFrame() {
+auto SkiaRenderContext::BeginFrame() -> IRenderTarget* {
 #if defined(CPPUI_HAS_SKIA) && CPPUI_HAS_SKIA
     if (m_useSkia && m_skiaTarget) {
         return m_skiaTarget.get();
@@ -72,16 +78,16 @@ IRenderTarget* SkiaRenderContext::BeginFrame() {
     return m_fallbackContext.BeginFrame();
 }
 
-void SkiaRenderContext::EndFrame() {
+auto SkiaRenderContext::EndFrame() -> void {
 #if defined(CPPUI_HAS_SKIA) && CPPUI_HAS_SKIA
     if (m_useSkia && m_skiaTarget) {
         m_skiaTarget->SyncPixels();
-        auto* fbTarget = m_fallbackContext.BeginFrame();
+        IRenderTarget* const fbTarget = m_fallbackContext.BeginFrame();
         if (fbTarget && fbTarget->GetPixelBuffer() && m_skiaTarget->GetPixelBuffer()) {
             std::memcpy(
                 fbTarget->GetPixelBuffer(),
                 m_skiaTarget->GetPixelBuffer(),
-                static_cast<size_t>(m_width) * m_height * sizeof(uint32_t)
+                static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height) * sizeof(std::uint32_t)
             );
         }
         m_fallbackContext.EndFrame();
@@ -91,7 +97,7 @@ void SkiaRenderContext::EndFrame() {
     m_fallbackContext.EndFrame();
 }
 
-void SkiaRenderContext::Destroy() {
+auto SkiaRenderContext::Destroy() -> void {
 #if defined(CPPUI_HAS_SKIA) && CPPUI_HAS_SKIA
     m_skiaTarget.reset();
     m_surface.reset();

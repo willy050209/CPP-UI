@@ -1,9 +1,12 @@
+// filepath: src/designer/ast/FormDocumentNode.cpp
 /**
  * @file FormDocumentNode.cpp
- * @brief FormDocumentNode 實作與反應式信號封裝
+ * @brief Implementation of FormDocumentNode and reactive signal change bus encapsulation.
+ *        FormDocumentNode 實作與反應式信號封裝。
  */
 
 #include "ui/designer/ast/FormDocumentNode.hpp"
+#include <utility>
 
 namespace cppui {
 namespace designer {
@@ -31,88 +34,88 @@ FormDocumentNode::~FormDocumentNode() = default;
 
 FormDocumentNode::FormDocumentNode(FormDocumentNode&& other) noexcept = default;
 
-FormDocumentNode& FormDocumentNode::operator=(FormDocumentNode&& other) noexcept = default;
+auto FormDocumentNode::operator=(FormDocumentNode&& other) noexcept -> FormDocumentNode& = default;
 
-const FormSettings& FormDocumentNode::GetSettings() const noexcept {
+auto FormDocumentNode::GetSettings() const noexcept -> const FormSettings& {
     return m_impl->m_settings;
 }
 
-void FormDocumentNode::SetSettings(FormSettings settings) {
+auto FormDocumentNode::SetSettings(FormSettings settings) -> void {
     if (m_impl->m_settings != settings) {
         FormSettings old = m_impl->m_settings;
         m_impl->m_settings = settings;
-        m_impl->m_settingsChanged.Notify({ old, std::move(settings) });
+        m_impl->m_settingsChanged.Notify({ std::move(old), std::move(settings) });
     }
 }
 
-WidgetNode* FormDocumentNode::GetRoot() noexcept {
+auto FormDocumentNode::GetRoot() noexcept -> WidgetNode* {
     return m_impl->m_root.get();
 }
 
-const WidgetNode* FormDocumentNode::GetRoot() const noexcept {
+auto FormDocumentNode::GetRoot() const noexcept -> const WidgetNode* {
     return m_impl->m_root.get();
 }
 
-void FormDocumentNode::SetRoot(std::unique_ptr<WidgetNode> root) {
+auto FormDocumentNode::SetRoot(std::unique_ptr<WidgetNode> root) -> void {
     if (root) {
         root->SetParent(nullptr);
     }
     m_impl->m_root = std::move(root);
 }
 
-std::unique_ptr<WidgetNode> FormDocumentNode::TakeRoot() noexcept {
+auto FormDocumentNode::TakeRoot() noexcept -> std::unique_ptr<WidgetNode> {
     return std::move(m_impl->m_root);
 }
 
-WidgetNode* FormDocumentNode::FindByUuid(compat::string_view uuid) noexcept {
+auto FormDocumentNode::FindByUuid(const compat::string_view uuid) noexcept -> WidgetNode* {
     if (m_impl->m_root) {
         return m_impl->m_root->FindByUuid(uuid);
     }
     return nullptr;
 }
 
-const WidgetNode* FormDocumentNode::FindByUuid(compat::string_view uuid) const noexcept {
+auto FormDocumentNode::FindByUuid(const compat::string_view uuid) const noexcept -> const WidgetNode* {
     if (m_impl->m_root) {
         return m_impl->m_root->FindByUuid(uuid);
     }
     return nullptr;
 }
 
-WidgetNode* FormDocumentNode::FindByName(compat::string_view name) noexcept {
+auto FormDocumentNode::FindByName(const compat::string_view name) noexcept -> WidgetNode* {
     if (m_impl->m_root) {
         return m_impl->m_root->FindByName(name);
     }
     return nullptr;
 }
 
-const WidgetNode* FormDocumentNode::FindByName(compat::string_view name) const noexcept {
+auto FormDocumentNode::FindByName(const compat::string_view name) const noexcept -> const WidgetNode* {
     if (m_impl->m_root) {
         return m_impl->m_root->FindByName(name);
     }
     return nullptr;
 }
 
-DesignerEvent<NodeAddedPayload>& FormDocumentNode::NodeAddedSignal() noexcept {
+auto FormDocumentNode::NodeAddedSignal() noexcept -> DesignerEvent<NodeAddedPayload>& {
     return m_impl->m_nodeAdded;
 }
 
-DesignerEvent<NodeRemovedPayload>& FormDocumentNode::NodeRemovedSignal() noexcept {
+auto FormDocumentNode::NodeRemovedSignal() noexcept -> DesignerEvent<NodeRemovedPayload>& {
     return m_impl->m_nodeRemoved;
 }
 
-DesignerEvent<NodeMovedPayload>& FormDocumentNode::NodeMovedSignal() noexcept {
+auto FormDocumentNode::NodeMovedSignal() noexcept -> DesignerEvent<NodeMovedPayload>& {
     return m_impl->m_nodeMoved;
 }
 
-DesignerEvent<PropertyChangedPayload>& FormDocumentNode::PropertyChangedSignal() noexcept {
+auto FormDocumentNode::PropertyChangedSignal() noexcept -> DesignerEvent<PropertyChangedPayload>& {
     return m_impl->m_propertyChanged;
 }
 
-DesignerEvent<FormSettingsChangedPayload>& FormDocumentNode::SettingsChangedSignal() noexcept {
+auto FormDocumentNode::SettingsChangedSignal() noexcept -> DesignerEvent<FormSettingsChangedPayload>& {
     return m_impl->m_settingsChanged;
 }
 
-std::unique_ptr<FormDocumentNode> FormDocumentNode::Clone(bool generateNewUuids) const {
+auto FormDocumentNode::Clone(const bool generateNewUuids) const -> std::unique_ptr<FormDocumentNode> {
     auto cloneDoc = std::make_unique<FormDocumentNode>(m_impl->m_settings);
     if (m_impl->m_root) {
         cloneDoc->SetRoot(m_impl->m_root->Clone(generateNewUuids));

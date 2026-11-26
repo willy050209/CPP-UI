@@ -1,6 +1,8 @@
+// filepath: src/graphics/Brushes.cpp
 /**
  * @file Brushes.cpp
- * @brief GDI+ 對標之常用標準純色畫刷集合 (Stock Brushes) 實作
+ * @brief Implementation of the GDI+-aligned stock solid brush collection (Brushes).
+ *        GDI+ 對標之常用標準純色畫刷集合 (Stock Brushes) 實作。
  */
 
 #include "ui/graphics/Brushes.hpp"
@@ -9,142 +11,142 @@
 namespace cppui {
 namespace graphics {
 
-const SolidBrush& Brushes::Transparent() {
+auto Brushes::Transparent() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Transparent);
     return brush;
 }
 
-const SolidBrush& Brushes::Black() {
+auto Brushes::Black() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Black);
     return brush;
 }
 
-const SolidBrush& Brushes::White() {
+auto Brushes::White() -> const SolidBrush& {
     static const SolidBrush brush(Colors::White);
     return brush;
 }
 
-const SolidBrush& Brushes::Red() {
+auto Brushes::Red() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Red);
     return brush;
 }
 
-const SolidBrush& Brushes::Green() {
+auto Brushes::Green() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Green);
     return brush;
 }
 
-const SolidBrush& Brushes::Blue() {
+auto Brushes::Blue() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Blue);
     return brush;
 }
 
-const SolidBrush& Brushes::Yellow() {
+auto Brushes::Yellow() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Yellow);
     return brush;
 }
 
-const SolidBrush& Brushes::Cyan() {
+auto Brushes::Cyan() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Cyan);
     return brush;
 }
 
-const SolidBrush& Brushes::Magenta() {
+auto Brushes::Magenta() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Magenta);
     return brush;
 }
 
-const SolidBrush& Brushes::Gray() {
+auto Brushes::Gray() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Gray);
     return brush;
 }
 
-const SolidBrush& Brushes::LightGray() {
+auto Brushes::LightGray() -> const SolidBrush& {
     static const SolidBrush brush(Colors::LightGray);
     return brush;
 }
 
-const SolidBrush& Brushes::DarkGray() {
+auto Brushes::DarkGray() -> const SolidBrush& {
     static const SolidBrush brush(Colors::DarkGray);
     return brush;
 }
 
-const SolidBrush& Brushes::Orange() {
+auto Brushes::Orange() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Orange);
     return brush;
 }
 
-const SolidBrush& Brushes::Purple() {
+auto Brushes::Purple() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Purple);
     return brush;
 }
 
-const SolidBrush& Brushes::Brown() {
+auto Brushes::Brown() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Brown);
     return brush;
 }
 
-const SolidBrush& Brushes::SteelBlue() {
+auto Brushes::SteelBlue() -> const SolidBrush& {
     static const SolidBrush brush(Colors::SteelBlue);
     return brush;
 }
 
-const SolidBrush& Brushes::Navy() {
+auto Brushes::Navy() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Navy);
     return brush;
 }
 
-const SolidBrush& Brushes::Gold() {
+auto Brushes::Gold() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Gold);
     return brush;
 }
 
-const SolidBrush& Brushes::Lime() {
+auto Brushes::Lime() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Lime);
     return brush;
 }
 
-const SolidBrush& Brushes::Pink() {
+auto Brushes::Pink() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Pink);
     return brush;
 }
 
-const SolidBrush& Brushes::DarkRed() {
+auto Brushes::DarkRed() -> const SolidBrush& {
     static const SolidBrush brush(Colors::DarkRed);
     return brush;
 }
 
-const SolidBrush& Brushes::DarkBlue() {
+auto Brushes::DarkBlue() -> const SolidBrush& {
     static const SolidBrush brush(Colors::DarkBlue);
     return brush;
 }
 
-const SolidBrush& Brushes::DarkGreen() {
+auto Brushes::DarkGreen() -> const SolidBrush& {
     static const SolidBrush brush(Colors::DarkGreen);
     return brush;
 }
 
-const SolidBrush& Brushes::Olive() {
+auto Brushes::Olive() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Olive);
     return brush;
 }
 
-const SolidBrush& Brushes::Teal() {
+auto Brushes::Teal() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Teal);
     return brush;
 }
 
-const SolidBrush& Brushes::Maroon() {
+auto Brushes::Maroon() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Maroon);
     return brush;
 }
 
-const SolidBrush& Brushes::Coral() {
+auto Brushes::Coral() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Coral);
     return brush;
 }
 
-const SolidBrush& Brushes::Silver() {
+auto Brushes::Silver() -> const SolidBrush& {
     static const SolidBrush brush(Colors::Silver);
     return brush;
 }

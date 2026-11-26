@@ -1,20 +1,48 @@
+// filepath: src/designer/surface/AdornerOverlay.cpp
 /**
  * @file AdornerOverlay.cpp
- * @brief 設計表面飾條層繪製器實作
+ * @brief Implementation of design surface adorner overlay rendering routines.
+ *        設計表面飾條層繪製器實作。
  */
 
 #include "ui/designer/surface/AdornerOverlay.hpp"
+#include <algorithm>
+#include <array>
+#include <ranges>
 
 namespace cppui {
 namespace designer {
 namespace surface {
 
-void AdornerOverlay::RenderGrid(
+namespace {
+
+// Draws a four-edge rectangle outline onto the drawing context
+// 於繪圖上下文繪製四邊矩形輪廓線
+auto DrawRectOutline(
+    rendering::DrawingContext& dc,
+    const core::Rect& rect,
+    const core::Color color,
+    const float strokeWidth
+) -> void {
+    const float left = rect.x;
+    const float top = rect.y;
+    const float right = rect.x + rect.width;
+    const float bottom = rect.y + rect.height;
+
+    dc.DrawLine(core::Point(left, top), core::Point(right, top), color, strokeWidth);
+    dc.DrawLine(core::Point(right, top), core::Point(right, bottom), color, strokeWidth);
+    dc.DrawLine(core::Point(right, bottom), core::Point(left, bottom), color, strokeWidth);
+    dc.DrawLine(core::Point(left, bottom), core::Point(left, top), color, strokeWidth);
+}
+
+} // anonymous namespace
+
+auto AdornerOverlay::RenderGrid(
     rendering::DrawingContext& dc,
     const core::Size& surfaceSize,
-    float gridSize,
-    core::Color gridColor
-) {
+    const float gridSize,
+    const core::Color gridColor
+) -> void {
     if (gridSize <= 2.0f || gridColor.a == 0) {
         return;
     }
@@ -26,35 +54,27 @@ void AdornerOverlay::RenderGrid(
     }
 }
 
-void AdornerOverlay::RenderSelection(
+auto AdornerOverlay::RenderSelection(
     rendering::DrawingContext& dc,
     const core::Rect& bounds,
     const SurfaceOptions& options,
-    bool showHandles
-) {
+    const bool showHandles
+) -> void {
     if (bounds.IsEmpty()) {
         return;
     }
 
-    // 1. 半透明填充背景
+    // 1. Translucent selection fill / 半透明填充背景
     if (options.selectionFillColor.a > 0) {
         dc.DrawRectangle(bounds, options.selectionFillColor);
     }
 
-    // 2. 邊框四邊線條
-    float left = bounds.x;
-    float top = bounds.y;
-    float right = bounds.x + bounds.width;
-    float bottom = bounds.y + bounds.height;
+    // 2. Selection border outline / 邊框四邊線條
+    DrawRectOutline(dc, bounds, options.selectionBorderColor, 1.5f);
 
-    dc.DrawLine(core::Point(left, top), core::Point(right, top), options.selectionBorderColor, 1.5f);
-    dc.DrawLine(core::Point(right, top), core::Point(right, bottom), options.selectionBorderColor, 1.5f);
-    dc.DrawLine(core::Point(right, bottom), core::Point(left, bottom), options.selectionBorderColor, 1.5f);
-    dc.DrawLine(core::Point(left, bottom), core::Point(left, top), options.selectionBorderColor, 1.5f);
-
-    // 3. 八向控制點方塊
+    // 3. Eight-way resize handle squares / 八向控制點方塊
     if (showHandles) {
-        const HandleType handles[] = {
+        constexpr std::array<HandleType, 8> handles = {
             HandleType::TopLeft,
             HandleType::TopCenter,
             HandleType::TopRight,
@@ -65,27 +85,18 @@ void AdornerOverlay::RenderSelection(
             HandleType::BottomRight
         };
 
-        for (HandleType h : handles) {
-            core::Rect hr = GetHandleRect(bounds, h, options.handleSize);
+        std::ranges::for_each(handles, [&](const HandleType h) -> void {
+            const core::Rect hr = GetHandleRect(bounds, h, options.handleSize);
             dc.DrawRectangle(hr, options.handleColor);
-
-            float hl = hr.x;
-            float ht = hr.y;
-            float hrgt = hr.x + hr.width;
-            float hb = hr.y + hr.height;
-
-            dc.DrawLine(core::Point(hl, ht), core::Point(hrgt, ht), options.handleBorderColor, 1.0f);
-            dc.DrawLine(core::Point(hrgt, ht), core::Point(hrgt, hb), options.handleBorderColor, 1.0f);
-            dc.DrawLine(core::Point(hrgt, hb), core::Point(hl, hb), options.handleBorderColor, 1.0f);
-            dc.DrawLine(core::Point(hl, hb), core::Point(hl, ht), options.handleBorderColor, 1.0f);
-        }
+            DrawRectOutline(dc, hr, options.handleBorderColor, 1.0f);
+        });
     }
 }
 
-void AdornerOverlay::RenderSnapGuides(
+auto AdornerOverlay::RenderSnapGuides(
     rendering::DrawingContext& dc,
-    compat::span<const SnapLine> guides
-) {
+    const compat::span<const SnapLine> guides
+) -> void {
     for (const auto& g : guides) {
         if (g.orientation == SnapOrientation::Vertical) {
             dc.DrawLine(core::Point(g.position, g.start), core::Point(g.position, g.end), g.color, 1.0f);
@@ -95,12 +106,12 @@ void AdornerOverlay::RenderSnapGuides(
     }
 }
 
-void AdornerOverlay::RenderRubberBand(
+auto AdornerOverlay::RenderRubberBand(
     rendering::DrawingContext& dc,
     const core::Rect& rect,
-    core::Color borderColor,
-    core::Color fillColor
-) {
+    const core::Color borderColor,
+    const core::Color fillColor
+) -> void {
     if (rect.IsEmpty()) {
         return;
     }
@@ -109,23 +120,15 @@ void AdornerOverlay::RenderRubberBand(
         dc.DrawRectangle(rect, fillColor);
     }
 
-    float l = rect.x;
-    float t = rect.y;
-    float r = rect.x + rect.width;
-    float b = rect.y + rect.height;
-
-    dc.DrawLine(core::Point(l, t), core::Point(r, t), borderColor, 1.0f);
-    dc.DrawLine(core::Point(r, t), core::Point(r, b), borderColor, 1.0f);
-    dc.DrawLine(core::Point(r, b), core::Point(l, b), borderColor, 1.0f);
-    dc.DrawLine(core::Point(l, b), core::Point(l, t), borderColor, 1.0f);
+    DrawRectOutline(dc, rect, borderColor, 1.0f);
 }
 
-void AdornerOverlay::RenderInsertionIndicator(
+auto AdornerOverlay::RenderInsertionIndicator(
     rendering::DrawingContext& dc,
-    core::Point p1,
-    core::Point p2,
-    core::Color color
-) {
+    const core::Point p1,
+    const core::Point p2,
+    const core::Color color
+) -> void {
     dc.DrawLine(p1, p2, color, 2.0f);
 }
 

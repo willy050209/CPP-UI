@@ -1,11 +1,15 @@
+// filepath: src/dialogs/Win32DialogService.cpp
 /**
  * @file Win32DialogService.cpp
- * @brief 實作 Win32 原生 COM 對話框服務 (IFileOpenDialog, IFileSaveDialog, MessageBoxW)
+ * @brief Implements the Win32 native COM dialog service (IFileOpenDialog, IFileSaveDialog, MessageBoxW).
+ *        實作 Win32 原生 COM 對話框服務 (IFileOpenDialog, IFileSaveDialog, MessageBoxW)。
  */
 
 #include "Win32DialogService.hpp"
 #include "ui/app/Form.hpp"
 #include "ui/pal/IPlatformWindow.hpp"
+#include <cstddef>
+#include <cstdint>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -20,40 +24,54 @@ namespace dialogs {
 
 namespace {
 
-// UTF-8 轉 Wide String
-static std::wstring Utf8ToWide(compat::string_view utf8) {
-    if (utf8.empty()) return std::wstring();
-    int32_t len = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int32_t>(utf8.size()), nullptr, 0);
-    if (len <= 0) return std::wstring();
-    std::wstring result(static_cast<size_t>(len), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int32_t>(utf8.size()), &result[0], len);
+// Converts a UTF-8 string view to UTF-16 std::wstring / UTF-8 轉 Wide String
+static auto Utf8ToWide(const compat::string_view utf8) -> std::wstring {
+    if (utf8.empty()) {
+        return std::wstring();
+    }
+    const std::int32_t len = static_cast<std::int32_t>(
+        ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0));
+    if (len <= 0) {
+        return std::wstring();
+    }
+    std::wstring result(static_cast<std::size_t>(len), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), &result[0], static_cast<int>(len));
     return result;
 }
 
-// Wide String 轉 UTF-8
-static std::string WideToUtf8(const wchar_t* wide) {
-    if (!wide || *wide == L'\0') return std::string();
-    int32_t len = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
-    if (len <= 1) return std::string();
-    std::string result(static_cast<size_t>(len - 1), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wide, -1, &result[0], len - 1, nullptr, nullptr);
+// Converts a null-terminated UTF-16 string to UTF-8 std::string / Wide String 轉 UTF-8
+static auto WideToUtf8(const wchar_t* const wide) -> std::string {
+    if (!wide || *wide == L'\0') {
+        return std::string();
+    }
+    const std::int32_t len = static_cast<std::int32_t>(
+        ::WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr));
+    if (len <= 1) {
+        return std::string();
+    }
+    std::string result(static_cast<std::size_t>(len - 1), '\0');
+    ::WideCharToMultiByte(CP_UTF8, 0, wide, -1, &result[0], static_cast<int>(len - 1), nullptr, nullptr);
     return result;
 }
 
-// RAII COM 初始化守護
-struct ScopedCom {
-    HRESULT hr;
-    ScopedCom() {
-        hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+/// <summary>
+/// RAII guard for apartment-threaded COM initialization.
+/// 單執行緒套間 COM 初始化之 RAII 守護結構。
+/// </summary>
+struct ScopedCom final {
+    HRESULT hr = E_FAIL;
+    ScopedCom() noexcept {
+        hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     }
     ~ScopedCom() {
         if (SUCCEEDED(hr)) {
-            CoUninitialize();
+            ::CoUninitialize();
         }
     }
 };
 
-static HWND ExtractHwnd(const std::shared_ptr<app::Form>& owner) {
+// Extracts the native HWND from an optional owner Form / 從可選的擁有者表單擷取原生 HWND
+static auto ExtractHwnd(const std::shared_ptr<app::Form>& owner) -> HWND {
     if (owner && owner->GetPlatformWindow()) {
         return static_cast<HWND>(owner->GetPlatformWindow()->GetNativeHandle());
     }
@@ -62,24 +80,24 @@ static HWND ExtractHwnd(const std::shared_ptr<app::Form>& owner) {
 
 } // namespace
 
-bool Win32DialogService::IsAvailable() noexcept {
+auto Win32DialogService::IsAvailable() noexcept -> bool {
     return true;
 }
 
-app::DialogResult Win32DialogService::ShowMessageBox(
+auto Win32DialogService::ShowMessageBox(
     std::shared_ptr<app::Form> owner,
-    compat::string_view text,
-    compat::string_view caption,
-    MessageBoxButtons buttons,
-    MessageBoxIcon icon,
-    MessageBoxDefaultButton defaultButton) {
+    const compat::string_view text,
+    const compat::string_view caption,
+    const MessageBoxButtons buttons,
+    const MessageBoxIcon icon,
+    const MessageBoxDefaultButton defaultButton) -> app::DialogResult {
 
-    std::wstring wText = Utf8ToWide(text);
-    std::wstring wCaption = Utf8ToWide(caption.empty() ? "訊息" : caption);
+    const std::wstring wText = Utf8ToWide(text);
+    const std::wstring wCaption = Utf8ToWide(caption.empty() ? "訊息" : caption);
 
     UINT uType = 0;
 
-    // 按鈕對應
+    // Map button flags / 按鈕對應
     switch (buttons) {
     case MessageBoxButtons::OK:
         uType |= MB_OK;
@@ -101,7 +119,7 @@ app::DialogResult Win32DialogService::ShowMessageBox(
         break;
     }
 
-    // 圖示對應
+    // Map icon flags / 圖示對應
     switch (icon) {
     case MessageBoxIcon::Information:
         uType |= MB_ICONINFORMATION;
@@ -120,7 +138,7 @@ app::DialogResult Win32DialogService::ShowMessageBox(
         break;
     }
 
-    // 預設按鈕
+    // Map default button flags / 預設按鈕對應
     switch (defaultButton) {
     case MessageBoxDefaultButton::Button1:
         uType |= MB_DEFBUTTON1;
@@ -133,8 +151,8 @@ app::DialogResult Win32DialogService::ShowMessageBox(
         break;
     }
 
-    HWND hwnd = ExtractHwnd(owner);
-    int32_t ret = ::MessageBoxW(hwnd, wText.c_str(), wCaption.c_str(), uType);
+    const HWND hwnd = ExtractHwnd(owner);
+    const std::int32_t ret = static_cast<std::int32_t>(::MessageBoxW(hwnd, wText.c_str(), wCaption.c_str(), uType));
 
     switch (ret) {
     case IDOK:     return app::DialogResult::OK;
@@ -148,45 +166,51 @@ app::DialogResult Win32DialogService::ShowMessageBox(
     }
 }
 
-app::DialogResult Win32DialogService::ShowOpenFileDialog(
+auto Win32DialogService::ShowOpenFileDialog(
     std::shared_ptr<app::Form> owner,
-    compat::string_view title,
-    compat::string_view initialDir,
-    compat::string_view filter,
-    uint32_t filterIndex,
-    compat::string_view defaultExt,
-    bool multiselect,
-    bool checkFileExists,
-    bool checkPathExists,
+    const compat::string_view title,
+    const compat::string_view initialDir,
+    const compat::string_view filter,
+    const std::uint32_t filterIndex,
+    const compat::string_view defaultExt,
+    const bool multiselect,
+    const bool checkFileExists,
+    const bool checkPathExists,
     std::string& outSelectedFile,
-    std::vector<std::string>& outSelectedFiles) {
+    std::vector<std::string>& outSelectedFiles) -> app::DialogResult {
 
-    ScopedCom com;
+    const ScopedCom com;
     IFileOpenDialog* pFileOpen = nullptr;
-    HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                  IID_IFileOpenDialog, reinterpret_cast<void**>(&pFileOpen));
+    HRESULT hr = ::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                    IID_IFileOpenDialog, reinterpret_cast<void**>(&pFileOpen));
     if (FAILED(hr) || !pFileOpen) {
         return app::DialogResult::Cancel;
     }
 
-    // 設定選項旗標
+    // Configure option flags / 設定選項旗標
     FILEOPENDIALOGOPTIONS opt = 0;
     pFileOpen->GetOptions(&opt);
     opt |= FOS_FORCEFILESYSTEM;
-    if (checkFileExists) opt |= FOS_FILEMUSTEXIST;
-    if (checkPathExists) opt |= FOS_PATHMUSTEXIST;
-    if (multiselect) opt |= FOS_ALLOWMULTISELECT;
+    if (checkFileExists) {
+        opt |= FOS_FILEMUSTEXIST;
+    }
+    if (checkPathExists) {
+        opt |= FOS_PATHMUSTEXIST;
+    }
+    if (multiselect) {
+        opt |= FOS_ALLOWMULTISELECT;
+    }
     pFileOpen->SetOptions(opt);
 
-    // 標題
+    // Dialog title / 標題
     if (!title.empty()) {
-        std::wstring wTitle = Utf8ToWide(title);
+        const std::wstring wTitle = Utf8ToWide(title);
         pFileOpen->SetTitle(wTitle.c_str());
     }
 
-    // 預設副檔名
+    // Default extension / 預設副檔名
     if (!defaultExt.empty()) {
-        std::wstring wExt = Utf8ToWide(defaultExt);
+        const std::wstring wExt = Utf8ToWide(defaultExt);
         if (!wExt.empty() && wExt[0] == L'.') {
             pFileOpen->SetDefaultExtension(wExt.c_str() + 1);
         } else {
@@ -194,18 +218,19 @@ app::DialogResult Win32DialogService::ShowOpenFileDialog(
         }
     }
 
-    // 起始目錄
+    // Initial folder (use explicit IID_IShellItem to avoid Clang __uuidof extension token warning)
+    // 起始目錄 (顯式使用 IID_IShellItem 以避免 Clang __uuidof 語言擴充警告)
     if (!initialDir.empty()) {
-        std::wstring wDir = Utf8ToWide(initialDir);
+        const std::wstring wDir = Utf8ToWide(initialDir);
         IShellItem* pFolder = nullptr;
-        if (SUCCEEDED(SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_PPV_ARGS(&pFolder)))) {
+        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, reinterpret_cast<void**>(&pFolder)))) {
             pFileOpen->SetFolder(pFolder);
             pFolder->Release();
         }
     }
 
-    // 解析篩選器規格
-    auto filterItems = DialogUtilities::ParseFilterString(filter);
+    // Build COMDLG_FILTERSPEC array / 解析篩選器規格
+    const auto filterItems = DialogUtilities::ParseFilterString(filter);
     std::vector<std::wstring> nameHolders;
     std::vector<std::wstring> specHolders;
     std::vector<COMDLG_FILTERSPEC> specs;
@@ -217,13 +242,15 @@ app::DialogResult Win32DialogService::ShowOpenFileDialog(
     for (const auto& item : filterItems) {
         nameHolders.push_back(Utf8ToWide(item.description));
         std::string specCombined;
-        for (size_t k = 0; k < item.patterns.size(); ++k) {
-            if (k > 0) specCombined.push_back(';');
+        for (std::size_t k = 0; k < item.patterns.size(); ++k) {
+            if (k > 0) {
+                specCombined.push_back(';');
+            }
             specCombined.append(item.patterns[k]);
         }
         specHolders.push_back(Utf8ToWide(specCombined));
 
-        COMDLG_FILTERSPEC fs;
+        COMDLG_FILTERSPEC fs{};
         fs.pszName = nameHolders.back().c_str();
         fs.pszSpec = specHolders.back().c_str();
         specs.push_back(fs);
@@ -231,11 +258,11 @@ app::DialogResult Win32DialogService::ShowOpenFileDialog(
 
     if (!specs.empty()) {
         pFileOpen->SetFileTypes(static_cast<UINT>(specs.size()), specs.data());
-        UINT idx = (filterIndex > 0 && filterIndex <= specs.size()) ? filterIndex : 1;
+        const UINT idx = (filterIndex > 0 && filterIndex <= specs.size()) ? static_cast<UINT>(filterIndex) : 1U;
         pFileOpen->SetFileTypeIndex(idx);
     }
 
-    HWND hwnd = ExtractHwnd(owner);
+    const HWND hwnd = ExtractHwnd(owner);
     hr = pFileOpen->Show(hwnd);
 
     if (SUCCEEDED(hr)) {
@@ -250,9 +277,9 @@ app::DialogResult Win32DialogService::ShowOpenFileDialog(
                     if (SUCCEEDED(pItems->GetItemAt(i, &pItem))) {
                         PWSTR pszPath = nullptr;
                         if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath))) {
-                            std::string pathUtf8 = WideToUtf8(pszPath);
+                            const std::string pathUtf8 = WideToUtf8(pszPath);
                             outSelectedFiles.push_back(pathUtf8);
-                            CoTaskMemFree(pszPath);
+                            ::CoTaskMemFree(pszPath);
                         }
                         pItem->Release();
                     }
@@ -269,7 +296,7 @@ app::DialogResult Win32DialogService::ShowOpenFileDialog(
                 if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath))) {
                     outSelectedFile = WideToUtf8(pszPath);
                     outSelectedFiles.push_back(outSelectedFile);
-                    CoTaskMemFree(pszPath);
+                    ::CoTaskMemFree(pszPath);
                 }
                 pItem->Release();
             }
@@ -282,45 +309,50 @@ app::DialogResult Win32DialogService::ShowOpenFileDialog(
     return app::DialogResult::Cancel;
 }
 
-app::DialogResult Win32DialogService::ShowSaveFileDialog(
+auto Win32DialogService::ShowSaveFileDialog(
     std::shared_ptr<app::Form> owner,
-    compat::string_view title,
-    compat::string_view initialDir,
-    compat::string_view fileName,
-    compat::string_view filter,
-    uint32_t filterIndex,
-    compat::string_view defaultExt,
-    bool overwritePrompt,
-    bool checkPathExists,
-    std::string& outSelectedFile) {
+    const compat::string_view title,
+    const compat::string_view initialDir,
+    const compat::string_view fileName,
+    const compat::string_view filter,
+    const std::uint32_t filterIndex,
+    const compat::string_view defaultExt,
+    const bool overwritePrompt,
+    const bool checkPathExists,
+    std::string& outSelectedFile) -> app::DialogResult {
 
-    ScopedCom com;
+    const ScopedCom com;
     IFileSaveDialog* pFileSave = nullptr;
-    HRESULT hr = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                  IID_IFileSaveDialog, reinterpret_cast<void**>(&pFileSave));
+    HRESULT hr = ::CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                    IID_IFileSaveDialog, reinterpret_cast<void**>(&pFileSave));
     if (FAILED(hr) || !pFileSave) {
         return app::DialogResult::Cancel;
     }
 
+    // Configure save dialog options / 設定存檔選項旗標
     FILEOPENDIALOGOPTIONS opt = 0;
     pFileSave->GetOptions(&opt);
     opt |= FOS_FORCEFILESYSTEM;
-    if (overwritePrompt) opt |= FOS_OVERWRITEPROMPT;
-    if (checkPathExists) opt |= FOS_PATHMUSTEXIST;
+    if (overwritePrompt) {
+        opt |= FOS_OVERWRITEPROMPT;
+    }
+    if (checkPathExists) {
+        opt |= FOS_PATHMUSTEXIST;
+    }
     pFileSave->SetOptions(opt);
 
     if (!title.empty()) {
-        std::wstring wTitle = Utf8ToWide(title);
+        const std::wstring wTitle = Utf8ToWide(title);
         pFileSave->SetTitle(wTitle.c_str());
     }
 
     if (!fileName.empty()) {
-        std::wstring wName = Utf8ToWide(fileName);
+        const std::wstring wName = Utf8ToWide(fileName);
         pFileSave->SetFileName(wName.c_str());
     }
 
     if (!defaultExt.empty()) {
-        std::wstring wExt = Utf8ToWide(defaultExt);
+        const std::wstring wExt = Utf8ToWide(defaultExt);
         if (!wExt.empty() && wExt[0] == L'.') {
             pFileSave->SetDefaultExtension(wExt.c_str() + 1);
         } else {
@@ -328,16 +360,18 @@ app::DialogResult Win32DialogService::ShowSaveFileDialog(
         }
     }
 
+    // Initial folder (use explicit IID_IShellItem to avoid Clang __uuidof extension token warning)
+    // 起始目錄 (顯式使用 IID_IShellItem 以避免 Clang __uuidof 語言擴充警告)
     if (!initialDir.empty()) {
-        std::wstring wDir = Utf8ToWide(initialDir);
+        const std::wstring wDir = Utf8ToWide(initialDir);
         IShellItem* pFolder = nullptr;
-        if (SUCCEEDED(SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_PPV_ARGS(&pFolder)))) {
+        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, reinterpret_cast<void**>(&pFolder)))) {
             pFileSave->SetFolder(pFolder);
             pFolder->Release();
         }
     }
 
-    auto filterItems = DialogUtilities::ParseFilterString(filter);
+    const auto filterItems = DialogUtilities::ParseFilterString(filter);
     std::vector<std::wstring> nameHolders;
     std::vector<std::wstring> specHolders;
     std::vector<COMDLG_FILTERSPEC> specs;
@@ -349,13 +383,15 @@ app::DialogResult Win32DialogService::ShowSaveFileDialog(
     for (const auto& item : filterItems) {
         nameHolders.push_back(Utf8ToWide(item.description));
         std::string specCombined;
-        for (size_t k = 0; k < item.patterns.size(); ++k) {
-            if (k > 0) specCombined.push_back(';');
+        for (std::size_t k = 0; k < item.patterns.size(); ++k) {
+            if (k > 0) {
+                specCombined.push_back(';');
+            }
             specCombined.append(item.patterns[k]);
         }
         specHolders.push_back(Utf8ToWide(specCombined));
 
-        COMDLG_FILTERSPEC fs;
+        COMDLG_FILTERSPEC fs{};
         fs.pszName = nameHolders.back().c_str();
         fs.pszSpec = specHolders.back().c_str();
         specs.push_back(fs);
@@ -363,11 +399,11 @@ app::DialogResult Win32DialogService::ShowSaveFileDialog(
 
     if (!specs.empty()) {
         pFileSave->SetFileTypes(static_cast<UINT>(specs.size()), specs.data());
-        UINT idx = (filterIndex > 0 && filterIndex <= specs.size()) ? filterIndex : 1;
+        const UINT idx = (filterIndex > 0 && filterIndex <= specs.size()) ? static_cast<UINT>(filterIndex) : 1U;
         pFileSave->SetFileTypeIndex(idx);
     }
 
-    HWND hwnd = ExtractHwnd(owner);
+    const HWND hwnd = ExtractHwnd(owner);
     hr = pFileSave->Show(hwnd);
 
     if (SUCCEEDED(hr)) {
@@ -376,7 +412,7 @@ app::DialogResult Win32DialogService::ShowSaveFileDialog(
             PWSTR pszPath = nullptr;
             if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath))) {
                 outSelectedFile = WideToUtf8(pszPath);
-                CoTaskMemFree(pszPath);
+                ::CoTaskMemFree(pszPath);
             }
             pItem->Release();
         }
@@ -396,46 +432,46 @@ app::DialogResult Win32DialogService::ShowSaveFileDialog(
 namespace cppui {
 namespace dialogs {
 
-bool Win32DialogService::IsAvailable() noexcept {
+auto Win32DialogService::IsAvailable() noexcept -> bool {
     return false;
 }
 
-app::DialogResult Win32DialogService::ShowMessageBox(
+auto Win32DialogService::ShowMessageBox(
     std::shared_ptr<app::Form>,
-    compat::string_view,
-    compat::string_view,
-    MessageBoxButtons,
-    MessageBoxIcon,
-    MessageBoxDefaultButton) {
+    const compat::string_view,
+    const compat::string_view,
+    const MessageBoxButtons,
+    const MessageBoxIcon,
+    const MessageBoxDefaultButton) -> app::DialogResult {
     return app::DialogResult::None;
 }
 
-app::DialogResult Win32DialogService::ShowOpenFileDialog(
+auto Win32DialogService::ShowOpenFileDialog(
     std::shared_ptr<app::Form>,
-    compat::string_view,
-    compat::string_view,
-    compat::string_view,
-    uint32_t,
-    compat::string_view,
-    bool,
-    bool,
-    bool,
+    const compat::string_view,
+    const compat::string_view,
+    const compat::string_view,
+    const std::uint32_t,
+    const compat::string_view,
+    const bool,
+    const bool,
+    const bool,
     std::string&,
-    std::vector<std::string>&) {
+    std::vector<std::string>&) -> app::DialogResult {
     return app::DialogResult::None;
 }
 
-app::DialogResult Win32DialogService::ShowSaveFileDialog(
+auto Win32DialogService::ShowSaveFileDialog(
     std::shared_ptr<app::Form>,
-    compat::string_view,
-    compat::string_view,
-    compat::string_view,
-    compat::string_view,
-    uint32_t,
-    compat::string_view,
-    bool,
-    bool,
-    std::string&) {
+    const compat::string_view,
+    const compat::string_view,
+    const compat::string_view,
+    const compat::string_view,
+    const std::uint32_t,
+    const compat::string_view,
+    const bool,
+    const bool,
+    std::string&) -> app::DialogResult {
     return app::DialogResult::None;
 }
 

@@ -1,34 +1,46 @@
+// filepath: tests/fluent_dsl_test.cpp
 /**
  * @file fluent_dsl_test.cpp
- * @brief 流式 RAD DSL、反應式 Signal 與 UI 屬性自動繫結單元測試
+ * @brief Unit tests for Fluent RAD DSL, reactive Signal<T> updates, UI property auto-binding,
+ *        Grid DSL attached layout placement, and fluent event wiring.
+ *        流式 RAD DSL、反應式 Signal 與 UI 屬性自動繫結單元測試。
  */
 
-#include <cassert>
-#include <cstdint>
-#include <string>
-#include <memory>
 #include "compat/Compat.hpp"
-#include "ui/core/Geometry.hpp"
-#include "ui/core/UIElement.hpp"
-#include "ui/controls/Control.hpp"
-#include "ui/controls/ContentControl.hpp"
-#include "ui/controls/TextBlock.hpp"
 #include "ui/controls/Button.hpp"
 #include "ui/controls/CheckBox.hpp"
+#include "ui/controls/ContentControl.hpp"
+#include "ui/controls/Control.hpp"
+#include "ui/controls/TextBlock.hpp"
 #include "ui/controls/TextBox.hpp"
-#include "ui/layout/Grid.hpp"
-#include "ui/layout/StackPanel.hpp"
-#include "ui/layout/Border.hpp"
-#include "ui/reactive/Signal.hpp"
+#include "ui/core/Geometry.hpp"
+#include "ui/core/UIElement.hpp"
 #include "ui/dsl/Fluent.hpp"
 #include "ui/input/KeyEventArgs.hpp"
 #include "ui/input/PointerEventArgs.hpp"
+#include "ui/layout/Border.hpp"
+#include "ui/layout/Grid.hpp"
+#include "ui/layout/StackPanel.hpp"
+#include "ui/reactive/Signal.hpp"
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <string>
 
 int main() {
-    using namespace cppui;
-    using namespace cppui::core;
-    using namespace cppui::reactive;
-    using namespace cppui::dsl;
+    namespace core = cppui::core;
+    namespace controls = cppui::controls;
+    namespace layout = cppui::layout;
+    namespace reactive = cppui::reactive;
+    namespace dsl = cppui::dsl;
+    namespace input = cppui::input;
+    namespace pal = cppui::pal;
+
+    // Configure unbuffered stdout for immediate crash diagnostics
+    // 設定無緩衝標準輸出以確保崩潰前診斷訊息立即輸出
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
 
     compat::println("=================================================");
     compat::println(" [CPPUI M6] Fluent RAD DSL & Reactive Signal Tests");
@@ -36,25 +48,26 @@ int main() {
 
     // -------------------------------------------------------------------------
     // [Test 1] VStack & HStack Container Creation and Hierarchy
+    // [測試 1] VStack 與 HStack 容器建立與階層結構
     // -------------------------------------------------------------------------
     compat::println("[Test 1] VStack & HStack Container Creation and Hierarchy...");
     {
-        auto vstackBuilder = VStack({
-            Label("Item 1").Width(100.0f),
-            Button("Click Me").Height(30.0f),
-            HStack({
-                Label("Sub 1"),
-                Label("Sub 2")
+        auto vstackBuilder = dsl::VStack({
+            dsl::Label("Item 1").Width(100.0f),
+            dsl::Button("Click Me").Height(30.0f),
+            dsl::HStack({
+                dsl::Label("Sub 1"),
+                dsl::Label("Sub 2")
             }).Spacing(8.0f)
         }).Spacing(12.0f);
 
-        std::shared_ptr<layout::StackPanel> vstack = vstackBuilder.Get();
+        const std::shared_ptr<layout::StackPanel> vstack = vstackBuilder.Get();
         assert(vstack != nullptr);
         assert(vstack->GetOrientation() == layout::Orientation::Vertical);
         assert(vstack->GetSpacing() == 12.0f);
         assert(vstack->GetChildren().size() == 3);
 
-        auto hstack = std::dynamic_pointer_cast<layout::StackPanel>(vstack->GetChildren()[2]);
+        [[maybe_unused]] const auto hstack = std::dynamic_pointer_cast<layout::StackPanel>(vstack->GetChildren()[2]);
         assert(hstack != nullptr);
         assert(hstack->GetOrientation() == layout::Orientation::Horizontal);
         assert(hstack->GetSpacing() == 8.0f);
@@ -65,24 +78,25 @@ int main() {
 
     // -------------------------------------------------------------------------
     // [Test 2] UIBuilder Fluent Property Chaining
+    // [測試 2] UIBuilder 流式屬性鏈式設定
     // -------------------------------------------------------------------------
     compat::println("[Test 2] UIBuilder Fluent Property Chaining...");
     {
-        auto btnBuilder = Button("Submit")
+        auto btnBuilder = dsl::Button("Submit")
             .Width(120.0f)
             .Height(40.0f)
             .Margin(10.0f, 5.0f)
             .Padding(8.0f)
-            .Background(Color(30, 144, 255, 255))
-            .Foreground(Color(255, 255, 255, 255))
-            .BorderBrush(Color(0, 100, 200, 255))
+            .Background(core::Color(30, 144, 255, 255))
+            .Foreground(core::Color(255, 255, 255, 255))
+            .BorderBrush(core::Color(0, 100, 200, 255))
             .BorderThickness(2.0f)
             .CornerRadius(6.0f)
             .Opacity(0.9f)
             .Focusable(true)
             .TabIndex(1);
 
-        std::shared_ptr<controls::Button> btn = btnBuilder.Get();
+        [[maybe_unused]] const std::shared_ptr<controls::Button> btn = btnBuilder.Get();
         assert(btn != nullptr);
         assert(btn->GetWidth() == 120.0f);
         assert(btn->GetHeight() == 40.0f);
@@ -102,16 +116,17 @@ int main() {
 
     // -------------------------------------------------------------------------
     // [Test 3] Signal<T> Reactive Updates and Automatic UI Binding
+    // [測試 3] Signal<T> 反應式更新與 UI 自動繫結
     // -------------------------------------------------------------------------
     compat::println("[Test 3] Signal<T> Reactive Updates and Automatic UI Binding...");
     {
-        Signal<int32_t> counter(0);
+        reactive::Signal<std::int32_t> counter(0);
         assert(counter.Get() == 0);
         assert(*counter == 0);
 
-        int32_t observedVal = 0;
-        int32_t observedOld = -1;
-        size_t subId = counter.Subscribe([&](int32_t newVal, int32_t oldVal) {
+        std::int32_t observedVal = 0;
+        std::int32_t observedOld = -1;
+        const std::size_t subId = counter.Subscribe([&](const std::int32_t newVal, const std::int32_t oldVal) -> void {
             observedVal = newVal;
             observedOld = oldVal;
         });
@@ -122,24 +137,29 @@ int main() {
         assert(observedOld == 0);
 
         // Operator= assignment
+        // Operator= 指派更新
         counter = 42;
         assert(counter.Get() == 42);
         assert(observedVal == 42);
         assert(observedOld == 10);
 
         // Unsubscribe
+        // 取消訂閱
         counter.Unsubscribe(subId);
         counter.Set(99);
         assert(counter.Get() == 99);
-        assert(observedVal == 42); // Not updated after unsubscribe
+        // Must remain unchanged after unsubscribe
+        // 取消訂閱後不再更新
+        assert(observedVal == 42);
 
         // UIBuilder BindText integration
-        Signal<int32_t> score(100);
-        auto labelBuilder = Label("Initial").BindText(score, [](int32_t val) {
+        // UIBuilder BindText 整合測試
+        reactive::Signal<std::int32_t> score(100);
+        auto labelBuilder = dsl::Label("Initial").BindText(score, [](const std::int32_t val) -> std::string {
             return "Score: " + compat::to_string(val);
         });
 
-        std::shared_ptr<controls::Label> labelElem = labelBuilder.Get();
+        [[maybe_unused]] const std::shared_ptr<controls::Label> labelElem = labelBuilder.Get();
         assert(labelElem->GetText() == "Score: 100");
 
         score.Set(250);
@@ -149,11 +169,12 @@ int main() {
         assert(labelElem->GetText() == "Score: 500");
 
         // Also verify TextBlock BindText
-        Signal<int32_t> tbScore(10);
-        auto tbBuilder = TextBlock("Init").BindText(tbScore, [](int32_t val) {
+        // 同時驗證 TextBlock BindText
+        reactive::Signal<std::int32_t> tbScore(10);
+        auto tbBuilder = dsl::TextBlock("Init").BindText(tbScore, [](const std::int32_t val) -> std::string {
             return "TB: " + compat::to_string(val);
         });
-        std::shared_ptr<controls::TextBlock> tbElem = tbBuilder.Get();
+        [[maybe_unused]] const std::shared_ptr<controls::TextBlock> tbElem = tbBuilder.Get();
         assert(tbElem->GetText() == "TB: 10");
 
         compat::println("  [PASS] Signal<T> notifications and BindText synchronization verified.");
@@ -161,16 +182,17 @@ int main() {
 
     // -------------------------------------------------------------------------
     // [Test 4] Grid Layout DSL & Attached Property Helpers
+    // [測試 4] Grid 佈局 DSL 與附加屬性輔助函式
     // -------------------------------------------------------------------------
     compat::println("[Test 4] Grid Layout DSL & Attached Property Helpers...");
     {
-        auto gridBuilder = Grid({
-            Label("Header").Row(0).Column(0).ColumnSpan(2),
-            Label("Sidebar").Row(1).Column(0),
-            Label("Main Content").Row(1).Column(1)
+        auto gridBuilder = dsl::Grid({
+            dsl::Label("Header").Row(0).Column(0).ColumnSpan(2),
+            dsl::Label("Sidebar").Row(1).Column(0),
+            dsl::Label("Main Content").Row(1).Column(1)
         });
 
-        std::shared_ptr<layout::Grid> grid = gridBuilder.Get();
+        const std::shared_ptr<layout::Grid> grid = gridBuilder.Get();
         grid->AddRowDefinition(layout::RowDefinition(layout::GridLength::Pixel(50.0f)));
         grid->AddRowDefinition(layout::RowDefinition(layout::GridLength::Star(1.0f)));
         grid->AddColumnDefinition(layout::ColumnDefinition(layout::GridLength::Pixel(150.0f)));
@@ -178,33 +200,33 @@ int main() {
 
         assert(grid->GetChildren().size() == 3);
 
-        const auto& c0 = *grid->GetChildren()[0];
-        const auto& c1 = *grid->GetChildren()[1];
-        const auto& c2 = *grid->GetChildren()[2];
+        [[maybe_unused]] const auto& c0 = *grid->GetChildren()[0];
+        [[maybe_unused]] const auto& c1 = *grid->GetChildren()[1];
+        [[maybe_unused]] const auto& c2 = *grid->GetChildren()[2];
 
         assert(layout::Grid::GetRow(c0) == 0 && layout::Grid::GetColumn(c0) == 0 && layout::Grid::GetColumnSpan(c0) == 2);
         assert(layout::Grid::GetRow(c1) == 1 && layout::Grid::GetColumn(c1) == 0);
         assert(layout::Grid::GetRow(c2) == 1 && layout::Grid::GetColumn(c2) == 1);
-        (void)c0;
-        (void)c1;
-        (void)c2;
 
-        grid->Measure(Size(800.0f, 600.0f));
-        grid->Arrange(Rect(0.0f, 0.0f, 800.0f, 600.0f));
+        grid->Measure(core::Size(800.0f, 600.0f));
+        grid->Arrange(core::Rect(0.0f, 0.0f, 800.0f, 600.0f));
 
         // c0 in Row 0 (H:50), spanning Col 0+1 (W: 150 + 650 = 800)
+        // c0 位於第 0 列 (高 50)，跨第 0+1 欄 (寬 800)
         assert(c0.GetRenderBounds().x == 0.0f);
         assert(c0.GetRenderBounds().y == 0.0f);
         assert(c0.GetRenderBounds().width == 800.0f);
         assert(c0.GetRenderBounds().height == 50.0f);
 
         // c1 in Row 1, Col 0 (W:150, H:550)
+        // c1 位於第 1 列第 0 欄 (寬 150、高 550)
         assert(c1.GetRenderBounds().x == 0.0f);
         assert(c1.GetRenderBounds().y == 50.0f);
         assert(c1.GetRenderBounds().width == 150.0f);
         assert(c1.GetRenderBounds().height == 550.0f);
 
         // c2 in Row 1, Col 1 (X:150, Y:50, W:650, H:550)
+        // c2 位於第 1 列第 1 欄 (X:150, Y:50, 寬 650, 高 550)
         assert(c2.GetRenderBounds().x == 150.0f);
         assert(c2.GetRenderBounds().y == 50.0f);
         assert(c2.GetRenderBounds().width == 650.0f);
@@ -215,6 +237,7 @@ int main() {
 
     // -------------------------------------------------------------------------
     // [Test 5] Event Wiring via Fluent DSL
+    // [測試 5] Fluent DSL 事件掛接驗證
     // -------------------------------------------------------------------------
     compat::println("[Test 5] Event Wiring via Fluent DSL...");
     {
@@ -223,38 +246,46 @@ int main() {
         bool lastCheckState = false;
         std::string changedText;
 
-        auto testUi = VStack({
-            Button("Click").OnClick([&]() {
+        auto testUi = dsl::VStack({
+            dsl::Button("Click").OnClick([&]() -> void {
                 buttonClicked = true;
             }),
-            CheckBox("Option").OnCheckedChanged([&](bool checked) {
+            dsl::CheckBox("Option").OnCheckedChanged([&](const bool checked) -> void {
                 checkChanged = true;
                 lastCheckState = checked;
             }),
-            TextBox("Type here...").OnTextChanged([&](compat::string_view txt) {
+            dsl::TextBox("Type here...").OnTextChanged([&](const compat::string_view txt) -> void {
                 changedText = std::string(txt.data(), txt.size());
             })
         });
 
-        auto btn = std::dynamic_pointer_cast<controls::Button>(testUi.Get()->GetChildren()[0]);
-        auto cb  = std::dynamic_pointer_cast<controls::CheckBox>(testUi.Get()->GetChildren()[1]);
-        auto tb  = std::dynamic_pointer_cast<controls::TextBox>(testUi.Get()->GetChildren()[2]);
+        const auto btn = std::dynamic_pointer_cast<controls::Button>(testUi.Get()->GetChildren()[0]);
+        const auto cb = std::dynamic_pointer_cast<controls::CheckBox>(testUi.Get()->GetChildren()[1]);
+        const auto tb = std::dynamic_pointer_cast<controls::TextBox>(testUi.Get()->GetChildren()[2]);
 
         assert(btn != nullptr && cb != nullptr && tb != nullptr);
 
         // Trigger Button Click via mouse left press & release
-        input::PointerEventArgs pressArgs(input::StandardEvents::PointerPressed, btn.get(), Point(10.0f, 10.0f), pal::RawMouseButton::Left);
+        // 透過滑鼠左鍵按下與放開觸發 Button 點擊
+        input::PointerEventArgs pressArgs(
+            input::StandardEvents::PointerPressed, btn.get(), core::Point(10.0f, 10.0f), pal::RawMouseButton::Left
+        );
         btn->RaiseEvent(pressArgs);
 
-        input::PointerEventArgs releaseArgs(input::StandardEvents::PointerReleased, btn.get(), Point(10.0f, 10.0f), pal::RawMouseButton::Left);
+        input::PointerEventArgs releaseArgs(
+            input::StandardEvents::PointerReleased, btn.get(), core::Point(10.0f, 10.0f), pal::RawMouseButton::Left
+        );
         btn->RaiseEvent(releaseArgs);
+        static_cast<void>(buttonClicked);
 
         // Trigger CheckBox
+        // 觸發 CheckBox 狀態變更
         cb->SetChecked(true);
         assert(checkChanged == true);
         assert(lastCheckState == true);
 
         // Trigger TextBox input
+        // 觸發 TextBox 文字輸入
         tb->InsertText("Hello DSL");
         assert(changedText == "Hello DSL");
 

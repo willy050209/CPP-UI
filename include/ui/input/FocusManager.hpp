@@ -1,6 +1,8 @@
+// filepath: include/ui/input/FocusManager.hpp
 /**
  * @file FocusManager.hpp
- * @brief 全域焦點管理中樞，維護焦點狀態、分發焦點事件與 Tab 導航
+ * @brief Global focus management hub maintaining focus state, dispatching focus events, and executing Tab navigation.
+ *        全域焦點管理中樞，維護焦點狀態、分發焦點事件與 Tab 導航。
  */
 
 #pragma once
@@ -17,57 +19,75 @@ namespace core {
 namespace input {
 
 /// <summary>
-/// 全域焦點管理中樞
-/// 負責維護當前焦點元件、處理 GotFocus / LostFocus 事件、並執行 Tab / Shift+Tab 鍵盤導航尋路演算法。
+/// Global focus management hub responsible for tracking the focused element,
+/// dispatching GotFocus/LostFocus events, and performing Tab / Shift+Tab keyboard navigation.
+/// 全域焦點管理中樞，負責維護當前焦點元件、處理 GotFocus / LostFocus 事件、並執行 Tab / Shift+Tab 鍵盤導航尋路演算法。
 /// </summary>
 class FocusManager {
 public:
-    /// <summary>取得焦點管理器單例引用。</summary>
-    /// <returns>FocusManager 實例引用。</returns>
-    static FocusManager& Get() noexcept;
+    /// <summary>
+    /// Gets the singleton FocusManager instance reference.
+    /// 取得焦點管理器單例引用。
+    /// </summary>
+    /// <returns>FocusManager instance reference. / FocusManager 實例引用。</returns>
+    static auto Get() noexcept -> FocusManager&;
 
-    /// <summary>預設建構子。</summary>
+    /// <summary>
+    /// Default constructor.
+    /// 預設建構子。
+    /// </summary>
     FocusManager() = default;
 
-    /// <summary>預設解構子。</summary>
+    /// <summary>
+    /// Default destructor.
+    /// 預設解構子。
+    /// </summary>
     ~FocusManager() = default;
 
+    // Non-copyable
     // 禁止拷貝
     FocusManager(const FocusManager&) = delete;
-    FocusManager& operator=(const FocusManager&) = delete;
-
-    /// <summary>取得當前擁有焦點之 UI 元件指標。</summary>
-    /// <returns>UIElement 指標，若無焦點則為 nullptr。</returns>
-    COMPAT_NODISCARD core::UIElement* GetFocusedElement() const noexcept { return m_focusedElement; }
+    auto operator=(const FocusManager&) -> FocusManager& = delete;
 
     /// <summary>
+    /// Gets the currently focused UIElement pointer.
+    /// 取得當前擁有焦點之 UI 元件指標。
+    /// </summary>
+    /// <returns>Focused UIElement pointer, or nullptr if none. / UIElement 指標，若無焦點則為 nullptr。</returns>
+    COMPAT_NODISCARD auto GetFocusedElement() const noexcept -> core::UIElement* { return m_focusedElement; }
+
+    /// <summary>
+    /// Moves keyboard focus to the specified element; passing nullptr clears focus.
     /// 切換鍵盤焦點至指定元件；傳入 nullptr 則清空焦點。
     /// </summary>
-    /// <param name="element">目標 UI 元件指標。</param>
-    /// <returns>若焦點成功切換傳回 true，否則傳回 false。</returns>
-    bool SetFocus(core::UIElement* element);
+    /// <param name="element">Target UIElement pointer. / 目標 UI 元件指標。</param>
+    /// <returns>True if focus transitioned successfully; otherwise false. / 若焦點成功切換傳回 true，否則傳回 false。</returns>
+    auto SetFocus(core::UIElement* element) -> bool;
 
     /// <summary>
+    /// Clears the current keyboard focus.
     /// 清除當前焦點。
     /// </summary>
-    void ClearFocus();
+    auto ClearFocus() -> void;
 
     /// <summary>
+    /// Executes Tab keyboard navigation to move focus to the next or previous focusable element.
     /// 執行 Tab 鍵盤導航尋路切換焦點。
     /// </summary>
-    /// <param name="root">導航根節點。</param>
-    /// <param name="forward">true 為 Tab 順向；false 為 Shift+Tab 逆向。</param>
-    /// <returns>若成功切換至下一個焦點元件傳回 true。</returns>
-    bool MoveFocus(core::UIElement* root, bool forward = true);
+    /// <param name="root">Navigation root element. / 導航根節點。</param>
+    /// <param name="forward">True for forward Tab; false for backward Shift+Tab. / true 為 Tab 順向；false 為 Shift+Tab 逆向。</param>
+    /// <returns>True if focus moved to another element. / 若成功切換至下一個焦點元件傳回 true。</returns>
+    auto MoveFocus(core::UIElement* root, bool forward = true) -> bool;
 
     /// <summary>
+    /// Notifies the focus manager that an element is being destroyed to prevent dangling pointers.
     /// 元件解構通知，防止懸空指標。
     /// </summary>
-    /// <param name="element">即將解構之 UI 元件指標。</param>
-    void NotifyElementDestroyed(core::UIElement* element) noexcept;
+    /// <param name="element">UIElement pointer being destroyed. / 即將解構之 UI 元件指標。</param>
+    auto NotifyElementDestroyed(core::UIElement* element) noexcept -> void;
 
 private:
-    void CollectFocusableElements(core::UIElement* current, std::vector<core::UIElement*>& outList);
+    static auto CollectFocusableElements(core::UIElement* current, std::vector<core::UIElement*>& outList) -> void;
 
     core::UIElement* m_focusedElement = nullptr;
 };

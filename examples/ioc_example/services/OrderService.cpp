@@ -1,36 +1,45 @@
-/*
- * File: OrderService.cpp
- * Purpose: Implements OrderService order registration, aggregation, and logging.
+// filepath: examples/ioc_example/services/OrderService.cpp
+/**
+ * @file OrderService.cpp
+ * @brief Implements OrderService order registration, aggregation, and logging.
+ *        實作 OrderService 訂單註冊、金額彙總與日誌記錄邏輯。
  */
 
 #include "OrderService.hpp"
+#include "compat/Compat.hpp"
 #include <cstdint>
-#include <numeric>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
 OrderService::OrderService(std::shared_ptr<ILogger> logger)
-    : m_logger(logger) {
-    if (m_logger) {
-        m_logger->Log("OrderService 實例建立 (由 IoC 容器瞬態工廠建構)");
+    : m_logger(std::move(logger)) {
+    if (!m_logger) {
+        throw std::invalid_argument("logger must not be null");
     }
+    m_logger->Log("OrderService 實例建立 (由 IoC 容器瞬態工廠建構)");
 }
 
-std::vector<Order> OrderService::GetOrders() const {
+auto OrderService::GetOrders() const -> std::vector<Order> {
     return m_orders;
 }
 
-int32_t OrderService::GetOrderCount() const {
-    return static_cast<int32_t>(m_orders.size());
+auto OrderService::GetOrderCount() const -> std::int32_t {
+    return static_cast<std::int32_t>(m_orders.size());
 }
 
-double OrderService::GetTotalRevenue() const {
-    double total = 0.0;
-    for (const auto& ord : m_orders) {
-        total += ord.amount;
-    }
-    return total;
+auto OrderService::GetTotalRevenue() const -> double {
+    // Accumulate total order revenue declaratively via views and fold_left / 透過 views 與 fold_left 宣告式累加訂單總營收
+    return compat::ranges::fold_left(
+        m_orders | compat::views::transform([](const Order& ord) noexcept -> double {
+            return ord.amount;
+        }),
+        0.0,
+        std::plus<>{});
 }
 
-void OrderService::CreateOrder(compat::string_view customer, double amount) {
+auto OrderService::CreateOrder(const compat::string_view customer, const double amount) -> void {
     Order ord;
     ord.id = m_nextId++;
     ord.customerName = std::string(customer.data(), customer.size());

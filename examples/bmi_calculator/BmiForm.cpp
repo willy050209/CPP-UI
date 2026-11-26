@@ -1,114 +1,115 @@
-/*
- * File: BmiForm.cpp
- * Purpose: Implements the BmiForm interactive calculator UI and BMI calculation logic.
+// filepath: examples/bmi_calculator/BmiForm.cpp
+/**
+ * @file BmiForm.cpp
+ * @brief Implements the BmiForm interactive calculator UI and BMI calculation logic.
+ *        實作 BmiForm 互動式計算機介面與 BMI 計算邏輯。
  */
 
 #include "BmiForm.hpp"
-#include "ui/dsl/Fluent.hpp"
 #include "compat/Compat.hpp"
+#include "ui/dsl/Fluent.hpp"
 
 namespace bmi_calculator {
 
-/// <summary>
-/// 建構 BmiForm 並初始化介面控制項與佈局。
-/// </summary>
-BmiForm::BmiForm(bool populateSample) {
-    using namespace cppui::dsl;
-    using namespace cppui::core;
+BmiForm::BmiForm(const bool populateSample) {
+    namespace dsl = cppui::dsl;
+    namespace core = cppui::core;
+    namespace controls = cppui::controls;
+    namespace text = cppui::text;
 
     SetTitle("BMI 健康計算機 - CPPUI");
     SetFormSize(420, 520);
 
-    m_heightBox = std::make_shared<cppui::controls::TextBox>("例如：175.0");
+    m_heightBox = std::make_shared<controls::TextBox>("例如：175.0");
     m_heightBox->SetHeight(36.0f);
     m_heightBox->SetPadding(8.0f, 6.0f);
     m_heightBox->SetCornerRadius(4.0f);
-    m_heightBox->SetBackground(Color(35, 40, 50, 255));
-    m_heightBox->SetForeground(Colors::White);
+    m_heightBox->SetBackground(core::Color(35, 40, 50, 255));
+    m_heightBox->SetForeground(core::Colors::White);
 
-    m_weightBox = std::make_shared<cppui::controls::TextBox>("例如：68.5");
+    m_weightBox = std::make_shared<controls::TextBox>("例如：68.5");
     m_weightBox->SetHeight(36.0f);
     m_weightBox->SetPadding(8.0f, 6.0f);
     m_weightBox->SetCornerRadius(4.0f);
-    m_weightBox->SetBackground(Color(35, 40, 50, 255));
-    m_weightBox->SetForeground(Colors::White);
+    m_weightBox->SetBackground(core::Color(35, 40, 50, 255));
+    m_weightBox->SetForeground(core::Colors::White);
 
-    m_resultValueLabel = std::make_shared<cppui::controls::Label>("BMI：--");
+    m_resultValueLabel = std::make_shared<controls::Label>("BMI：--");
     m_resultValueLabel->SetFontSize(24.0f);
-    m_resultValueLabel->SetFontWeight(cppui::text::FontWeight::Bold);
-    m_resultValueLabel->SetForeground(Color(80, 200, 255, 255));
+    m_resultValueLabel->SetFontWeight(text::FontWeight::Bold);
+    m_resultValueLabel->SetForeground(core::Color(80, 200, 255, 255));
 
-    m_resultCategoryLabel = std::make_shared<cppui::controls::Label>("體位判定：--");
+    m_resultCategoryLabel = std::make_shared<controls::Label>("體位判定：--");
     m_resultCategoryLabel->SetFontSize(15.0f);
-    m_resultCategoryLabel->SetFontWeight(cppui::text::FontWeight::SemiBold);
-    m_resultCategoryLabel->SetForeground(Colors::White);
+    m_resultCategoryLabel->SetFontWeight(text::FontWeight::SemiBold);
+    m_resultCategoryLabel->SetForeground(core::Colors::White);
 
-    m_adviceLabel = std::make_shared<cppui::controls::Label>("請輸入身高與體重，並點擊「計算 BMI」");
+    m_adviceLabel = std::make_shared<controls::Label>("請輸入身高與體重，並點擊「計算 BMI」");
     m_adviceLabel->SetFontSize(13.0f);
-    m_adviceLabel->SetForeground(Color(180, 185, 195, 255));
+    m_adviceLabel->SetForeground(core::Color(180, 185, 195, 255));
 
-    m_calcButton = std::make_shared<cppui::controls::Button>("計算 BMI");
+    m_calcButton = std::make_shared<controls::Button>("計算 BMI");
     m_calcButton->SetHeight(38.0f);
-    m_calcButton->SetBackground(Color(45, 120, 220, 255));
-    m_calcButton->SetForeground(Colors::White);
+    m_calcButton->SetBackground(core::Color(45, 120, 220, 255));
+    m_calcButton->SetForeground(core::Colors::White);
     m_calcButton->SetCornerRadius(6.0f);
-    m_calcButton->OnClick([this]() {
+    m_calcButton->OnClick([this]() -> void {
         CalculateBmi();
     });
 
-    m_resetButton = std::make_shared<cppui::controls::Button>("重設清除");
+    m_resetButton = std::make_shared<controls::Button>("重設清除");
     m_resetButton->SetHeight(38.0f);
-    m_resetButton->SetBackground(Color(65, 70, 80, 255));
-    m_resetButton->SetForeground(Colors::White);
+    m_resetButton->SetBackground(core::Color(65, 70, 80, 255));
+    m_resetButton->SetForeground(core::Colors::White);
     m_resetButton->SetCornerRadius(6.0f);
-    m_resetButton->OnClick([this]() {
+    m_resetButton->OnClick([this]() -> void {
         ResetFields();
     });
 
     SetContent(
-        VStack({
-            Label("身體質量指數 (BMI) 計算機")
+        dsl::VStack({
+            dsl::Label("身體質量指數 (BMI) 計算機")
                 .FontSize(20.0f)
-                .FontWeight(cppui::text::FontWeight::Bold)
-                .Foreground(Colors::White),
+                .FontWeight(text::FontWeight::Bold)
+                .Foreground(core::Colors::White),
 
-            Label("輸入您的身高與體重，快速掌握健康體態數值")
+            dsl::Label("輸入您的身高與體重，快速掌握健康體態數值")
                 .FontSize(12.0f)
-                .Foreground(Color(160, 165, 175, 255)),
+                .Foreground(core::Color(160, 165, 175, 255)),
 
-            Label("身高 (公分 cm)：")
+            dsl::Label("身高 (公分 cm)：")
                 .FontSize(14.0f)
-                .Foreground(Color(220, 225, 235, 255))
+                .Foreground(core::Color(220, 225, 235, 255))
                 .Margin(0.0f, 10.0f, 0.0f, 2.0f),
 
-            UIBuilder<cppui::controls::TextBox>(m_heightBox),
+            dsl::UIBuilder<controls::TextBox>(m_heightBox),
 
-            Label("體重 (公斤 kg)：")
+            dsl::Label("體重 (公斤 kg)：")
                 .FontSize(14.0f)
-                .Foreground(Color(220, 225, 235, 255))
+                .Foreground(core::Color(220, 225, 235, 255))
                 .Margin(0.0f, 10.0f, 0.0f, 2.0f),
 
-            UIBuilder<cppui::controls::TextBox>(m_weightBox),
+            dsl::UIBuilder<controls::TextBox>(m_weightBox),
 
-            HStack({
-                UIBuilder<cppui::controls::Button>(m_calcButton).Width(160.0f),
-                UIBuilder<cppui::controls::Button>(m_resetButton).Width(100.0f)
+            dsl::HStack({
+                dsl::UIBuilder<controls::Button>(m_calcButton).Width(160.0f),
+                dsl::UIBuilder<controls::Button>(m_resetButton).Width(100.0f)
             }).Spacing(12.0f).Margin(0.0f, 14.0f, 0.0f, 10.0f),
 
-            Border(
-                VStack({
-                    UIBuilder<cppui::controls::Label>(m_resultValueLabel),
-                    UIBuilder<cppui::controls::Label>(m_resultCategoryLabel),
-                    UIBuilder<cppui::controls::Label>(m_adviceLabel)
+            dsl::Border(
+                dsl::VStack({
+                    dsl::UIBuilder<controls::Label>(m_resultValueLabel),
+                    dsl::UIBuilder<controls::Label>(m_resultCategoryLabel),
+                    dsl::UIBuilder<controls::Label>(m_adviceLabel)
                 }).Spacing(6.0f)
             )
-            .Background(Color(30, 34, 42, 255))
-            .BorderBrush(Color(60, 68, 82, 255))
+            .Background(core::Color(30, 34, 42, 255))
+            .BorderBrush(core::Color(60, 68, 82, 255))
             .BorderThickness(1.0f)
             .CornerRadius(8.0f)
-            .Padding(Thickness(14.0f))
+            .Padding(core::Thickness(14.0f))
         })
-        .Padding(Thickness(24.0f))
+        .Padding(core::Thickness(24.0f))
         .Spacing(6.0f)
     );
 
@@ -119,10 +120,7 @@ BmiForm::BmiForm(bool populateSample) {
     }
 }
 
-/// <summary>
-/// 執行 BMI 計算並更新介面顯示。
-/// </summary>
-void BmiForm::CalculateBmi() {
+auto BmiForm::CalculateBmi() -> void {
     const compat::string_view heightStr = m_heightBox->GetText();
     const compat::string_view weightStr = m_weightBox->GetText();
 
@@ -141,6 +139,7 @@ void BmiForm::CalculateBmi() {
     const float heightCm = heightExp.value();
     const float weightKg = weightExp.value();
 
+    // Validate physiological range / 驗證合理數值範圍
     if (heightCm <= 50.0f || heightCm >= 250.0f || weightKg <= 10.0f || weightKg >= 300.0f) {
         m_resultValueLabel->SetText("BMI：--");
         m_resultValueLabel->SetForeground(cppui::core::Color(255, 100, 100, 255));
@@ -155,6 +154,7 @@ void BmiForm::CalculateBmi() {
 
     m_resultValueLabel->SetText(compat::format("BMI：{:.1f}", bmi));
 
+    // Classify BMI category and update feedback styling / 依據 BMI 數值分類體位並更新視覺樣式
     if (bmi < 18.5f) {
         m_resultValueLabel->SetForeground(cppui::core::Color(255, 193, 7, 255));
         m_resultCategoryLabel->SetText("體位判定：體重過輕 (Underweight)");
@@ -178,10 +178,7 @@ void BmiForm::CalculateBmi() {
     }
 }
 
-/// <summary>
-/// 重設所有輸入方塊與結果標籤。
-/// </summary>
-void BmiForm::ResetFields() {
+auto BmiForm::ResetFields() -> void {
     m_heightBox->SetText("");
     m_weightBox->SetText("");
     m_resultValueLabel->SetText("BMI：--");

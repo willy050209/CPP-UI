@@ -1,36 +1,60 @@
-/*
- * File: MenuItem.cpp
- * Purpose: Implements MenuItem control with submenu and command support.
+// filepath: src/controls/MenuItem.cpp
+/**
+ * @file MenuItem.cpp
+ * @brief Implements MenuItem control including hover highlighting, submenu popup management, and command execution.
+ *        實作 MenuItem 選單項目控制項，包含懸停反白、次級選單浮層管理與命令觸發執行。
  */
 
 #include "ui/controls/MenuItem.hpp"
 #include "ui/controls/Popup.hpp"
-#include "ui/layout/StackPanel.hpp"
 #include "ui/layout/Border.hpp"
+#include "ui/layout/StackPanel.hpp"
 #include "ui/theme/ThemeManager.hpp"
-#include <stdexcept>
 #include <algorithm>
+#include <ranges>
+#include <stdexcept>
+#include <utility>
 
 namespace cppui {
 namespace controls {
+
+namespace {
+
+/// <summary>
+/// Tail-recursive helper traversing visual ancestors to find the owning Popup.
+/// 尾遞迴輔助函式：沿視覺樹祖先鏈向上搜尋所屬之 Popup。
+/// </summary>
+/// <param name="current">Current visual node in traversal. / 當前走訪之視覺節點。</param>
+/// <returns>Found Popup pointer, or nullptr. / 找到之 Popup 指標，或 nullptr。</returns>
+COMPAT_NODISCARD auto FindOwningPopup(core::Visual* const current) -> Popup* {
+    if (current == nullptr) {
+        return nullptr;
+    }
+    if (auto* const popup = dynamic_cast<Popup*>(current)) {
+        return popup;
+    }
+    return FindOwningPopup(current->GetVisualParent());
+}
+
+} // namespace
 
 MenuItem::MenuItem() {
     SetPadding(core::Thickness(12.0f, 5.0f, 12.0f, 5.0f));
     SetForeground(core::Color(220, 225, 235, 255));
     SetHitTestVisible(true);
 
-    OnPointerEntered([this](input::PointerEventArgs&) {
+    OnPointerEntered([this](input::PointerEventArgs&) -> void {
         SetHighlighted(true);
         if (HasSubmenu()) {
             OpenSubmenu();
         }
     });
 
-    OnPointerExited([this](input::PointerEventArgs&) {
+    OnPointerExited([this](input::PointerEventArgs&) -> void {
         SetHighlighted(false);
     });
 
-    OnPointerPressed([this](input::PointerEventArgs& e) {
+    OnPointerPressed([this](input::PointerEventArgs& e) -> void {
         if (HasSubmenu()) {
             OpenSubmenu();
         } else {
@@ -40,7 +64,7 @@ MenuItem::MenuItem() {
     });
 }
 
-MenuItem::MenuItem(compat::string_view header) : MenuItem() {
+MenuItem::MenuItem(const compat::string_view header) : MenuItem() {
     SetHeader(header);
 }
 
@@ -48,46 +72,50 @@ MenuItem::~MenuItem() {
     CloseSubmenu();
 }
 
-void MenuItem::SetHeader(compat::string_view header) {
-    m_header = std::string(header.data(), header.size());
+auto MenuItem::SetHeader(const compat::string_view header) -> void {
+    m_header.assign(header.data(), header.size());
     InvalidateMeasure();
     InvalidateVisual();
 }
 
-void MenuItem::SetInputGestureText(compat::string_view text) {
-    m_inputGestureText = std::string(text.data(), text.size());
+auto MenuItem::SetInputGestureText(const compat::string_view text) -> void {
+    m_inputGestureText.assign(text.data(), text.size());
     InvalidateMeasure();
     InvalidateVisual();
 }
 
-void MenuItem::SetCommand(std::shared_ptr<mvvm::ICommand> command) {
+auto MenuItem::SetCommand(std::shared_ptr<mvvm::ICommand> command) -> void {
     m_command = std::move(command);
 }
 
-void MenuItem::AddMenuItem(std::shared_ptr<MenuItem> item) {
+auto MenuItem::AddMenuItem(std::shared_ptr<MenuItem> item) -> void {
     if (!item) {
         throw std::invalid_argument("MenuItem::AddMenuItem: item cannot be nullptr.");
     }
     m_submenuItems.push_back(std::move(item));
 }
 
-void MenuItem::RemoveMenuItem(const std::shared_ptr<MenuItem>& item) {
-    if (!item) return;
-    auto it = std::find(m_submenuItems.begin(), m_submenuItems.end(), item);
+auto MenuItem::RemoveMenuItem(const std::shared_ptr<MenuItem>& item) -> void {
+    if (!item) {
+        return;
+    }
+    const auto it = std::ranges::find(m_submenuItems, item);
     if (it != m_submenuItems.end()) {
         m_submenuItems.erase(it);
     }
 }
 
-void MenuItem::SetHighlighted(bool value) {
+auto MenuItem::SetHighlighted(const bool value) -> void {
     if (m_isHighlighted != value) {
         m_isHighlighted = value;
         InvalidateVisual();
     }
 }
 
-void MenuItem::OpenSubmenu() {
-    if (!HasSubmenu()) return;
+auto MenuItem::OpenSubmenu() -> void {
+    if (!HasSubmenu()) {
+        return;
+    }
 
     if (!m_submenuPopup) {
         auto panel = std::make_shared<layout::StackPanel>();
@@ -102,9 +130,9 @@ void MenuItem::OpenSubmenu() {
         border->SetBackground(core::Color(38, 42, 50, 255));
         border->SetBorderBrush(core::Color(65, 72, 84, 255));
         border->SetPadding(core::Thickness(2.0f));
-        border->SetChild(panel);
+        border->SetChild(std::move(panel));
 
-        m_submenuPopup = std::make_shared<Popup>(border);
+        m_submenuPopup = std::make_shared<Popup>(std::move(border));
         m_submenuPopup->SetPlacementTarget(this);
         m_submenuPopup->SetPlacementMode(PlacementMode::Right);
         m_submenuPopup->SetStaysOpen(false);
@@ -113,19 +141,19 @@ void MenuItem::OpenSubmenu() {
     m_submenuPopup->SetIsOpen(true);
 }
 
-void MenuItem::CloseSubmenu() {
+auto MenuItem::CloseSubmenu() -> void {
     if (m_submenuPopup && m_submenuPopup->IsOpen()) {
         m_submenuPopup->Close();
     }
 }
 
-void MenuItem::AddClickHandler(ClickHandler handler) {
+auto MenuItem::AddClickHandler(ClickHandler handler) -> void {
     if (handler) {
         m_clickHandlers.push_back(std::move(handler));
     }
 }
 
-void MenuItem::TriggerClick() {
+auto MenuItem::TriggerClick() -> void {
     for (const auto& handler : m_clickHandlers) {
         if (handler) {
             handler(*this);
@@ -136,50 +164,49 @@ void MenuItem::TriggerClick() {
         m_command->Execute();
     }
 
+    // Close the enclosing top-level Popup after clicking a leaf menu item
     // 點擊葉節點項目後關閉頂層所屬 Popup
-    core::Visual* cur = this;
-    while (cur) {
-        if (auto* popup = dynamic_cast<Popup*>(cur)) {
-            popup->Close();
-            break;
-        }
-        cur = cur->GetVisualParent();
+    if (Popup* const popup = FindOwningPopup(this)) {
+        popup->Close();
     }
 }
 
-core::Size MenuItem::MeasureOverride(core::Size availableSize) {
-    (void)availableSize;
-    float textWidth = static_cast<float>(m_header.size() * 9);
-    float gestureWidth = static_cast<float>(m_inputGestureText.size() * 8);
-    float totalWidth = textWidth + gestureWidth + m_padding.left + m_padding.right + (HasSubmenu() ? 24.0f : 16.0f);
-    float minWidth = 140.0f;
+auto MenuItem::MeasureOverride([[maybe_unused]] const core::Size availableSize) -> core::Size {
+    const float textWidth = static_cast<float>(m_header.size() * 9);
+    const float gestureWidth = static_cast<float>(m_inputGestureText.size() * 8);
+    const float totalWidth = textWidth + gestureWidth + m_padding.left + m_padding.right + (HasSubmenu() ? 24.0f : 16.0f);
+    constexpr float minWidth = 140.0f;
     return core::Size((std::max)(minWidth, totalWidth), 28.0f);
 }
 
-void MenuItem::OnRender(rendering::DrawingContext& dc) {
-    core::Rect rect(0.0f, 0.0f, m_visualBounds.width, m_visualBounds.height);
+auto MenuItem::OnRender(rendering::DrawingContext& dc) -> void {
+    const core::Rect rect(0.0f, 0.0f, m_visualBounds.width, m_visualBounds.height);
 
     if (m_isHighlighted) {
+        // Draw highlighted selection background
         // 反白背景繪製
         dc.DrawRectangle(rect, core::Color(65, 105, 175, 255));
     }
 
-    text::FontDescriptor font = GetFont();
+    const text::FontDescriptor font = GetFont();
 
+    // Render header label
     // 標題文字
     if (!m_header.empty()) {
         dc.DrawText(m_header, core::Point(m_padding.left, m_padding.top + 2.0f), font, m_foreground);
     }
 
+    // Render shortcut gesture text
     // 快捷鍵文字
     if (!m_inputGestureText.empty()) {
-        float gestureX = m_visualBounds.width - m_padding.right - static_cast<float>(m_inputGestureText.size() * 8) - (HasSubmenu() ? 16.0f : 0.0f);
+        const float gestureX = m_visualBounds.width - m_padding.right - static_cast<float>(m_inputGestureText.size() * 8) - (HasSubmenu() ? 16.0f : 0.0f);
         dc.DrawText(m_inputGestureText, core::Point(gestureX, m_padding.top + 2.0f), font, core::Color(150, 160, 175, 255));
     }
 
+    // Render submenu indicator arrow
     // 次級選單箭頭標記
     if (HasSubmenu()) {
-        float arrowX = m_visualBounds.width - m_padding.right - 8.0f;
+        const float arrowX = m_visualBounds.width - m_padding.right - 8.0f;
         dc.DrawText(">", core::Point(arrowX, m_padding.top + 2.0f), font, m_foreground);
     }
 }

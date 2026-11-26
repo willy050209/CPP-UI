@@ -1,7 +1,8 @@
-/*
- * File: Application.cpp
- * Purpose: Implements the Application static hub managing application lifecycle,
- *          event message loops, active forms, dispatching tasks, and fail-fast validation.
+// filepath: src/app/Application.cpp
+/**
+ * @file Application.cpp
+ * @brief Implements the Application static hub managing application lifecycle, event message loops, active forms, dispatching tasks, and fail-fast validation.
+ *        實作 Application 靜態中樞，管理應用程式生命週期、事件訊息迴圈、作用中表單、任務派送與快速失敗參數驗證。
  */
 
 #include "ui/app/Application.hpp"
@@ -9,6 +10,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
+#include <thread>
+#include <utility>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -28,6 +31,7 @@ namespace app {
 
 namespace {
 
+// Global application lifecycle state / 全域應用程式生命週期狀態
 bool s_isRunning = false;
 bool s_exitRequested = false;
 ShutdownMode s_shutdownMode = ShutdownMode::OnMainWindowClose;
@@ -35,11 +39,13 @@ std::vector<std::shared_ptr<Form>> s_openForms;
 std::weak_ptr<Form> s_activeForm;
 std::shared_ptr<Form> s_mainForm;
 
+// Application metadata / 應用程式中繼資訊
 std::string s_productName = "CPPUI Application";
 std::string s_companyName = "CPPUI";
 std::string s_executablePath = "";
 std::string s_startupPath = "";
 
+// Callbacks, IoC provider, backend, and UI dispatcher / 事件回呼、IoC 提供者、平台後端與 UI 調度器
 std::vector<Application::ExitCallback> s_exitHandlers;
 std::vector<Application::IdleCallback> s_idleHandlers;
 std::shared_ptr<ioc::IServiceProvider> s_serviceProvider;
@@ -47,7 +53,8 @@ std::shared_ptr<ioc::IServiceProvider> s_serviceProvider;
 PlatformBackend s_platformBackend = PlatformBackend::Win32;
 Dispatcher s_dispatcher;
 
-static int32_t RunInternal(std::shared_ptr<Form> mainForm) {
+// Internal message pump loop shared by Run overloads / 由各 Run 多載共享的內部訊息泵迴圈
+static auto RunInternal(std::shared_ptr<Form> mainForm) -> std::int32_t {
     s_mainForm = mainForm;
     s_isRunning = true;
     s_exitRequested = false;
@@ -58,9 +65,9 @@ static int32_t RunInternal(std::shared_ptr<Form> mainForm) {
         Application::SetActiveForm(mainForm);
     }
 
-    // 主訊息迴圈
+    // Main message pump loop / 主訊息迴圈
     while (s_isRunning && !s_exitRequested) {
-        // 先行處理並執行跨執行緒投遞的非同步任務
+        // Drain cross-thread asynchronous tasks first / 先行處理並執行跨執行緒投遞的非同步任務
         s_dispatcher.DrainTasks();
 
         if (s_shutdownMode == ShutdownMode::OnMainWindowClose) {
@@ -73,10 +80,11 @@ static int32_t RunInternal(std::shared_ptr<Form> mainForm) {
             }
         }
 
+        // Poll events on a snapshot to tolerate mutations during callbacks / 使用表單清單快照輪詢事件，避免回呼期間修改清單
         auto currentForms = s_openForms;
         for (auto& f : currentForms) {
             if (f && !f->IsDisposed()) {
-                if (auto win = f->GetPlatformWindow()) {
+                if (const auto win = f->GetPlatformWindow()) {
                     if (!win->IsClosed()) {
                         win->PollEvents();
                     }
@@ -91,9 +99,12 @@ static int32_t RunInternal(std::shared_ptr<Form> mainForm) {
         }
 
         for (const auto& idleHandler : s_idleHandlers) {
-            if (idleHandler) idleHandler();
+            if (idleHandler) {
+                idleHandler();
+            }
         }
 
+        // Wait for next window event on main form or first available open form / 於主表單或任一開啟表單等待下次視窗事件
         if (s_mainForm && s_mainForm->GetPlatformWindow() && !s_mainForm->GetPlatformWindow()->IsClosed()) {
             s_mainForm->GetPlatformWindow()->WaitEvents(16);
         } else if (!s_openForms.empty()) {
@@ -119,30 +130,33 @@ static int32_t RunInternal(std::shared_ptr<Form> mainForm) {
 
 } // anonymous namespace
 
-int32_t Application::Run() {
+auto Application::Run() -> std::int32_t {
     return RunInternal(nullptr);
 }
 
-int32_t Application::Run(Form* mainForm) {
+auto Application::Run(Form* mainForm) -> std::int32_t {
     if (!mainForm) {
         throw std::invalid_argument("Application::Run: mainForm cannot be null.");
     }
-    std::shared_ptr<Form> sharedForm(mainForm);
+    const std::shared_ptr<Form> sharedForm(mainForm);
     return RunInternal(sharedForm);
 }
 
-int32_t Application::Run(std::shared_ptr<Form> mainForm) {
+auto Application::Run(std::shared_ptr<Form> mainForm) -> std::int32_t {
     if (!mainForm) {
         throw std::invalid_argument("Application::Run: mainForm cannot be null.");
     }
-    return RunInternal(mainForm);
+    return RunInternal(std::move(mainForm));
 }
 
-void Application::Exit() {
-    if (s_exitRequested) return;
+auto Application::Exit() -> void {
+    if (s_exitRequested) {
+        return;
+    }
     s_exitRequested = true;
     s_isRunning = false;
 
+    // Close all open forms on a snapshot / 依快照關閉所有已開啟之表單
     auto formsCopy = s_openForms;
     for (auto& f : formsCopy) {
         if (f && !f->IsDisposed()) {
@@ -152,25 +166,27 @@ void Application::Exit() {
     s_openForms.clear();
     s_mainForm.reset();
 
-    auto exitHandlers = std::move(s_exitHandlers);
+    const auto exitHandlers = std::move(s_exitHandlers);
     s_exitHandlers.clear();
     for (const auto& handler : exitHandlers) {
-        if (handler) handler();
+        if (handler) {
+            handler();
+        }
     }
     s_idleHandlers.clear();
     s_dispatcher.Clear();
 }
 
-void Application::ExitThread() {
+auto Application::ExitThread() -> void {
     Exit();
 }
 
-void Application::DoEvents() {
+auto Application::DoEvents() -> void {
     s_dispatcher.DrainTasks();
     auto currentForms = s_openForms;
     for (auto& f : currentForms) {
         if (f && !f->IsDisposed()) {
-            if (auto win = f->GetPlatformWindow()) {
+            if (const auto win = f->GetPlatformWindow()) {
                 if (!win->IsClosed()) {
                     win->PollEvents();
                 }
@@ -179,31 +195,33 @@ void Application::DoEvents() {
     }
     s_dispatcher.DrainTasks();
     for (const auto& idleHandler : s_idleHandlers) {
-        if (idleHandler) idleHandler();
+        if (idleHandler) {
+            idleHandler();
+        }
     }
 }
 
-bool Application::IsRunning() noexcept {
+auto Application::IsRunning() noexcept -> bool {
     return s_isRunning;
 }
 
-std::shared_ptr<Form> Application::GetActiveForm() noexcept {
+auto Application::GetActiveForm() noexcept -> std::shared_ptr<Form> {
     return s_activeForm.lock();
 }
 
-std::vector<std::shared_ptr<Form>> Application::GetOpenForms() {
+auto Application::GetOpenForms() -> std::vector<std::shared_ptr<Form>> {
     return s_openForms;
 }
 
-ShutdownMode Application::GetShutdownMode() noexcept {
+auto Application::GetShutdownMode() noexcept -> ShutdownMode {
     return s_shutdownMode;
 }
 
-void Application::SetShutdownMode(ShutdownMode mode) noexcept {
+auto Application::SetShutdownMode(const ShutdownMode mode) noexcept -> void {
     s_shutdownMode = mode;
 }
 
-compat::string_view Application::GetExecutablePath() {
+auto Application::GetExecutablePath() -> compat::string_view {
 #if defined(_WIN32)
     if (s_executablePath.empty()) {
         char buffer[MAX_PATH] = { 0 };
@@ -215,12 +233,12 @@ compat::string_view Application::GetExecutablePath() {
     return s_executablePath;
 }
 
-compat::string_view Application::GetStartupPath() {
+auto Application::GetStartupPath() -> compat::string_view {
     if (s_startupPath.empty()) {
-        auto exePath = GetExecutablePath();
+        const auto exePath = GetExecutablePath();
         if (!exePath.empty()) {
-            std::string path(exePath.data(), exePath.size());
-            auto lastSlash = path.find_last_of("\\/");
+            const std::string path(exePath.data(), exePath.size());
+            const auto lastSlash = path.find_last_of("\\/");
             if (lastSlash != std::string::npos) {
                 s_startupPath = path.substr(0, lastSlash);
             }
@@ -229,68 +247,70 @@ compat::string_view Application::GetStartupPath() {
     return s_startupPath;
 }
 
-compat::string_view Application::GetProductName() {
+auto Application::GetProductName() -> compat::string_view {
     return s_productName;
 }
 
-void Application::SetProductName(compat::string_view name) {
+auto Application::SetProductName(const compat::string_view name) -> void {
     s_productName = std::string(name.data(), name.size());
 }
 
-compat::string_view Application::GetCompanyName() {
+auto Application::GetCompanyName() -> compat::string_view {
     return s_companyName;
 }
 
-void Application::SetCompanyName(compat::string_view name) {
+auto Application::SetCompanyName(const compat::string_view name) -> void {
     s_companyName = std::string(name.data(), name.size());
 }
 
-void Application::AddExitHandler(ExitCallback handler) {
+auto Application::AddExitHandler(ExitCallback handler) -> void {
     if (handler) {
         s_exitHandlers.push_back(std::move(handler));
     }
 }
 
-void Application::AddIdleHandler(IdleCallback handler) {
+auto Application::AddIdleHandler(IdleCallback handler) -> void {
     if (handler) {
         s_idleHandlers.push_back(std::move(handler));
     }
 }
 
-void Application::SetServiceProvider(std::shared_ptr<ioc::IServiceProvider> provider) {
+auto Application::SetServiceProvider(std::shared_ptr<ioc::IServiceProvider> provider) -> void {
     if (!provider) {
         throw std::invalid_argument("Application::SetServiceProvider: provider cannot be null.");
     }
     s_serviceProvider = std::move(provider);
 }
 
-std::shared_ptr<ioc::IServiceProvider> Application::GetServices() noexcept {
+auto Application::GetServices() noexcept -> std::shared_ptr<ioc::IServiceProvider> {
     return s_serviceProvider;
 }
 
-void Application::RegisterForm(std::shared_ptr<Form> form) {
+auto Application::RegisterForm(std::shared_ptr<Form> form) -> void {
     if (!form) {
         throw std::invalid_argument("Application::RegisterForm: form cannot be null.");
     }
     for (const auto& existing : s_openForms) {
-        if (existing.get() == form.get()) return;
+        if (existing.get() == form.get()) {
+            return;
+        }
     }
     s_openForms.push_back(form);
-    s_activeForm = form;
+    s_activeForm = std::move(form);
 }
 
-void Application::UnregisterForm(Form* form) {
+auto Application::UnregisterForm(Form* form) -> void {
     if (!form) {
         throw std::invalid_argument("Application::UnregisterForm: form cannot be null.");
     }
     s_openForms.erase(
         std::remove_if(s_openForms.begin(), s_openForms.end(),
-            [form](const std::shared_ptr<Form>& item) {
+            [form](const std::shared_ptr<Form>& item) -> bool {
                 return item.get() == form;
             }),
         s_openForms.end());
 
-    if (auto active = s_activeForm.lock()) {
+    if (const auto active = s_activeForm.lock()) {
         if (active.get() == form) {
             s_activeForm.reset();
             if (!s_openForms.empty()) {
@@ -300,45 +320,45 @@ void Application::UnregisterForm(Form* form) {
     }
 }
 
-void Application::SetActiveForm(std::shared_ptr<Form> form) {
-    s_activeForm = form;
+auto Application::SetActiveForm(std::shared_ptr<Form> form) -> void {
+    s_activeForm = std::move(form);
 }
 
-AppBuilder Application::CreateBuilder() {
+auto Application::CreateBuilder() -> AppBuilder {
     return AppBuilder();
 }
 
-PlatformBackend Application::GetPlatformBackend() noexcept {
+auto Application::GetPlatformBackend() noexcept -> PlatformBackend {
     return s_platformBackend;
 }
 
-void Application::SetPlatformBackend(PlatformBackend backend) noexcept {
+auto Application::SetPlatformBackend(const PlatformBackend backend) noexcept -> void {
     s_platformBackend = backend;
 }
 
-void Application::Post(std::function<void()> action) {
+auto Application::Post(std::function<void()> action) -> void {
     if (!action) {
         throw std::invalid_argument("Application::Post: action cannot be empty.");
     }
     s_dispatcher.Post(std::move(action));
 }
 
-void Application::Post(core::LifetimeToken token, std::function<void()> action) {
+auto Application::Post(const core::LifetimeToken token, std::function<void()> action) -> void {
     if (!action) {
         throw std::invalid_argument("Application::Post: action cannot be empty.");
     }
     s_dispatcher.Post(token, std::move(action));
 }
 
-bool Application::CheckAccess() noexcept {
+auto Application::CheckAccess() noexcept -> bool {
     return s_dispatcher.CheckAccess();
 }
 
-Dispatcher& Application::GetDispatcher() noexcept {
+auto Application::GetDispatcher() noexcept -> Dispatcher& {
     return s_dispatcher;
 }
 
-void Application::WakeUpUIThread() {
+auto Application::WakeUpUIThread() -> void {
     for (auto& f : s_openForms) {
         if (f && !f->IsDisposed() && f->GetPlatformWindow() && !f->GetPlatformWindow()->IsClosed()) {
             f->GetPlatformWindow()->WakeUp();

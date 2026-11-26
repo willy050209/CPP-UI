@@ -1,6 +1,8 @@
+// filepath: include/ui/Theme.hpp
 /**
  * @file Theme.hpp
- * @brief CPPUI 主題與設計權杖 (Theme, ThemeManager, Design Tokens) 聚合標頭檔
+ * @brief Umbrella header for the CPPUI theme system and design tokens (Theme, ThemeManager, and Token definitions).
+ *        CPPUI 主題與設計權杖 (Theme、ThemeManager 與 Design Tokens) 聚合標頭檔。
  */
 
 #pragma once

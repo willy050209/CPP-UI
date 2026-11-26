@@ -1,6 +1,10 @@
+// filepath: include/ui/Controls.hpp
 /**
  * @file Controls.hpp
- * @brief CPPUI 全套控制項庫聚合標頭檔
+ * @brief Umbrella header aggregating the complete CPPUI controls library.
+ *        Provides single-include access to all standard, layout, and overlay controls.
+ *        CPPUI 全套控制項庫聚合標頭檔。
+ *        提供單一引入介面，涵蓋所有標準、容器與浮動覆蓋層控制項。
  */
 
 #pragma once
