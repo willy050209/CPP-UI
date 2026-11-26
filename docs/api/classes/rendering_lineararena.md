@@ -1,6 +1,6 @@
 # LinearArena 類別 (cppui::rendering::LinearArena)
 
-高效連續平坦記憶體池 (Arena Allocator)，保證 8 字節硬體對齊、$O(1)$ 指標分配與零開銷幀末重設。
+高效**分頁鏈結線性記憶體池 (Page-Chained LinearArena)**，保證嚴格對齊、$O(1)$ Bump-Pointer 分配、擴容指標穩定性、零開銷幀末重設與 AddressSanitizer 記憶體毒化防呆。
 
 ---
 
@@ -21,28 +21,31 @@ namespace rendering {
 
 class LinearArena {
 public:
-    static constexpr size_t DEFAULT_CAPACITY = 256 * 1024; // 預設 256 KB
+    static constexpr std::size_t DEFAULT_CAPACITY = 256 * 1024; // 預設單頁 256 KB
 
-    explicit LinearArena(size_t initialCapacity = DEFAULT_CAPACITY);
-    ~LinearArena() = default;
+    explicit LinearArena(std::size_t initialCapacity = DEFAULT_CAPACITY);
+    ~LinearArena() noexcept;
 
     LinearArena(const LinearArena&) = delete;
-    LinearArena& operator=(const LinearArena&) = delete;
+    auto operator=(const LinearArena&) -> LinearArena& = delete;
 
     LinearArena(LinearArena&& other) noexcept;
-    LinearArena& operator=(LinearArena&& other) noexcept;
+    auto operator=(LinearArena&& other) noexcept -> LinearArena&;
 
-    void* Allocate(size_t bytes, size_t alignment = 8);
+    static constexpr auto IsAsanPoisoningEnabled() noexcept -> bool;
+
+    auto Allocate(std::size_t bytes, std::size_t alignment = 8) -> void*;
 
     template <typename T>
-    T* Allocate(size_t count = 1);
+    auto Allocate(std::size_t count = 1) -> T*;
 
-    void Reset() noexcept;
+    auto Reset() noexcept -> void;
 
-    COMPAT_NODISCARD size_t GetUsedBytes() const noexcept;
-    COMPAT_NODISCARD size_t GetCapacity() const noexcept;
-    COMPAT_NODISCARD const uint8_t* GetData() const noexcept;
-    COMPAT_NODISCARD uint8_t* GetData() noexcept;
+    COMPAT_NODISCARD auto GetUsedBytes() const noexcept -> std::size_t;
+    COMPAT_NODISCARD auto GetCapacity() const noexcept -> std::size_t;
+    COMPAT_NODISCARD auto GetPageCount() const noexcept -> std::size_t;
+    COMPAT_NODISCARD auto GetActivePageCount() const noexcept -> std::size_t;
+    COMPAT_NODISCARD auto GetPageSpan(std::size_t pageIndex) const noexcept -> compat::span<const std::uint8_t>;
 };
 
 } // namespace rendering
@@ -53,9 +56,9 @@ public:
 
 ## 簡介 (Description)
 
-在每秒 60~120 幀的現代 UI 渲染中，若每幀為成千上萬個指令個別呼叫標準函式庫的 `new` 或 `malloc`，將產生嚴重的記憶體碎片與執行期鎖定開銷。
-
-`LinearArena` 透過在底層維護一塊平坦連續的 `std::vector<uint8_t>` 緩衝區，將記憶體分配簡化為單純的**位移指標累加** ($O(1)$)。當一幀渲染結束時，呼叫 `Reset()` 僅需重置偏移指標為 0，記憶體空間完全保留供下一幀重複使用。
+在每秒 60~120 幀的現代 UI 渲染中，`LinearArena` 透過預先配置連續記憶體分頁 (`ArenaPage`) 將單幀指令與暫存分配簡化為 $O(1)$ 指標對齊遞增：
+* **擴容指標穩定性**：超出當前分頁時自動鏈結新分頁而非搬移既有記憶體，保證 `ArenaSpan` 與 `AllocateString` 指標在整個影格期間保持有效。
+* **ASan 毒化防護**：在啟用 AddressSanitizer 建置時，每次 `Reset()` 會對重置的分頁呼叫 `ASAN_POISON_MEMORY_REGION`，並於 `Allocate()` 時精確解除所請求區塊毒化（解構前全數解除毒化），在測試期立即抓出跨幀懸空讀取/寫入。
 
 ---
 

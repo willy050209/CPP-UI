@@ -57,9 +57,11 @@ struct DrawOpHeader {
 ```
 
 ### 生命週期與重用規範：
-1. **Frame Allocator 機制**：DisplayList 持有一個或多個 Page（預設每頁 64KB ~ 256KB）。
-2. **分配指針推進**：錄製操作時，僅執行 `offset += alignedSize` 的指標累加運算，時間複雜度為嚴格的 $O(1)$。
-3. **幀末重設**：當幀渲染完成（Swap Buffers 後），呼叫 `arena.Reset()`，僅將 `offset` 歸零，**不釋放實體記憶體**，下一幀直接原地覆蓋，實現**零 GC、零 Heap 分配**。
+1. **分頁鏈結 LinearArena 機制**：`LinearArena` 預先配置 256 KB 連續記憶體分頁；當超出單頁容量時以倍增分頁鏈結擴充（確保既有指標永不失效）。
+2. **分配指針推進 (Bump Pointer)**：錄製操作時，於作用中分頁執行位址對齊與 `used += padding + bytes` 累加，時間複雜度為嚴格的 $O(1)$，單幀零系統呼叫、零堆積配置。
+3. **明確生命週期狀態機 (`DisplayListState`)**：支援 `Idle` $\rightarrow$ `Recording` (`BeginRecord()`) $\rightarrow$ `Sealed` (`EndRecord()` / `Seal()`) $\rightarrow$ `Idle` (`Reset()` / `Clear()`) 狀態轉換，於 `Sealed` 唯讀期寫入將立即擲出 `std::logic_error`。
+4. **ASan 記憶體毒化防呆**：在 Clang / MSVC AddressSanitizer 建置下，`Reset()` 主動對舊分頁區間呼叫 `ASAN_POISON_MEMORY_REGION`，在測試期立即捕捉跨幀懸空參照（Dangling Reference）。
+5. **雙緩衝非同步渲染 (`DisplayListDoubleBuffer`)**：UI 執行緒錄製前端 `DisplayList`，封存後透過原子索引交換將所有權無鎖移交渲染後端，徹底消除渲染鎖競爭與單幀 256 KB 記憶體重建成本。
 
 ---
 

@@ -1,20 +1,18 @@
 # GraphicsPath 類別 (cppui::graphics::GraphicsPath)
 
-`GraphicsPath` 類別代表任意複雜的二維向量複合幾何形狀與路徑。它封裝了由直線段、矩形、圓角矩形、橢圓、圓弧、三次貝茲曲線與平滑樣條構成的子圖形序列（Figures）。支援路徑平整化折線展開（`Flatten`）、2D 仿射矩陣變換（`Transform`）、奇偶/卷繞數射線命中測試（`IsVisible`）以及筆刷邊界碰撞測試（`IsOutlineVisible`）。
-
-類別內部封裝讀寫鎖（`mutable std::shared_mutex`），支援多執行緒並發讀取與安全獨佔修改。
+`GraphicsPath` 類別代表任意複雜的二維向量複合幾何形狀與路徑控制碼。`GraphicsPath` 封裝為 **8-byte `trivially_copyable` 不可變世代控制碼**（`m_handle`），底層頂點陣列、包圍盒快取與平坦化結果由全域執行緒安全的 **`GraphicsResourcePool`** 集中託管（使用 `compat::shared_mutex` 保護並發讀寫），傳遞時僅複製 64-bit 控制碼而無深拷貝或 Heap 配置成本。
 
 ---
 
 ## 1. 元資料與規格 (Metadata)
 
 * **命名空間**：[`cppui::graphics`](../namespaces/cppui_graphics.md)
-* **標頭檔**：`#include "ui/graphics/GraphicsPath.hpp"`
-* **實作檔**：`src/graphics/GraphicsPath.cpp`
-* **內部拓撲資料結構**：
-  - 頂點陣列：`std::vector<core::Point> m_points`
-  - 控制點型別標記陣列：`std::vector<uint8_t> m_types`（依據 [`PathPointType`](graphics_enums.md#11-路徑控制點標記-pathpointtype)）
-  - 填色規則：[`FillMode`](graphics_enums.md#4-幾何路徑填色規則-fillmode)（`Alternate` 或 `Winding`）
+* **標頭檔**：`#include "ui/graphics/GraphicsPath.hpp"`、`#include "ui/graphics/GraphicsResourcePool.hpp"`
+* **實作檔**：`src/graphics/GraphicsPath.cpp`、`src/graphics/GraphicsResourcePool.cpp`
+* **物件佈局與資源池資料結構**：
+  - `sizeof(GraphicsPath) == 8`、`alignof(GraphicsPath) == 8`、`std::is_trivially_copyable`
+  - 資源池槽位儲存：`m_points`、`m_types`、`m_fillMode` 與髒追蹤平坦化快取，並支援 `FlattenInto(float, std::vector<core::Point>&)` 零配置復用寫入。
+  - `Release()`：顯式歸還底層資源池槽位並使世代控制碼失效。
 
 ---
 
@@ -26,57 +24,22 @@ namespace graphics {
 
 class Pen;
 
-class GraphicsPath {
+class alignas(8) GraphicsPath final {
 public:
-    // 建構子
     GraphicsPath();
     explicit GraphicsPath(FillMode fillMode);
     explicit GraphicsPath(compat::span<const core::Point> points, FillMode fillMode = FillMode::Alternate);
 
-    // 執行緒安全拷貝與移動語意
-    GraphicsPath(const GraphicsPath& other);
-    GraphicsPath(GraphicsPath&& other) noexcept;
-    GraphicsPath& operator=(const GraphicsPath& other);
-    GraphicsPath& operator=(GraphicsPath&& other) noexcept;
-    ~GraphicsPath() = default;
+    GraphicsPath(const GraphicsPath&) noexcept = default;
+    GraphicsPath(GraphicsPath&&) noexcept = default;
+    auto operator=(const GraphicsPath&) noexcept -> GraphicsPath& = default;
+    auto operator=(GraphicsPath&&) noexcept -> GraphicsPath& = default;
+    ~GraphicsPath() noexcept = default;
 
-    // 幾何圖元建構
-    void AddLine(core::Point p1, core::Point p2);
-    void AddLine(float x1, float y1, float x2, float y2);
-    void AddLines(compat::span<const core::Point> points);
-    void AddRectangle(const core::Rect& rect);
-    void AddRoundedRectangle(const core::Rect& rect, float radius);
-    void AddEllipse(const core::Rect& rect);
-    void AddEllipse(float x, float y, float width, float height);
-    void AddArc(const core::Rect& rect, float startAngle, float sweepAngle);
-    void AddBezier(core::Point p1, core::Point c1, core::Point c2, core::Point p2);
-    void AddCurve(compat::span<const core::Point> points);
-    void AddPolygon(compat::span<const core::Point> points);
-    void AddPath(const GraphicsPath& path, bool connect = false);
-
-    // 子圖形拓撲控制
-    void StartFigure();
-    void CloseFigure();
-    void CloseAllFigures();
-    void Reset();
-
-    // 屬性與資料查詢
-    COMPAT_NODISCARD FillMode GetFillMode() const;
-    void SetFillMode(FillMode mode);
-    COMPAT_NODISCARD core::Rect GetBounds() const;
-    COMPAT_NODISCARD size_t GetPointCount() const;
-    COMPAT_NODISCARD std::vector<core::Point> GetPathPoints() const;
-    COMPAT_NODISCARD std::vector<uint8_t> GetPathTypes() const;
-
-    // 命中測試 (Hit Testing)
-    COMPAT_NODISCARD bool IsVisible(core::Point pt) const;
-    COMPAT_NODISCARD bool IsVisible(float x, float y) const;
-    COMPAT_NODISCARD bool IsOutlineVisible(core::Point pt, const Pen& pen) const;
-
-    // 演算法操作：展開與仿射變換
-    COMPAT_NODISCARD std::vector<core::Point> Flatten(float flatness = 0.25f) const;
-    void Transform(float m11, float m12, float m21, float m22, float dx, float dy);
-    COMPAT_NODISCARD GraphicsPath Clone() const;
+    COMPAT_NODISCARD constexpr auto GetHandle() const noexcept -> std::uint64_t;
+    auto FlattenInto(float flatness, std::vector<core::Point>& outPoints) const -> void;
+    auto Release() noexcept -> void;
+    // ... AddLine / AddArc / AddBezier / AddPolygon / Flatten / Transform / Clone ...
 };
 
 } // namespace graphics

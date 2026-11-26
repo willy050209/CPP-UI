@@ -1,0 +1,33 @@
+[2026-11-26] CPPUI Extreme Performance Refactor (Cold/Hot Path Separation & Zero Single-Frame Heap Allocations)
+
+1. Summary of Architecture Refactoring (Stages 1-5):
+   - Stage 1 (Benchmark & Release LTO Baseline):
+     * CMakeLists.txt: Enabled MSVC Release /GL + /LTCG and Clang Release -flto=thin (non-ASan).
+     * tests/perf_benchmark_test.cpp: Added AllocationScope global operator new/delete gate and P50/P95/P99 latency benchmarks across 10k-node layout, 50k DisplayList record+replay, and 500-rect DirtyRectTracker overlay/merge.
+   - Stage 2 (Hot/Cold Primitive Unsealing):
+     * include/ui/graphics/GraphicsResourcePool.hpp & src/graphics/GraphicsResourcePool.cpp: Centralized generational SlotMap (compat::shared_mutex) managing pooled LinearGradient, Texture, and GraphicsPath entries with flattened-point & bounds caching.
+     * Pen (12B, align 4) & SolidBrush (4B, align 4): Refactored into compact trivially_copyable POD value types.
+     * LinearGradientBrush / TextureBrush / GraphicsPath (8B, align 8): Refactored into immutable 64-bit generational handle facades backed by GraphicsResourcePool.
+     * Brush (16B, align 8): Refactored into non-polymorphic trivially_copyable tagged value facade.
+     * src/graphics/Graphics.cpp: Eliminated per-call temporary GraphicsPath leaks by reusing Graphics::Impl scratchPath/transformedPath and Release() in ~Impl().
+   - Stage 3 (Page-Chained LinearArena, DisplayList State Machine, Zero-Alloc Recording & Replay):
+     * LinearArena: Page-chained contiguous ArenaPage blocks preserving pointer stability across growth, O(1) Reset(), and ASan manual memory poisoning (ASAN_POISON_MEMORY_REGION / ASAN_UNPOISON_MEMORY_REGION).
+     * DisplayList & DisplayListDoubleBuffer: Idle -> Recording -> Sealed state machine, zero-copy AllocateOpWithData, multi-page ForEach traversal, lock-free atomic swap double buffering.
+     * DrawingContext & DisplayListRenderer & Form: Eliminated std::vector<char> in DrawText, eliminated std::vector offset/clip/opacity stacks via inline 64-entry stack arrays, shared DisplayList path scratch buffer, and reused Form::m_frameDisplayList across frames.
+   - Stage 4 (Data-Oriented LayoutManager & Zero-Alloc DirtyRectTracker, Preserving Pimpl ABI):
+     * LayoutManager::Impl: Retained-capacity SoaLayoutBuffers + iterative convergence loop + clean-subtree pruning.
+     * DirtyRectTracker::Impl: Pre-reserved dirty/merged buffers, MergeDirtyRects() -> compat::span<const core::Rect>, in-place overlay compaction, stack-formatted FPS HUD.
+   - Stage 5 (C++23 Hot-Path Audit & CI Regression Lock):
+     * Removed range-adaptor / closure overhead in hot loops of Visual.cpp, UIElement.cpp, StackPanel.cpp, Border.cpp.
+     * Updated .github/workflows/ci.yml to enforce C++23 builds, Clang ASan+UBSan, and PerfBenchmarkTest zero-alloc / P99 gates.
+
+2. Benchmark Comparison (MSVC 2026 Release /GL /LTCG):
+   - Baseline Prim1kAllocs: 2,000 -> Refactored: 0
+   - Baseline Replay 50k Allocs: 2 -> Refactored: 0 (P99=4.479 ms)
+   - Baseline DirtyRect 500 SteadyAllocs: 3 -> Refactored: 0 (Merge+Overlay P99=0.042 ms)
+   - Record 50k Allocs: 0 (P99=0.204 ms)
+   - Layout 10k Incremental: SteadyAllocs=0 (P99=0.006 ms)
+   - Layout 10k FullResize: SteadyAllocs=0 (P99=0.355 ms)
+
+3. Verification:
+   - msvc-release: 43/43 CTest tests passed (100%, 8.99s), 0 compiler warnings/errors.

@@ -221,20 +221,19 @@ int32_t Widget::Query() const {
 
 ---
 
-## 5. CPPUI 核心子系統 Pimpl 實踐清單
+## 5. CPPUI 冷熱路徑分層與 Pimpl 實踐清單 (Cold / Hot Path Stratification)
 
-專案全面針對下列具備厚重內部狀態或多執行緒邊界的公開類別實施 Pimpl 模式：
+為避免對高頻渲染原語施加不必要之間接指標與堆積配置成本，CPPUI 依呼叫頻率實施嚴格的**冷熱路徑分離**：
 
-1. **`cppui::graphics::Graphics`**：
-   - 封裝 `DrawingContext` 錄製管線、離線點陣圖畫布切換、`InternalState` 變換矩陣堆疊。
-   - 隔離幾何點與矩形之內部坐標轉換計算。
-2. **`cppui::graphics::Bitmap`**：
-   - 封裝 `std::shared_mutex` 讀寫並發鎖、32-bit ARGB 像素記憶體連續區塊、鎖定狀態機。
-   - 移除公開標頭檔對 `<shared_mutex>` 的傳遞依賴。
-3. **`cppui::text::FontManager`**：
-   - 封裝 DirectWrite / FreeType / GDI 平台字型快取字典、記憶體字型二進位緩衝區與系統匹配索引。
-   - 採用 `compat::propagate_const<std::unique_ptr<Impl>>` 杜絕多執行緒字型度量查詢時之淺常數性竄改。
-4. **`cppui::app::Timer`**：
-   - 封裝內部訊息調度識別碼、頻率計算、狀態機（Running/Stopped）與回呼鏈列。
-5. **`cppui::theme::ThemeManager`**：
-   - 封裝當前全域色彩代幣字典、觀察者訂閱回呼串列（`ThemeChangedHandler`）與非同步視窗通知機制。
+### 5.1 冷路徑與平台/系統整合層（保留 `compat::propagate_const` Pimpl）
+1. **`cppui::app::Dispatcher` / `Timer`**、**`cppui::ioc::ServiceCollection`**、**`cppui::pal::PlatformWindowGeneric`**、**`cppui::diagnostics::VisualTreeInspector`**：保留完整 Pimpl 防火牆，確保平台標頭檔零洩漏與 ABI 穩定。
+2. **`cppui::graphics::Graphics`**：封裝離線 `Bitmap` 畫布狀態與可複用暫存路徑。
+3. **`cppui::graphics::Bitmap`**、**`cppui::text::FontManager`**、**`cppui::theme::ThemeManager`**：封裝資源快取與讀寫並發鎖。
+
+### 5.2 外層 Pimpl ABI + 內部平坦 SoA 緩衝區
+4. **`cppui::layout::LayoutManager`**：保留 8-byte Pimpl 外層介面，內部採用 `SoaLayoutBuffers`（平行連續向量 + 顯式迭代堆疊）與純迭代收斂迴圈。
+5. **`cppui::diagnostics::DirtyRectTracker`**：保留 Pimpl 外層介面，內部採用預配置保留容量向量執行就地裁剪、合併與堆疊格式化，`MergeDirtyRects()` 透過 `compat::span` 回傳零配置唯讀視圖。
+
+### 5.3 渲染熱路徑（解封 Pimpl，改採值語意與 64-bit 控制碼）
+6. **`cppui::graphics::Pen`** (`12B`) 與 **`cppui::graphics::SolidBrush`** (`4B`) / **`Brush`** (`16B`)：緊湊且 `std::is_trivially_copyable` 之值型別，直接走堆疊與暫存器傳遞。
+7. **`cppui::graphics::GraphicsPath`** / **`LinearGradientBrush`** / **`TextureBrush`** (`8B`)：不可變 64-bit 世代索引控制碼，底層頂點、快取與材質集中託管於 `GraphicsResourcePool`。

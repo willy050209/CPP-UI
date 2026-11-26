@@ -1,92 +1,89 @@
 # Brush 類別家族 (cppui::graphics::Brush)
 
-`Brush` 家族為 CPPUI 封閉幾何圖形區域填滿（如矩形、多邊形、橢圓、路徑）與文字繪製的樣式基底。它借鏡 GDI+ 設計，提供多型畫刷架構，包含**純色畫刷 (`SolidBrush`)**、**線性漸層畫刷 (`LinearGradientBrush`)** 以及**紋理材質畫刷 (`TextureBrush`)**。
-
-所有畫刷內部皆封裝讀寫鎖（`mutable std::shared_mutex`），保證跨執行緒安全存取與防止資料競爭 (Data Race)。
+`Brush` 家族為 CPPUI 封閉幾何圖形區域填滿與文字繪製的樣式原語。為徹底消除渲染熱路徑中的虛擬函式派遣與堆積配置，`Brush` 採**冷熱路徑分層值語意架構**：
+- **`SolidBrush`** (`4B`, `alignas(4)`, `trivially_copyable`)：緊湊純色值型別，直接走堆疊與暫存器。
+- **`LinearGradientBrush`** / **`TextureBrush`** (`8B`, `alignas(8)`, `trivially_copyable`)：不可變 64-bit 世代控制碼，底層漸層色標與 `Bitmap` 材質集中託管於執行緒安全的 **`GraphicsResourcePool`** SlotMap。
+- **`Brush`** (`16B`, `alignas(8)`, `trivially_copyable`)：非多型標記聯合值外觀（可由三種具體畫刷隱式建構），無 `virtual` vptr 與 Heap 配置。
 
 ---
 
-## 1. 元資料與類別層級 (Hierarchy & Metadata)
+## 1. 元資料與架構關聯 (Architecture & Metadata)
 
 * **命名空間**：[`cppui::graphics`](../namespaces/cppui_graphics.md)
-* **標頭檔**：`#include "ui/graphics/Brush.hpp"`
-* **實作檔**：`src/graphics/Brush.cpp`
+* **標頭檔**：`#include "ui/graphics/Brush.hpp"`、`#include "ui/graphics/GraphicsResourcePool.hpp"`
+* **實作檔**：`src/graphics/Brush.cpp`、`src/graphics/GraphicsResourcePool.cpp`
 
 ```mermaid
 classDiagram
     class Brush {
-        <<abstract>>
-        +GetType() BrushType*
-        +Clone() unique_ptr~Brush~*
+        <<value facade 16B>>
+        -uint64_t m_handle
+        -Color m_solidColor
+        -BrushType m_type
+        +GetType() BrushType
+        +GetSolidColor() Color
+        +GetHandle() uint64_t
+        +GetRepresentativeColor() Color
+        +Clone() Brush
     }
     class SolidBrush {
+        <<POD 4B>>
         -Color m_color
-        -shared_mutex m_mutex
         +GetColor() Color
         +SetColor(Color)
-        +Clone() unique_ptr~Brush~
+        +Clone() SolidBrush
     }
     class LinearGradientBrush {
-        -Point m_startPoint
-        -Point m_endPoint
-        -Color m_startColor
-        -Color m_endColor
-        -shared_mutex m_mutex
+        <<Handle 8B>>
+        -uint64_t m_handle
         +GetStartPoint() Point
         +SetStartPoint(Point)
-        +GetEndPoint() Point
-        +SetEndPoint(Point)
-        +GetStartColor() Color
-        +SetStartColor(Color)
-        +GetEndColor() Color
-        +SetEndColor(Color)
         +GetColorAt(Point) Color
-        +Clone() unique_ptr~Brush~
+        +Clone() LinearGradientBrush
+        +Release() void
     }
     class TextureBrush {
-        -shared_ptr~Bitmap~ m_image
-        -shared_mutex m_mutex
+        <<Handle 8B>>
+        -uint64_t m_handle
         +GetImage() shared_ptr~Bitmap~
-        +Clone() unique_ptr~Brush~
+        +Clone() TextureBrush
+        +Release() void
     }
 
-    Brush <|-- SolidBrush
-    Brush <|-- LinearGradientBrush
-    Brush <|-- TextureBrush
+    Brush <.. SolidBrush : implicit conversion
+    Brush <.. LinearGradientBrush : implicit conversion
+    Brush <.. TextureBrush : implicit conversion
 ```
 
 ---
 
-## 2. 跨執行緒自動同步模型 (Thread Safety Architecture)
+## 2. 資源池世代控制碼與並發模型 (`GraphicsResourcePool`)
 
-為了支援現代 UI 框架的高並發場景（如：後台背景執行緒動態更新漸層色彩，UI 渲染執行緒並行採樣），所有具體畫刷類別皆採用嚴格的讀寫鎖協議：
-
-1. **並發讀取（無阻塞）**：
-   - 包含 `GetColor()`, `GetStartPoint()`, `GetColorAt(pt)`, `GetImage()`, `Clone()` 等查詢方法。
-   - 自動套用 `std::shared_lock<std::shared_mutex>`，多個執行緒可同時並發讀取。
-2. **排他寫入（獨佔保護）**：
-   - 包含 `SetColor()`, `SetStartPoint()`, `SetEndPoint()`, `SetStartColor()`, `SetEndColor()` 等修改狀態方法。
-   - 自動套用 `std::unique_lock<std::shared_mutex>`，保證寫入時沒有其他執行緒正在讀取或寫入。
-3. **防死鎖拷貝賦值**：
-   - 在執行 `operator=(const Brush& other)` 時，使用標準庫 `std::lock(m_mutex, other.m_mutex)` 雙重鎖定演算法，徹底消除 AB-BA 死鎖隱患。
+1. **純色零鎖零配置**：`SolidBrush` 與 `Brush(SolidBrush)` 全程為純值 `constexpr`，不接觸任何全域鎖或 Heap。
+2. **重型資源集中託管**：`LinearGradientBrush` 與 `TextureBrush` 內部狀態存放於全域 `GraphicsResourcePool` 之 `std::deque` 穩定槽位，由 `compat::shared_mutex` 保護（多執行緒共用讀鎖 `compat::shared_lock`、排他寫鎖 `std::unique_lock`），並透過 64-bit `(index, generation)` 世代控制碼防止釋放後誤存取（Use-After-Release）。
+3. **生命週期管理**：`Release()` 可顯式歸還 SlotMap 槽位；未歸還前多個控制碼副本共享同一底層資源，`Clone()` 則在資源池配置獨立深拷貝。
 
 ---
 
-## 3. 抽象基底類別：`Brush`
+## 3. 統一值外觀類別：`Brush` (`16 Bytes`)
 
 ```cpp
 namespace cppui {
 namespace graphics {
 
-class Brush {
+class alignas(8) Brush final {
 public:
-    virtual ~Brush() = default;
+    constexpr Brush() noexcept = default;
+    constexpr Brush(SolidBrush solid) noexcept;
+    constexpr Brush(LinearGradientBrush gradient) noexcept;
+    constexpr Brush(TextureBrush texture) noexcept;
+    constexpr explicit Brush(core::Color color) noexcept;
 
-    /// <summary>取得具體畫刷型別標記。</summary>
-    COMPAT_NODISCARD virtual BrushType GetType() const noexcept = 0;
-
-    /// <summary>多型深拷貝畫刷物件。</summary>
-    COMPAT_NODISCARD virtual std::unique_ptr<Brush> Clone() const = 0;
+    COMPAT_NODISCARD constexpr auto GetType() const noexcept -> BrushType;
+    COMPAT_NODISCARD constexpr auto GetSolidColor() const noexcept -> core::Color;
+    COMPAT_NODISCARD constexpr auto GetHandle() const noexcept -> std::uint64_t;
+    COMPAT_NODISCARD auto GetRepresentativeColor() const noexcept -> core::Color;
+    COMPAT_NODISCARD constexpr auto Clone() const noexcept -> Brush;
 };
 
 } // namespace graphics

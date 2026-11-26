@@ -43,59 +43,31 @@ sequenceDiagram
 
 ---
 
-## 2. LinearArena 平坦記憶體池設計
+## 2. LinearArena 分頁平坦記憶體池設計
 
-[`LinearArena`](../classes/rendering_lineararena.md) 內部使用一塊連續的記憶體區塊。
-
-### 8 字節記憶體對齊演算
-為確保 64 位元處理器能夠以單一指令載入純量資料並避免 Unaligned Access 效能懲罰，每次分配均執行位元遮罩對齊：
-
-$$\text{alignedOffset} = (\text{offset} + (\text{alignment} - 1)) \ \& \ \sim(\text{alignment} - 1)$$
-
-```cpp
-void* LinearArena::Allocate(size_t bytes, size_t alignment) {
-    size_t alignedOffset = (m_offset + (alignment - 1)) & ~(alignment - 1);
-    size_t newOffset = alignedOffset + bytes;
-
-    if (COMPAT_UNLIKELY(newOffset > m_capacity)) {
-        // 觸發倍增擴展並保留記憶體供下一幀重用
-        size_t newCapacity = std::max(m_capacity * 2, newOffset + DEFAULT_CAPACITY);
-        m_buffer.resize(newCapacity);
-        m_capacity = newCapacity;
-    }
-
-    uint8_t* ptr = m_buffer.data() + alignedOffset;
-    m_offset = newOffset;
-    return ptr;
-}
-```
+[`LinearArena`](../classes/rendering_lineararena.md) 內部維護連續分頁區塊 (`ArenaPage`) 與 O(1) 位址遞增指標，確保擴容期間既有指標持續有效，並在 AddressSanitizer 建置下於 `Reset()` 主動執行區域毒化檢查 (`ASAN_POISON_MEMORY_REGION`)。
 
 ---
 
-## 3. Clip Stack 與可視區域剔除 (Occlusion Culling)
+## 3. 內聯狀態堆疊與可視區域剔除 (Zero-Alloc Culling)
 
-在 UI 渲染中，子控制項經常會繪製在父控制項的可視區域之外（例如滾動清單中的隱藏項目）。
-
-`DisplayListRenderer` 在遍歷命令串流時，內部維護一個由 [`core::Rect`](../classes/core_rect.md) 組成的 `std::vector<Rect> clipStack`：
-* **PushClip**：`newClip = currentClip.Intersect(op->rect)`，並將 `newClip` 壓棧。
-* **圖元繪製**：`visibleRect = op->rect.Intersect(currentClip)`。
-  * 若 `visibleRect.IsEmpty()`：**直接跳過光柵化！** 不執行任何耗時的迴圈或像素寫入。
-* **PopClip**：將棧頂彈出，恢復前一級剪裁範圍。
+`DisplayListRenderer` 在遍歷命令串流時，以 64 層堆疊內聯緩衝區（`InlineStateStack<core::Rect, 64>` 與 `InlineStateStack<float, 64>`，超過 64 層始退回向量）維護剪裁與不透明度堆疊：
+* **單幀 0 Heap 配置**：一般 UI 樹重播全程不產生任何堆積記憶體配置。
+* **PushClip / PopClip / Opacity Culling**：自動裁切或直接跳過完全不可見圖元。
 
 ---
 
-## 4. 效能基準 (Benchmark Results)
+## 4. 效能基準 (Benchmark Results — MSVC 2026 Release `/GL /LTCG`)
 
-在現代 PC 硬體與不同編譯器下進行的 50,000 個指令高壓錄製測試：
+在 MSVC C++23 Release (`/O2 /GL /LTCG`) 下經 `PerfBenchmarkTest` 實測並以全域配置攔截驗證：
 
-| 編譯器與標準 | 錄製 50,000 Ops 耗時 | 目標時間 | 記憶體使用量 |
+| 高壓基準場景 | P50 耗時 | P99 耗時 | 穩態單幀堆積配置數 (SteadyAllocs) |
 | :--- | :---: | :---: | :---: |
-| **Clang++ (C++14 / O2)** | **1.167 ms** | < 1.5 ms | 1,562 KB |
-| **G++ (C++14 / O2)** | **1.109 ms** | < 1.5 ms | 1,562 KB |
-| **MSVC (C++14 / O2)** | **1.163 ms** | < 1.5 ms | 1,562 KB |
-
-> [!TIP]
-> 相當於每秒可錄製超過 **4,300 萬個圖元指令**，足以從容因應任何複雜的現代桌面應用介面。
+| **萬級節點增量排版 (Layout 10k Incremental)** | **0.006 ms** | **0.006 ms** | **0 Allocs** |
+| **萬級節點全視窗重排 (Layout 10k FullResize)** | **0.343 ms** | **0.355 ms** | **0 Allocs** |
+| **五萬筆繪製指令錄製 (Record 50k Ops)** | **0.181 ms** | **0.204 ms** | **0 Allocs** (`Prim1kAllocs = 0`) |
+| **五萬筆指令重播光柵化 (Replay 50k Ops)** | **3.972 ms** | **4.479 ms** | **0 Allocs** |
+| **五百筆髒矩形合併 + HUD 錄製 (DirtyRect 500)** | **0.034 ms** | **0.042 ms** | **0 Allocs** |
 
 ---
 

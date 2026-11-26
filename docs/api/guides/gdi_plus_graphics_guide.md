@@ -35,10 +35,9 @@ CPPUI 借鏡 GDI+ (`System.Drawing`) 的設計，貫徹關注點分離 (SoC)：
 ## 2. 跨執行緒自動同步機制 (Automatic Multi-Threading Synchronization)
 
 在傳統圖形庫中，跨執行緒存取同一個 Bitmap 或 Path 極易發生 Data Race 或 Torn Read。
-CPPUI 的圖形物件內建 `std::shared_mutex` 讀寫鎖：
-1. **多讀取者無鎖阻塞**：`bmp->GetPixel(...)`、`path->GetBounds()` 等查詢操作自動獲取共用讀鎖 (`std::shared_lock`)，多個背景執行緒與 UI 渲染執行緒可同時採樣。
-2. **排他安全寫入**：`bmp->SetPixel(...)`、`path->AddLine(...)` 等寫入操作自動獲取獨佔寫鎖 (`std::unique_lock`)。
-3. **區塊極速存取**：需要每秒處理數百萬像素的影像濾鏡或演算法，可使用 `bmp->LockBits(...)` 與 `bmp->UnlockBits()` 在區塊範圍內進行指標級別極速操作。
+CPPUI 的圖形物件依冷熱路徑採雙軌並發設計：
+1. **熱路徑純值零鎖原語 (`Pen`, `SolidBrush`, `Brush`)**：`Pen` (12B) 與 `SolidBrush` (4B) 為無鎖且 `trivially_copyable` 之純值型別，直接走堆疊與暫存器傳遞，每幀高頻建構零 Heap 配置與零鎖定成本。
+2. **資源池集中並發同步 (`Bitmap`, `GraphicsPath`, `LinearGradientBrush`, `TextureBrush`)**：透過 64-bit 世代索引控制碼存取 `GraphicsResourcePool` 或 `Bitmap` 底層實作，內部以 `compat::shared_mutex` 提供多讀者共用讀鎖 (`compat::shared_lock`) 與排他安全寫鎖 (`std::unique_lock`)，並透過 `Bitmap::LockBits(...)` / `UnlockBits(...)` 支援像素指標級別高速操作。
 
 ### 非同步影像生成範例
 ```cpp

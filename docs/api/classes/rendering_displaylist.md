@@ -19,30 +19,53 @@
 namespace cppui {
 namespace rendering {
 
+enum class DisplayListState : std::uint8_t { Idle = 0, Recording = 1, Sealed = 2 };
+
 class DisplayList {
 public:
-    explicit DisplayList(size_t initialCapacity = LinearArena::DEFAULT_CAPACITY);
+    explicit DisplayList(std::size_t initialCapacity = LinearArena::DEFAULT_CAPACITY);
     ~DisplayList() = default;
 
     DisplayList(const DisplayList&) = delete;
-    DisplayList& operator=(const DisplayList&) = delete;
+    auto operator=(const DisplayList&) -> DisplayList& = delete;
 
     DisplayList(DisplayList&& other) noexcept;
-    DisplayList& operator=(DisplayList&& other) noexcept;
+    auto operator=(DisplayList&& other) noexcept -> DisplayList&;
+
+    auto BeginRecord() -> void;
+    auto EndRecord() noexcept -> void;
+    auto Seal() noexcept -> void;
+    COMPAT_NODISCARD auto GetState() const noexcept -> DisplayListState;
+    COMPAT_NODISCARD auto IsSealed() const noexcept -> bool;
 
     template <typename PayloadType>
-    void PushOp(DrawOpType type, const PayloadType& payload, uint16_t flags = 0);
+    auto AllocateOpWithData(DrawOpType type, std::size_t extraBytes, std::uint16_t flags = 0)
+        -> std::pair<PayloadType*, std::uint8_t*>;
 
-    void PushHeaderOnly(DrawOpType type, uint16_t flags = 0);
+    template <typename PayloadType>
+    auto PushOp(DrawOpType type, const PayloadType& payload, std::uint16_t flags = 0) -> void;
+
+    auto PushHeaderOnly(DrawOpType type, std::uint16_t flags = 0) -> void;
 
     template <typename Visitor>
-    void ForEach(Visitor&& visitor) const;
+    auto ForEach(Visitor&& visitor) const -> void;
 
-    void Clear() noexcept;
+    auto Clear() noexcept -> void;
+    auto Reset() noexcept -> void;
 
-    COMPAT_NODISCARD size_t GetOpCount() const noexcept;
-    COMPAT_NODISCARD size_t GetTotalBytes() const noexcept;
-    COMPAT_NODISCARD bool IsEmpty() const noexcept;
+    COMPAT_NODISCARD auto GetOpCount() const noexcept -> std::size_t;
+    COMPAT_NODISCARD auto GetTotalBytes() const noexcept -> std::size_t;
+    COMPAT_NODISCARD auto IsEmpty() const noexcept -> bool;
+    COMPAT_NODISCARD auto GetScratchPoints() noexcept -> std::vector<core::Point>&;
+};
+
+class DisplayListDoubleBuffer final {
+public:
+    explicit DisplayListDoubleBuffer(std::size_t initialCapacity = LinearArena::DEFAULT_CAPACITY);
+    auto BeginWrite() -> DisplayList&;
+    auto EndWriteAndSwap() noexcept -> const DisplayList&;
+    COMPAT_NODISCARD auto GetWriteBuffer() noexcept -> DisplayList&;
+    COMPAT_NODISCARD auto GetReadBuffer() const noexcept -> const DisplayList&;
 };
 
 } // namespace rendering
@@ -53,12 +76,12 @@ public:
 
 ## 簡介 (Description)
 
-`DisplayList` 類似現代圖形 API（如 Vulkan 的 Command Buffer 或 Skia 的 `SkPicture`），它將一幀的所有繪圖操作打包儲存在一塊連續的記憶體池（[`LinearArena`](rendering_lineararena.md)）中。
+`DisplayList` 類似 Vulkan Command Buffer 與 Skia `SkPicture`，將一幀的所有繪圖操作打包於分頁線性池 ([`LinearArena`](rendering_lineararena.md)) 中，並透過 `DisplayListDoubleBuffer` 支援 UI 錄製端與渲染重播端之無鎖雙緩衝交換。
 
 ### 核心特性
-* **移動語意 (Move-Only)**：禁止昂貴的拷貝，支援零拷貝移動傳遞。
-* **8 字節硬體對齊**：所有寫入的指令長度皆向上對齊至 8 字節倍數，提升 CPU 向量化存取效能。
-* **$O(1)$ 幀末重設**：呼叫 `Clear()` 僅將內部指標歸零，實體記憶體緩衝區保留供下一幀複用，杜絕記憶體抖動與 GC 停頓。
+* **明確狀態機保護**：`Idle -> Recording -> Sealed -> Idle`，在 `Sealed` 狀態寫入會立即擲出 `std::logic_error` 防止跨幀髒寫。
+* **就地變長序列化 (`AllocateOpWithData`)**：文字與路徑頂點直接寫入 Arena 尾端，徹底消除中繼 `std::vector` Heap 配置。
+* **雙緩衝無鎖切換 (`DisplayListDoubleBuffer`)**：預配兩組 `DisplayList`，每幀透過 `EndWriteAndSwap()` 以原子索引切換所有權。
 
 ---
 
