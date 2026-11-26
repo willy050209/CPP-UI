@@ -44,66 +44,52 @@ auto StackPanel::MeasureOverride(const core::Size availableSize) -> core::Size {
         ? core::Size(availableSize.width, 1000000.0f)
         : core::Size(1000000.0f, availableSize.height);
 
-    auto visibleChildren = m_children | compat::views::filter(
-        [](const std::shared_ptr<core::UIElement>& child) noexcept -> bool {
-            return child != nullptr && child->GetVisibility() != Visibility::Collapsed;
-        }
-    );
+    float totalWidth = 0.0f;
+    float totalHeight = 0.0f;
+    std::size_t visibleCount = 0;
 
-    // Measure visible children and fold desired dimensions declaratively / 度量可見子元件並宣告式摺疊尺寸
-    const StackMeasureAcc measured = compat::ranges::fold_left(
-        visibleChildren,
-        StackMeasureAcc{},
-        [isVertical, &childConstraint](const StackMeasureAcc acc, const std::shared_ptr<core::UIElement>& child) -> StackMeasureAcc {
-            child->Measure(childConstraint);
-            const core::Size desired = child->GetDesiredSize();
-            if (isVertical) {
-                return StackMeasureAcc{
-                    (std::max)(acc.totalWidth, desired.width),
-                    acc.totalHeight + desired.height,
-                    acc.visibleCount + 1
-                };
-            }
-            return StackMeasureAcc{
-                acc.totalWidth + desired.width,
-                (std::max)(acc.totalHeight, desired.height),
-                acc.visibleCount + 1
-            };
+    for (const std::shared_ptr<core::UIElement>& child : m_children) {
+        if (!child || child->GetVisibility() == Visibility::Collapsed) {
+            continue;
         }
-    );
+        child->Measure(childConstraint);
+        const core::Size desired = child->GetDesiredSize();
+        if (isVertical) {
+            totalWidth = (std::max)(totalWidth, desired.width);
+            totalHeight += desired.height;
+        } else {
+            totalWidth += desired.width;
+            totalHeight = (std::max)(totalHeight, desired.height);
+        }
+        ++visibleCount;
+    }
 
-    const float totalSpacing = (measured.visibleCount > 1)
-        ? static_cast<float>(measured.visibleCount - 1) * m_spacing
+    const float totalSpacing = (visibleCount > 1)
+        ? static_cast<float>(visibleCount - 1) * m_spacing
         : 0.0f;
 
     return isVertical
-        ? core::Size(measured.totalWidth, measured.totalHeight + totalSpacing)
-        : core::Size(measured.totalWidth + totalSpacing, measured.totalHeight);
+        ? core::Size(totalWidth, totalHeight + totalSpacing)
+        : core::Size(totalWidth + totalSpacing, totalHeight);
 }
 
 auto StackPanel::ArrangeOverride(const core::Size finalSize) -> void {
     const bool isVertical = (m_orientation == Orientation::Vertical);
-    auto visibleChildren = m_children | compat::views::filter(
-        [](const std::shared_ptr<core::UIElement>& child) noexcept -> bool {
-            return child != nullptr && child->GetVisibility() != Visibility::Collapsed;
-        }
-    );
+    float offset = 0.0f;
 
-    // Thread main-axis offset through fold_left across visible children / 透過 fold_left 傳遞主軸位移排列子元件
-    const float finalOffset = compat::ranges::fold_left(
-        visibleChildren,
-        0.0f,
-        [this, isVertical, &finalSize](const float offset, const std::shared_ptr<core::UIElement>& child) -> float {
-            const core::Size desired = child->GetDesiredSize();
-            if (isVertical) {
-                child->Arrange(core::Rect(0.0f, offset, finalSize.width, desired.height));
-                return offset + desired.height + m_spacing;
-            }
-            child->Arrange(core::Rect(offset, 0.0f, desired.width, finalSize.height));
-            return offset + desired.width + m_spacing;
+    for (const std::shared_ptr<core::UIElement>& child : m_children) {
+        if (!child || child->GetVisibility() == Visibility::Collapsed) {
+            continue;
         }
-    );
-    [[maybe_unused]] const float unusedOffset = finalOffset;
+        const core::Size desired = child->GetDesiredSize();
+        if (isVertical) {
+            child->Arrange(core::Rect(0.0f, offset, finalSize.width, desired.height));
+            offset += desired.height + m_spacing;
+        } else {
+            child->Arrange(core::Rect(offset, 0.0f, desired.width, finalSize.height));
+            offset += desired.width + m_spacing;
+        }
+    }
 }
 
 } // namespace layout

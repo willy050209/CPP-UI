@@ -173,15 +173,13 @@ auto Visual::HitTest(const Point localPoint) -> Visual* {
         return nullptr;
     }
 
-    // Traverse visible children in reverse Z-order to hit topmost elements first
-    // 反向 Z-Order 優先搜尋最上層的可見子元件
-    auto visibleChildrenReversed = m_visualChildren
-        | compat::views::reverse
-        | compat::views::filter([](const std::shared_ptr<Visual>& child) noexcept -> bool {
-            return child != nullptr && child->IsVisible();
-        });
-
-    for (const auto& child : visibleChildrenReversed) {
+    // Traverse visible children in reverse Z-order to hit topmost elements first (zero range-adaptor overhead)
+    // 反向 Z-Order 直接索引遍歷最上層的可見子元件（零視圖配接器開銷）
+    for (std::size_t i = m_visualChildren.size(); i > 0; --i) {
+        const auto& child = m_visualChildren[i - 1];
+        if (!child || !child->IsVisible()) {
+            continue;
+        }
         const Point childLocal(
             localPoint.x - child->m_visualOffset.x,
             localPoint.y - child->m_visualOffset.y
@@ -215,14 +213,12 @@ auto Visual::Render(rendering::DrawingContext& dc) -> void {
     // Invoke virtual render hook / 呼叫虛擬繪圖自訂點
     OnRender(dc);
 
-    // Recursively render visible child nodes / 遞迴渲染可見子節點
-    auto visibleChildren = m_visualChildren
-        | compat::views::filter([](const std::shared_ptr<Visual>& child) noexcept -> bool {
-            return child != nullptr && child->IsVisible();
-        });
-
-    for (const auto& child : visibleChildren) {
-        child->Render(dc);
+    // Direct linear iteration over visible child nodes on rendering hot path
+    // 渲染熱路徑直接線性走訪可見子節點
+    for (const auto& child : m_visualChildren) {
+        if (child && child->IsVisible()) {
+            child->Render(dc);
+        }
     }
 
     // Invoke post-render hook for foreground adorners and overlay scrollbars

@@ -152,18 +152,11 @@ auto ForEachVisibleUIElement(
     const std::vector<std::shared_ptr<Visual>>& children,
     TFunc&& func
 ) -> void {
-    // Mutable view pipeline required because filter_view caches begin()
-    // 過濾視圖需為非 const 以支援快取 begin() 疊代器
-    auto visibleUIElements = children
-        | compat::views::transform([](const std::shared_ptr<Visual>& childVisual) noexcept -> UIElement* {
-            return dynamic_cast<UIElement*>(childVisual.get());
-        })
-        | compat::views::filter([](const UIElement* const childUI) noexcept -> bool {
-            return childUI != nullptr && childUI->IsVisible();
-        });
-
-    for (UIElement* const childUI : visibleUIElements) {
-        func(childUI);
+    for (const std::shared_ptr<Visual>& childVisual : children) {
+        auto* const childUI = dynamic_cast<UIElement*>(childVisual.get());
+        if (childUI != nullptr && childUI->IsVisible()) {
+            func(childUI);
+        }
     }
 }
 

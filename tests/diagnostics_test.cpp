@@ -52,6 +52,17 @@ static auto TestDirtyRectTracker() -> void {
     tracker.RecordDirtyRect(core::Rect(0.0f, 0.0f, 0.0f, 0.0f));
     assert(tracker.GetDirtyRectCount() == 1);
 
+    // Record overlapping and out-of-bounds dirty rects and verify zero-alloc MergeDirtyRects
+    // 記錄重疊與超界矩形，驗證零配置 MergeDirtyRects 裁剪與合併
+    tracker.Preallocate(32);
+    tracker.RecordDirtyRect(core::Rect(50.0f, 20.0f, 60.0f, 40.0f));
+    tracker.RecordDirtyRect(core::Rect(300.0f, 300.0f, 50.0f, 50.0f));
+    const compat::span<const core::Rect> merged = tracker.MergeDirtyRects(core::Rect(0.0f, 0.0f, 200.0f, 200.0f));
+    assert(merged.size() == 1);
+    assert(merged[0].x == 10.0f && merged[0].y == 20.0f);
+    assert(merged[0].Right() == 200.0f && merged[0].Bottom() == 170.0f);
+    assert(tracker.GetMergedDirtyRects().size() == 1);
+
     // Update FPS counters
     // 更新 FPS
     for (std::int32_t i = 0; i < 60; ++i) {

@@ -38,12 +38,11 @@ static auto DrawBorderEdges(
         { core::Point(localRect.Right(), localRect.y),   core::Point(localRect.Right(), localRect.Bottom()), borderThickness.right }
     }};
 
-    auto activeEdges = edges | compat::views::filter([](const EdgeLineSpec& edge) noexcept -> bool {
-        return edge.thickness > 0.0f;
-    });
-    compat::ranges::for_each(activeEdges, [&dc, borderBrush](const EdgeLineSpec& edge) -> void {
-        dc.DrawLine(edge.start, edge.end, borderBrush, edge.thickness);
-    });
+    for (const EdgeLineSpec& edge : edges) {
+        if (edge.thickness > 0.0f) {
+            dc.DrawLine(edge.start, edge.end, borderBrush, edge.thickness);
+        }
+    }
 }
 
 } // namespace
