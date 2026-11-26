@@ -45,6 +45,20 @@ else()
 endif()
 
 # -----------------------------------------------------------------------------
+# AddressSanitizer + UBSan 記憶體安全檢查
+# 注意：VS 18 Insiders (MSVC 14.52) /fsanitize=address 存在 DLL_PROCESS_DETACH 死結，
+# 因此僅在 Clang 非 Release 工具鏈預設啟用 ASan+UBSan；Release 建置保留完整 LTO 與配置追蹤。
+# -----------------------------------------------------------------------------
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+    set(_CPPUI_ASAN_DEFAULT ON)
+else()
+    set(_CPPUI_ASAN_DEFAULT OFF)
+endif()
+option(CPPUI_ENABLE_ASAN "Enable AddressSanitizer/UBSan (Default ON for non-Release Clang)" ${_CPPUI_ASAN_DEFAULT})
+set(ASAN_DLL "" CACHE INTERNAL "AddressSanitizer runtime DLL")
+set(ASAN_DLL_DIR "" CACHE INTERNAL "AddressSanitizer runtime DLL directory")
+
+# -----------------------------------------------------------------------------
 # 跨編譯單元最佳化 (LTO / Whole Program Optimization) - 僅於非 ASan Release 啟用
 # -----------------------------------------------------------------------------
 option(CPPUI_ENABLE_LTO "Enable Link-Time Optimization (MSVC /GL+/LTCG, Clang -flto=thin) for Release builds" ON)
@@ -63,20 +77,6 @@ endif()
 if(MINGW)
     add_link_options(-static -static-libgcc -static-libstdc++)
 endif()
-
-# -----------------------------------------------------------------------------
-# AddressSanitizer + UBSan 記憶體安全檢查
-# 注意：VS 18 Insiders (MSVC 14.52) /fsanitize=address 存在 DLL_PROCESS_DETACH 死結，
-# 因此僅在 Clang 工具鏈預設啟用 ASan+UBSan；MSVC 請使用 Debug (/RTC1 /sdl) 與 Release (/W4 /WX /sdl)。
-# -----------------------------------------------------------------------------
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    set(_CPPUI_ASAN_DEFAULT ON)
-else()
-    set(_CPPUI_ASAN_DEFAULT OFF)
-endif()
-option(CPPUI_ENABLE_ASAN "Enable AddressSanitizer/UBSan (Default ON for Clang, OFF for MSVC)" ${_CPPUI_ASAN_DEFAULT})
-set(ASAN_DLL "" CACHE INTERNAL "AddressSanitizer runtime DLL")
-set(ASAN_DLL_DIR "" CACHE INTERNAL "AddressSanitizer runtime DLL directory")
 
 if(CPPUI_ENABLE_ASAN)
     if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -417,7 +417,7 @@ if(CPPUI_BUILD_DESIGNER)
     )
 
     add_library(cppui_designer_core STATIC ${CPPUI_DESIGNER_SOURCES})
-    target_link_libraries(cppui_designer_core PUBLIC cppui_headers)
+    target_link_libraries(cppui_designer_core PUBLIC cppui_headers cppui_core)
     target_include_directories(cppui_designer_core
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

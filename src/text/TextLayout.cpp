@@ -74,6 +74,10 @@ auto TextLayout::GetNativeHandle() const noexcept -> void* {
     if (m_impl && m_impl->nativeLayout != nullptr) {
         return static_cast<void*>(m_impl->nativeLayout);
     }
+#else
+    if (m_impl) {
+        return static_cast<void*>(m_impl.get());
+    }
 #endif
     return nullptr;
 }

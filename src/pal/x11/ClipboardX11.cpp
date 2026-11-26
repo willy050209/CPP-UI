@@ -7,7 +7,7 @@
 
 #if defined(CPPUI_HAS_X11) && CPPUI_HAS_X11
 
-#include "src/pal/x11/ClipboardX11.hpp"
+#include "ClipboardX11.hpp"
 #include <chrono>
 #include <cstddef>
 #include <cstdint>

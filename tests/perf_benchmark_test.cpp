@@ -123,7 +123,15 @@ static auto ComputePercentiles(std::vector<double>& samples) -> LatencySummary {
 } // namespace
 
 #if !CPPUI_BENCH_HAS_ASAN
-auto operator new(const std::size_t size) -> void* {
+#if defined(__GNUC__) && !defined(__clang__)
+#define CPPUI_BENCH_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define CPPUI_BENCH_NOINLINE __declspec(noinline)
+#else
+#define CPPUI_BENCH_NOINLINE
+#endif
+
+CPPUI_BENCH_NOINLINE static auto TrackedMalloc(const std::size_t size) -> void* {
     if (g_trackAllocations) {
         ++g_allocCount;
         g_allocBytes += static_cast<std::uint64_t>(size);
@@ -136,24 +144,32 @@ auto operator new(const std::size_t size) -> void* {
     return ptr;
 }
 
-auto operator delete(void* const ptr) noexcept -> void {
+CPPUI_BENCH_NOINLINE static auto TrackedFree(void* const ptr) noexcept -> void {
     std::free(ptr);
+}
+
+auto operator new(const std::size_t size) -> void* {
+    return TrackedMalloc(size);
+}
+
+auto operator delete(void* const ptr) noexcept -> void {
+    TrackedFree(ptr);
 }
 
 auto operator delete(void* const ptr, const std::size_t) noexcept -> void {
-    std::free(ptr);
+    TrackedFree(ptr);
 }
 
 auto operator new[](const std::size_t size) -> void* {
-    return ::operator new(size);
+    return TrackedMalloc(size);
 }
 
 auto operator delete[](void* const ptr) noexcept -> void {
-    ::operator delete(ptr);
+    TrackedFree(ptr);
 }
 
 auto operator delete[](void* const ptr, const std::size_t) noexcept -> void {
-    ::operator delete(ptr);
+    TrackedFree(ptr);
 }
 #endif
 

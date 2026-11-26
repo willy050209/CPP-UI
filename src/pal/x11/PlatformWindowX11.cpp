@@ -6,7 +6,7 @@
  */
 
 #include "PlatformWindowX11.hpp"
-#include "src/pal/x11/ClipboardX11.hpp"
+#include "ClipboardX11.hpp"
 
 #if defined(CPPUI_HAS_X11) && CPPUI_HAS_X11
 

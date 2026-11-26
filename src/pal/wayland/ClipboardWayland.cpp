@@ -7,7 +7,7 @@
 
 #if defined(CPPUI_HAS_WAYLAND) && CPPUI_HAS_WAYLAND
 
-#include "src/pal/wayland/ClipboardWayland.hpp"
+#include "ClipboardWayland.hpp"
 #include <chrono>
 #include <cstddef>
 #include <cstdint>

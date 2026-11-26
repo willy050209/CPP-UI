@@ -82,7 +82,7 @@ struct TextLayoutEngine::Impl {
     /// <param name="wrapping">Wrapping policy. / 折行策略。</param>
     /// <param name="trimming">Trimming policy. / 修剪省略策略。</param>
     /// <returns>Constructed TextLayout instance. / 建立完成之 TextLayout 實例。</returns>
-    CPPUI_NO_ASAN COMPAT_NODISCARD auto CreateLayout(
+    COMPAT_NODISCARD CPPUI_NO_ASAN auto CreateLayout(
         const compat::string_view text,
         const FontDescriptor& font,
         const float maxWidth,

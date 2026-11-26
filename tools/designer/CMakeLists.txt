@@ -10,8 +10,8 @@ add_executable(cppui-designer
 
 target_link_libraries(cppui-designer
     PRIVATE
-        cppui_core
         cppui_designer_core
+        cppui_core
 )
 
 target_include_directories(cppui-designer

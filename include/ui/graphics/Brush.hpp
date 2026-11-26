@@ -297,13 +297,13 @@ public:
         , m_type(BrushType::SolidColor) {}
 
     /// <summary>Implicitly constructs from a LinearGradientBrush handle. / 由 LinearGradientBrush 控制碼隱式建構。</summary>
-    COMPAT_CONSTEXPR Brush(const LinearGradientBrush gradient) noexcept
+    Brush(const LinearGradientBrush gradient) noexcept
         : m_handle(gradient.GetHandle())
         , m_solidColor(core::Color(0, 0, 0, 255))
         , m_type(BrushType::LinearGradient) {}
 
     /// <summary>Implicitly constructs from a TextureBrush handle. / 由 TextureBrush 控制碼隱式建構。</summary>
-    COMPAT_CONSTEXPR Brush(const TextureBrush texture) noexcept
+    Brush(const TextureBrush texture) noexcept
         : m_handle(texture.GetHandle())
         , m_solidColor(core::Color(0, 0, 0, 255))
         , m_type(BrushType::Texture) {}
