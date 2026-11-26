@@ -8,7 +8,7 @@ on:
 
 jobs:
   msvc-build:
-    name: MSVC (Windows 2022, C++20)
+    name: MSVC (Windows 2022, C++23 + Perf Gate)
     runs-on: windows-2022
     steps:
       - name: Checkout Repository
@@ -17,8 +17,8 @@ jobs:
       - name: Setup MSVC Developer Environment
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Configure CMake (MSVC x64)
-        run: cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_CXX_STANDARD=20
+      - name: Configure CMake (MSVC x64 Release LTO)
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_CXX_STANDARD=23
 
       - name: Build All Targets (cppui_core, tests, examples)
         run: cmake --build build --config Release
@@ -26,8 +26,11 @@ jobs:
       - name: Run CTest Suite
         run: ctest --test-dir build -C Release --output-on-failure --verbose
 
+      - name: Enforce Single-Frame Zero-Alloc & P99 Perf Gate
+        run: build\bin\Release\perf_benchmark_test.exe
+
   clang-windows-build:
-    name: Clang-CL (Windows 2022, C++20)
+    name: Clang-CL (Windows 2022, C++23)
     runs-on: windows-2022
     steps:
       - name: Checkout Repository
@@ -37,13 +40,16 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Configure CMake (Clang-CL with Ninja)
-        run: cmake -B build -G "Ninja" -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_C_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20
+        run: cmake -B build -G "Ninja" -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_C_COMPILER=clang-cl -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=23
 
       - name: Build All Targets
         run: cmake --build build
 
       - name: Run CTest Suite
         run: ctest --test-dir build --output-on-failure --verbose
+
+      - name: Enforce Single-Frame Zero-Alloc & P99 Perf Gate
+        run: build\bin\perf_benchmark_test.exe
 
   mingw-windows-build:
     name: MinGW GCC (Windows UCRT64, C++20)
@@ -97,7 +103,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure --verbose
 
   linux-clang-build:
-    name: Clang++ (Ubuntu Linux, C++20)
+    name: Clang++ (Ubuntu Linux, C++23 + ASan/UBSan)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -108,14 +114,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build clang
 
-      - name: Configure CMake (Clang++ with Ninja)
-        run: cmake -B build -G "Ninja" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20
+      - name: Configure CMake (Clang++ Release ThinLTO)
+        run: cmake -B build -G "Ninja" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=23
 
       - name: Build All Targets
         run: cmake --build build
 
-      - name: Run CTest Suite
-        run: ctest --test-dir build --output-on-failure --verbose
+      - name: Run CTest Suite & Perf Gate
+        run: ctest --test-dir build --output-on-failure --verbose && ./build/bin/perf_benchmark_test
+
+      - name: Configure CMake (Clang++ ASan + UBSan)
+        run: cmake -B build-asan -G "Ninja" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_STANDARD=23 -DCPPUI_ENABLE_ASAN=ON
+
+      - name: Build & Verify ASan + Arena Poisoning
+        run: cmake --build build-asan && ctest --test-dir build-asan --output-on-failure
 
   macos-build:
     name: Apple Clang (macOS, C++20)

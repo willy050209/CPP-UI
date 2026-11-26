@@ -25,6 +25,11 @@ add_executable(display_list_test display_list_test.cpp)
 target_link_libraries(display_list_test PRIVATE cppui_core)
 add_test(NAME DisplayListTest COMMAND display_list_test)
 
+# 極致效能微基準與單幀零配置回歸測試
+add_executable(perf_benchmark_test perf_benchmark_test.cpp)
+target_link_libraries(perf_benchmark_test PRIVATE cppui_core)
+add_test(NAME PerfBenchmarkTest COMMAND perf_benchmark_test)
+
 # M3 文字管線與排版測試
 add_executable(text_pipeline_test text_pipeline_test.cpp)
 target_link_libraries(text_pipeline_test PRIVATE cppui_core)
