@@ -52,7 +52,7 @@ public:
     explicit Parser(const compat::string_view text)
         : m_text(text), m_pos(0), m_line(1), m_col(1) {}
 
-    auto Parse() -> compat::expected<JsonValue, DesignerError> {
+    COMPAT_NODISCARD auto Parse() -> compat::expected<JsonValue, DesignerError> {
         skipWhitespace();
         if (m_pos >= m_text.size()) {
             return makeError("Empty JSON input");
@@ -67,7 +67,7 @@ public:
     }
 
 private:
-    auto parseValue() -> compat::expected<JsonValue, DesignerError> {
+    COMPAT_NODISCARD auto parseValue() -> compat::expected<JsonValue, DesignerError> {
         skipWhitespace();
         if (m_pos >= m_text.size()) {
             return makeError("Unexpected end of JSON input");
@@ -84,7 +84,7 @@ private:
         return makeError(std::string("Unexpected character: '") + ch + "'");
     }
 
-    auto parseObject() -> compat::expected<JsonValue, DesignerError> {
+    COMPAT_NODISCARD auto parseObject() -> compat::expected<JsonValue, DesignerError> {
         m_pos++; // skip '{' / 略過 '{'
         m_col++;
         JsonValue::ObjectType obj;
@@ -140,7 +140,7 @@ private:
         }
     }
 
-    auto parseArray() -> compat::expected<JsonValue, DesignerError> {
+    COMPAT_NODISCARD auto parseArray() -> compat::expected<JsonValue, DesignerError> {
         m_pos++; // skip '[' / 略過 '['
         m_col++;
         JsonValue::ArrayType arr;
@@ -180,7 +180,7 @@ private:
         }
     }
 
-    auto parseRawString() -> compat::expected<std::string, DesignerError> {
+    COMPAT_NODISCARD auto parseRawString() -> compat::expected<std::string, DesignerError> {
         m_pos++; // skip opening '"' / 略過起始引號
         m_col++;
         std::string str;
@@ -215,13 +215,13 @@ private:
         return makeError("Unterminated string");
     }
 
-    auto parseString() -> compat::expected<JsonValue, DesignerError> {
+    COMPAT_NODISCARD auto parseString() -> compat::expected<JsonValue, DesignerError> {
         return parseRawString().transform([](std::string s) -> JsonValue {
             return JsonValue(std::move(s));
         });
     }
 
-    auto parseBool() -> compat::expected<JsonValue, DesignerError> {
+    COMPAT_NODISCARD auto parseBool() -> compat::expected<JsonValue, DesignerError> {
         if (m_text.substr(m_pos, 4) == "true") {
             m_pos += 4;
             m_col += 4;
@@ -235,7 +235,7 @@ private:
         return makeError("Invalid boolean token");
     }
 
-    auto parseNull() -> compat::expected<JsonValue, DesignerError> {
+    COMPAT_NODISCARD auto parseNull() -> compat::expected<JsonValue, DesignerError> {
         if (m_text.substr(m_pos, 4) == "null") {
             m_pos += 4;
             m_col += 4;
@@ -244,7 +244,7 @@ private:
         return makeError("Invalid null token");
     }
 
-    auto parseNumber() -> compat::expected<JsonValue, DesignerError> {
+    COMPAT_NODISCARD auto parseNumber() -> compat::expected<JsonValue, DesignerError> {
         const std::size_t start = m_pos;
         if (m_text[m_pos] == '-') {
             m_pos++;

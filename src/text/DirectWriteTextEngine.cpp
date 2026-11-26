@@ -112,18 +112,17 @@ auto DirectWriteTextEngine::Utf8ToUtf16(const compat::string_view utf8Str) -> st
 }
 
 auto DirectWriteTextEngine::Utf16ToUtf8(
-    const wchar_t* const utf16Str,
-    const std::size_t length
+    const compat::span<const wchar_t> utf16Str
 ) -> std::string {
-    if (utf16Str == nullptr || length == 0) {
+    if (utf16Str.empty()) {
         return std::string();
     }
 
     const std::int32_t len = static_cast<std::int32_t>(WideCharToMultiByte(
         CP_UTF8,
         0,
-        utf16Str,
-        static_cast<std::int32_t>(length),
+        utf16Str.data(),
+        static_cast<std::int32_t>(utf16Str.size()),
         nullptr,
         0,
         nullptr,
@@ -137,8 +136,8 @@ auto DirectWriteTextEngine::Utf16ToUtf8(
     WideCharToMultiByte(
         CP_UTF8,
         0,
-        utf16Str,
-        static_cast<std::int32_t>(length),
+        utf16Str.data(),
+        static_cast<std::int32_t>(utf16Str.size()),
         result.data(),
         len,
         nullptr,

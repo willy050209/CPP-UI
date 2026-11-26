@@ -241,16 +241,17 @@ struct RawImeData {
     /// <param name="txt">Null-terminated UTF-8 string (may be null). / 以空字元結尾之 UTF-8 字串（可為空指標）。</param>
     /// <param name="cursorPos">Cursor character offset. / 游標字元偏移。</param>
     /// <param name="result">True if committed result, false if composing. / 是否為定稿確認。</param>
-    RawImeData(const char* txt, std::int32_t cursorPos, bool result) noexcept
+    /// <summary>Constructs IME event data safely from a string view. / 從字串視圖安全建構組字事件資料。</summary>
+    /// <param name="txt">IME text view. / 組字文字視圖。</param>
+    /// <param name="cursorPos">Caret position within text. / 游標位置。</param>
+    /// <param name="result">Whether string is committed result. / 是否為最終送出字串。</param>
+    explicit RawImeData(const compat::string_view txt, const std::int32_t cursorPos, const bool result) noexcept
         : text{}, cursorPosition(cursorPos), isResult(result) {
-        if (txt) {
-            std::size_t i = 0;
-            while (i < sizeof(text) - 1 && txt[i] != '\0') {
-                text[i] = txt[i];
-                ++i;
-            }
-            text[i] = '\0';
+        const std::size_t copyLen = txt.size() < (sizeof(text) - 1) ? txt.size() : (sizeof(text) - 1);
+        for (std::size_t i = 0; i < copyLen; ++i) {
+            text[i] = txt[i];
         }
+        text[copyLen] = '\0';
     }
 };
 

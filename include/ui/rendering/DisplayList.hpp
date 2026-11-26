@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 #include "compat/Compat.hpp"
+#include "ui/core/Attributes.hpp"
 #include "ui/rendering/LinearArena.hpp"
 #include "ui/rendering/DrawOp.hpp"
 #include "ui/text/TextLayout.hpp"
@@ -131,6 +132,7 @@ public:
     /// Returns the current recording lifecycle state.
     /// 取得目前顯示清單狀態機狀態。
     /// </summary>
+    /// <returns>Current lifecycle state. / 目前顯示清單狀態機狀態。</returns>
     COMPAT_NODISCARD auto GetState() const noexcept -> DisplayListState {
         return m_state;
     }
@@ -139,6 +141,7 @@ public:
     /// Checks whether the DisplayList is currently sealed for read-only playback.
     /// 檢查顯示清單是否處於唯讀封存狀態。
     /// </summary>
+    /// <returns>True if sealed for read-only playback, false otherwise. / 若處於唯讀封存狀態則傳回 true。</returns>
     COMPAT_NODISCARD auto IsSealed() const noexcept -> bool {
         return m_state == DisplayListState::Sealed;
     }
@@ -174,12 +177,12 @@ public:
         const std::size_t alignedSize = (rawSize + 7) & ~static_cast<std::size_t>(7);
         auto* const mem = static_cast<std::uint8_t*>(m_arena.Allocate(alignedSize, 8));
 
-        auto* const header = reinterpret_cast<DrawOpHeader*>(mem);
+        auto* const header = ::new (static_cast<void*>(mem)) DrawOpHeader();
         header->type = type;
         header->flags = flags;
         header->size = static_cast<std::uint32_t>(alignedSize);
 
-        auto* const destPayload = reinterpret_cast<PayloadType*>(mem + sizeof(DrawOpHeader));
+        auto* const destPayload = ::new (static_cast<void*>(mem + sizeof(DrawOpHeader))) PayloadType;
         std::uint8_t* const extraPtr = (extraBytes > 0) ? (mem + kBaseSize) : nullptr;
         ++m_opCount;
         return { destPayload, extraPtr };
@@ -206,13 +209,12 @@ public:
 
         auto* const mem = static_cast<std::uint8_t*>(m_arena.Allocate(kAlignedSize, 8));
 
-        auto* const header = reinterpret_cast<DrawOpHeader*>(mem);
+        auto* const header = ::new (static_cast<void*>(mem)) DrawOpHeader();
         header->type = type;
         header->flags = flags;
         header->size = static_cast<std::uint32_t>(kAlignedSize);
 
-        auto* const destPayload = reinterpret_cast<PayloadType*>(mem + sizeof(DrawOpHeader));
-        *destPayload = payload;
+        ::new (static_cast<void*>(mem + sizeof(DrawOpHeader))) PayloadType(payload);
 
         ++m_opCount;
     }
@@ -222,20 +224,28 @@ public:
     /// 將帶有變長二進位資料的繪圖操作寫入平坦記憶體池 (保證 8 字節對齊)。
     /// </summary>
     /// <typeparam name="PayloadType">Trivially destructible payload type. / 必須為可平凡解構之負載型別。</typeparam>
+    /// <typeparam name="ExtraElem">Trivially copyable trailing element type. / 可平凡複製的附加資料元素型別。</typeparam>
     /// <param name="type">Operation opcode. / 操作指令類型。</param>
     /// <param name="payload">Payload structure to serialize. / 欲序列化之負載結構。</param>
-    /// <param name="extraData">Pointer to trailing extra bytes. / 指向附加二進位資料的指標。</param>
-    /// <param name="extraBytes">Number of trailing extra bytes. / 附加資料位元組數。</param>
+    /// <param name="extraData">Read-only span of trailing elements. / 附加二進位或陣列元素唯讀視圖。</param>
     /// <param name="flags">Optional operation flags. / 可選之操作標誌位元。</param>
     /// <exception cref="std::logic_error">Thrown if DisplayList is Sealed. / 若清單已封存則擲出例外。</exception>
     /// <exception cref="std::length_error">Thrown if total operation size overflows header limits. / 若操作總長度超過標頭上限時擲出例外。</exception>
-    template <typename PayloadType>
-    auto PushOpWithData(DrawOpType type, const PayloadType& payload, const void* extraData, std::size_t extraBytes, std::uint16_t flags = 0) -> void {
+    template <typename PayloadType, typename ExtraElem = std::uint8_t>
+    auto PushOpWithData(
+        const DrawOpType type,
+        const PayloadType& payload,
+        const compat::span<const ExtraElem> extraData,
+        const std::uint16_t flags = 0
+    ) -> void {
+        static_assert(std::is_trivially_copyable<ExtraElem>::value,
+            "DisplayList::PushOpWithData only supports trivially copyable extra elements!");
+        const std::size_t extraBytes = extraData.size() * sizeof(ExtraElem);
         const auto allocated = AllocateOpWithData<PayloadType>(type, extraBytes, flags);
         *allocated.first = payload;
 
-        if (extraData && extraBytes > 0) {
-            std::memcpy(allocated.second, extraData, extraBytes);
+        if (!extraData.empty()) {
+            std::memcpy(allocated.second, extraData.data(), extraBytes);
         }
     }
 
@@ -252,7 +262,7 @@ public:
         constexpr std::size_t kAlignedSize = (kRawSize + 7) & ~static_cast<std::size_t>(7);
         auto* const mem = static_cast<std::uint8_t*>(m_arena.Allocate(kAlignedSize, 8));
 
-        auto* const header = reinterpret_cast<DrawOpHeader*>(mem);
+        auto* const header = ::new (static_cast<void*>(mem)) DrawOpHeader();
         header->type = type;
         header->flags = flags;
         header->size = static_cast<std::uint32_t>(kAlignedSize);
@@ -288,17 +298,18 @@ public:
             const std::uint8_t* const end = current + pageSpan.size();
 
             while (current < end) {
-                const auto* const header = reinterpret_cast<const DrawOpHeader*>(current);
-                if (COMPAT_UNLIKELY(header->size == 0)) {
+                DrawOpHeader header{};
+                std::memcpy(&header, current, sizeof(DrawOpHeader));
+                if (COMPAT_UNLIKELY(header.size == 0)) {
                     // Guard against infinite loop on malformed zero-size header
                     // 防禦異常零長度標頭造成的無窮迴圈
                     break;
                 }
 
                 const void* const payload = current + sizeof(DrawOpHeader);
-                visitor(*header, payload);
+                visitor(header, payload);
 
-                current += header->size;
+                current += header.size;
             }
         }
     }
@@ -348,7 +359,7 @@ public:
     /// 取得命令串流底層連續二進位緩衝區切片視圖 (span)。
     /// </summary>
     /// <returns>Read-only byte span view. / 唯讀 span 緩衝區切片。</returns>
-    COMPAT_NODISCARD auto GetBufferSpan() const noexcept -> compat::span<const std::uint8_t> {
+    COMPAT_NODISCARD auto GetBufferSpan() const noexcept CPPUI_LIFETIMEBOUND -> compat::span<const std::uint8_t> {
         return m_arena.GetSpan();
     }
 

@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include "compat/Compat.hpp"
+#include "ui/core/Attributes.hpp"
 #include "ui/core/Geometry.hpp"
 #include "ui/graphics/GraphicsTypes.hpp"
 
@@ -18,6 +19,9 @@ namespace cppui {
 namespace graphics {
 
 class Brush;
+class SolidBrush;
+class LinearGradientBrush;
+class TextureBrush;
 
 /// <summary>
 /// Compact POD geometric stroke pen (Pen).
@@ -56,6 +60,24 @@ public:
     /// <param name="width">Line width (must be >= 0.0f). / 線條寬度，必須大於或等於 0.0f。</param>
     /// <exception cref="std::invalid_argument">Thrown when width is less than 0.0f. / 若 width 小於 0.0f 擲出例外。</exception>
     explicit Pen(const Brush& brush, float width = 1.0f);
+
+    /// <summary>Constructs a pen from a SolidBrush and line width. / 以純色畫刷與線寬建構畫筆。</summary>
+    /// <param name="solid">Solid brush value. / 純色畫刷。</param>
+    /// <param name="width">Line width (must be >= 0.0f). / 線條寬度，必須大於或等於 0.0f。</param>
+    /// <exception cref="std::invalid_argument">Thrown when width is less than 0.0f. / 若 width 小於 0.0f 擲出例外。</exception>
+    explicit Pen(SolidBrush solid, float width = 1.0f);
+
+    /// <summary>Constructs a pen from a LinearGradientBrush and line width. / 以線性漸層畫刷與線寬建構畫筆。</summary>
+    /// <param name="gradient">Linear gradient brush handle. / 線性漸層畫刷。</param>
+    /// <param name="width">Line width (must be >= 0.0f). / 線條寬度，必須大於或等於 0.0f。</param>
+    /// <exception cref="std::invalid_argument">Thrown when width is less than 0.0f. / 若 width 小於 0.0f 擲出例外。</exception>
+    explicit Pen(LinearGradientBrush gradient, float width = 1.0f);
+
+    /// <summary>Constructs a pen from a TextureBrush and line width. / 以材質紋理畫刷與線寬建構畫筆。</summary>
+    /// <param name="texture">Texture brush handle. / 材質畫刷。</param>
+    /// <param name="width">Line width (must be >= 0.0f). / 線條寬度，必須大於或等於 0.0f。</param>
+    /// <exception cref="std::invalid_argument">Thrown when width is less than 0.0f. / 若 width 小於 0.0f 擲出例外。</exception>
+    explicit Pen(TextureBrush texture, float width = 1.0f);
 
     Pen(const Pen&) noexcept = default;
     Pen(Pen&&) noexcept = default;
@@ -190,7 +212,7 @@ private:
     // Corner join style (1 byte) / 線段轉角連接樣式
     LineJoin     m_lineJoin{ LineJoin::Miter };
     // Explicit alignment padding byte / 顯式對齊填充位元組
-    std::uint8_t m_reserved{ 0 };
+    CPPUI_MAYBE_UNUSED std::uint8_t m_reserved{ 0 };
 };
 
 static_assert(std::is_trivially_copyable<Pen>::value, "Pen must be trivially_copyable");

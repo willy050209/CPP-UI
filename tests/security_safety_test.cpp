@@ -101,7 +101,11 @@ static auto TestArenaTrivialDestructionAndAlignment() -> void {
     textOp.origin = core::Point(10.0f, 10.0f);
     textOp.color = core::Color(255, 255, 255, 255);
     textOp.textLength = static_cast<std::uint32_t>(testStr.size());
-    dl.PushOpWithData(rendering::DrawOpType::DrawText, textOp, testStr.data(), testStr.size());
+    dl.PushOpWithData(
+        rendering::DrawOpType::DrawText,
+        textOp,
+        compat::span<const char>(testStr.data(), testStr.size())
+    );
 
     assert(dl.GetOpCount() == 2);
     [[maybe_unused]] std::size_t inspected = 0;

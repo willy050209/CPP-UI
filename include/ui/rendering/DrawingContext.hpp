@@ -48,6 +48,12 @@ public:
     /// </summary>
     ~DrawingContext() = default;
 
+    /// <summary>
+    /// Records a filled rectangle drawing command using a SolidBrush value.
+    /// 使用純色畫刷值錄製填色矩形繪製指令。
+    /// </summary>
+    /// <param name="rect">Rectangle bounds. / 矩形邊界。</param>
+    /// <param name="brush">Solid fill brush value. / 純色填色畫刷值。</param>
     auto DrawRectangle(const core::Rect& rect, const graphics::SolidBrush& brush) -> void {
         DrawRectangle(rect, brush.GetColor());
     }
@@ -83,6 +89,13 @@ public:
         m_displayList.PushOp(DrawOpType::DrawRoundedRectangle, op);
     }
 
+    /// <summary>
+    /// Records a line segment drawing command using a Pen value.
+    /// 使用畫筆值錄製線段繪製指令。
+    /// </summary>
+    /// <param name="p1">Start point coordinates. / 起點座標。</param>
+    /// <param name="p2">End point coordinates. / 終點座標。</param>
+    /// <param name="pen">Stroke pen value. / 描邊畫筆值。</param>
     auto DrawLine(core::Point p1, core::Point p2, const graphics::Pen& pen) -> void {
         DrawLine(p1, p2, pen.GetColor(), pen.GetWidth());
     }
@@ -216,8 +229,7 @@ public:
         m_displayList.PushOpWithData(
             DrawOpType::DrawPath,
             op,
-            scratchPoints.data(),
-            scratchPoints.size() * sizeof(core::Point)
+            compat::span<const core::Point>(scratchPoints.data(), scratchPoints.size())
         );
     }
 
@@ -268,8 +280,7 @@ public:
         m_displayList.PushOpWithData(
             DrawOpType::FillPath,
             op,
-            scratchPoints.data(),
-            scratchPoints.size() * sizeof(core::Point)
+            compat::span<const core::Point>(scratchPoints.data(), scratchPoints.size())
         );
     }
 

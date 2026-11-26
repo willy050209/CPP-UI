@@ -210,9 +210,9 @@ auto WriteBmpInternal(
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     };
 
-    out.write(reinterpret_cast<const char*>(fileHeader), static_cast<std::streamsize>(sizeof(fileHeader)));
-    out.write(reinterpret_cast<const char*>(infoHeader), static_cast<std::streamsize>(sizeof(infoHeader)));
-    out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(imageSize));
+    out.write(static_cast<const char*>(static_cast<const void*>(fileHeader)), static_cast<std::streamsize>(sizeof(fileHeader)));
+    out.write(static_cast<const char*>(static_cast<const void*>(infoHeader)), static_cast<std::streamsize>(sizeof(infoHeader)));
+    out.write(static_cast<const char*>(static_cast<const void*>(pixels.data())), static_cast<std::streamsize>(imageSize));
     out.flush();
     return out.good();
 }

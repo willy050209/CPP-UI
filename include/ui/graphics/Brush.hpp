@@ -13,6 +13,7 @@
 #include <memory>
 #include <type_traits>
 #include "compat/Compat.hpp"
+#include "ui/core/Attributes.hpp"
 #include "ui/core/Geometry.hpp"
 #include "ui/graphics/GraphicsTypes.hpp"
 
@@ -290,20 +291,20 @@ public:
     /// <summary>Default constructs an opaque black solid brush facade. / 預設建構黑色純色畫刷。</summary>
     COMPAT_CONSTEXPR Brush() noexcept = default;
 
-    /// <summary>Implicitly constructs from a SolidBrush value. / 由 SolidBrush 值隱式建構。</summary>
-    COMPAT_CONSTEXPR Brush(const SolidBrush solid) noexcept
+    /// <summary>Explicitly constructs from a SolidBrush value. / 由 SolidBrush 值顯式建構。</summary>
+    COMPAT_CONSTEXPR explicit Brush(const SolidBrush solid) noexcept
         : m_handle(0)
         , m_solidColor(solid.GetColor())
         , m_type(BrushType::SolidColor) {}
 
-    /// <summary>Implicitly constructs from a LinearGradientBrush handle. / 由 LinearGradientBrush 控制碼隱式建構。</summary>
-    Brush(const LinearGradientBrush gradient) noexcept
+    /// <summary>Explicitly constructs from a LinearGradientBrush handle. / 由 LinearGradientBrush 控制碼顯式建構。</summary>
+    explicit Brush(const LinearGradientBrush gradient) noexcept
         : m_handle(gradient.GetHandle())
         , m_solidColor(core::Color(0, 0, 0, 255))
         , m_type(BrushType::LinearGradient) {}
 
-    /// <summary>Implicitly constructs from a TextureBrush handle. / 由 TextureBrush 控制碼隱式建構。</summary>
-    Brush(const TextureBrush texture) noexcept
+    /// <summary>Explicitly constructs from a TextureBrush handle. / 由 TextureBrush 控制碼顯式建構。</summary>
+    explicit Brush(const TextureBrush texture) noexcept
         : m_handle(texture.GetHandle())
         , m_solidColor(core::Color(0, 0, 0, 255))
         , m_type(BrushType::Texture) {}
@@ -350,7 +351,7 @@ private:
     std::uint64_t m_handle{ 0 };
     core::Color   m_solidColor{ 0, 0, 0, 255 };
     BrushType     m_type{ BrushType::SolidColor };
-    std::uint8_t  m_reserved[3]{ 0, 0, 0 };
+    CPPUI_MAYBE_UNUSED std::uint8_t  m_reserved[3]{ 0, 0, 0 };
 };
 
 static_assert(std::is_trivially_copyable<Brush>::value, "Brush must be trivially_copyable");

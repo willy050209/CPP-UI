@@ -21,5 +21,17 @@ Pen::Pen(const Brush& brush, const float width)
     }
 }
 
+Pen::Pen(const SolidBrush solid, const float width)
+    : Pen(Brush(solid), width) {
+}
+
+Pen::Pen(const LinearGradientBrush gradient, const float width)
+    : Pen(Brush(gradient), width) {
+}
+
+Pen::Pen(const TextureBrush texture, const float width)
+    : Pen(Brush(texture), width) {
+}
+
 } // namespace graphics
 } // namespace cppui

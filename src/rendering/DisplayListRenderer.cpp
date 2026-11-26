@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #if defined(CPPUI_HAS_SKIA) && CPPUI_HAS_SKIA
@@ -36,6 +37,19 @@ namespace cppui {
 namespace rendering {
 
 namespace {
+
+/// <summary>
+/// Safely reads a serialized vertex Point at index from trailing op byte storage.
+/// 安全地從指令尾端連續位元組區段讀取指定索引之頂點座標。
+/// </summary>
+/// <param name="base">Start address of packed Point array bytes. / 連續頂點位元組緩衝區起始位址。</param>
+/// <param name="index">Zero-based vertex index. / 頂點索引。</param>
+/// <returns>Deserialized core::Point value. / 讀取之頂點座標值。</returns>
+COMPAT_NODISCARD static auto ReadOpPoint(const std::uint8_t* const base, const std::size_t index) noexcept -> core::Point {
+    core::Point pt{};
+    std::memcpy(&pt, base + index * sizeof(core::Point), sizeof(core::Point));
+    return pt;
+}
 
 /// <summary>
 /// Computes the axis-aligned intersection of two rectangles.
@@ -259,7 +273,8 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
                 }
                 case DrawOpType::DrawText: {
                     const auto* const op = static_cast<const DrawTextOp*>(payload);
-                    const char* const extraData = reinterpret_cast<const char*>(op) + sizeof(DrawTextOp);
+                    const auto* const extraBytes = static_cast<const std::uint8_t*>(payload) + sizeof(DrawTextOp);
+                    const auto* const extraData = static_cast<const char*>(static_cast<const void*>(extraBytes));
                     const compat::string_view family(extraData, op->familyLength);
                     const compat::string_view text(extraData + op->familyLength, op->textLength);
                     target->DrawText(text, op->origin, family, op->fontSize, op->fontWeight, op->fontStyle, op->color, clipStack.back());
@@ -296,16 +311,18 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
                 case DrawOpType::DrawPath: {
                     const auto* const op = static_cast<const DrawPathOp*>(payload);
                     if (op->pointCount >= 2) {
-                        const auto* const points = reinterpret_cast<const core::Point*>(reinterpret_cast<const char*>(op) + sizeof(DrawPathOp));
+                        const auto* const pointsBytes = static_cast<const std::uint8_t*>(payload) + sizeof(DrawPathOp);
                         SkPaint paint;
                         paint.setColor(SkColorSetARGB(op->color.a, op->color.r, op->color.g, op->color.b));
                         paint.setStrokeWidth(op->strokeWidth);
                         paint.setStyle(SkPaint::kStroke_Style);
                         paint.setAntiAlias(true);
                         SkPath skPath;
-                        skPath.moveTo(points[0].x, points[0].y);
+                        const core::Point firstPt = ReadOpPoint(pointsBytes, 0);
+                        skPath.moveTo(firstPt.x, firstPt.y);
                         for (std::size_t i = 1; i < op->pointCount; ++i) {
-                            skPath.lineTo(points[i].x, points[i].y);
+                            const core::Point pt = ReadOpPoint(pointsBytes, i);
+                            skPath.lineTo(pt.x, pt.y);
                         }
                         skCanvas->drawPath(skPath, paint);
                     }
@@ -315,7 +332,7 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
                 case DrawOpType::FillPath: {
                     const auto* const op = static_cast<const FillPathOp*>(payload);
                     if (op->pointCount >= 3) {
-                        const auto* const points = reinterpret_cast<const core::Point*>(reinterpret_cast<const char*>(op) + sizeof(FillPathOp));
+                        const auto* const pointsBytes = static_cast<const std::uint8_t*>(payload) + sizeof(FillPathOp);
                         SkPaint paint;
                         paint.setStyle(SkPaint::kFill_Style);
                         paint.setAntiAlias(true);
@@ -334,9 +351,11 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
                         }
                         SkPath skPath;
                         skPath.setFillType(op->fillMode == 0 ? SkPathFillType::kEvenOdd : SkPathFillType::kWinding);
-                        skPath.moveTo(points[0].x, points[0].y);
+                        const core::Point firstPt = ReadOpPoint(pointsBytes, 0);
+                        skPath.moveTo(firstPt.x, firstPt.y);
                         for (std::size_t i = 1; i < op->pointCount; ++i) {
-                            skPath.lineTo(points[i].x, points[i].y);
+                            const core::Point pt = ReadOpPoint(pointsBytes, i);
+                            skPath.lineTo(pt.x, pt.y);
                         }
                         skPath.close();
                         skCanvas->drawPath(skPath, paint);
@@ -595,7 +614,8 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
                     break;
                 }
                 const auto* const op = static_cast<const DrawTextOp*>(payload);
-                const char* const extraData = reinterpret_cast<const char*>(op) + sizeof(DrawTextOp);
+                const auto* const extraBytes = static_cast<const std::uint8_t*>(payload) + sizeof(DrawTextOp);
+                const auto* const extraData = static_cast<const char*>(static_cast<const void*>(extraBytes));
                 const compat::string_view family(extraData, op->familyLength);
                 const compat::string_view text(extraData + op->familyLength, op->textLength);
 
@@ -722,19 +742,21 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
                     break;
                 }
 
-                const auto* const points = reinterpret_cast<const core::Point*>(reinterpret_cast<const char*>(op) + sizeof(DrawPathOp));
+                const auto* const pointsBytes = static_cast<const std::uint8_t*>(payload) + sizeof(DrawPathOp);
                 const core::Color finalColor = ApplyOpacity(op->color, currentOpacity);
                 const std::uint32_t stride = target->GetWidth();
                 const std::uint32_t pixelValue = finalColor.ToArgb();
 
                 for (std::size_t i = 0; i + 1 < op->pointCount; ++i) {
+                    const core::Point p1 = ReadOpPoint(pointsBytes, i);
+                    const core::Point p2 = ReadOpPoint(pointsBytes, i + 1);
                     DrawBresenhamLine(
                         pixels,
                         stride,
-                        static_cast<std::int32_t>(points[i].x * dpiScale),
-                        static_cast<std::int32_t>(points[i].y * dpiScale),
-                        static_cast<std::int32_t>(points[i + 1].x * dpiScale),
-                        static_cast<std::int32_t>(points[i + 1].y * dpiScale),
+                        static_cast<std::int32_t>(p1.x * dpiScale),
+                        static_cast<std::int32_t>(p1.y * dpiScale),
+                        static_cast<std::int32_t>(p2.x * dpiScale),
+                        static_cast<std::int32_t>(p2.y * dpiScale),
                         currentClip,
                         pixelValue
                     );
@@ -766,7 +788,7 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
                     break;
                 }
 
-                const auto* const points = reinterpret_cast<const core::Point*>(reinterpret_cast<const char*>(op) + sizeof(FillPathOp));
+                const auto* const pointsBytes = static_cast<const std::uint8_t*>(payload) + sizeof(FillPathOp);
                 const core::Color finalColor = ApplyOpacity(op->color, currentOpacity);
                 const std::uint32_t stride = target->GetWidth();
                 const std::uint32_t pixelValue = finalColor.ToArgb();
@@ -794,10 +816,12 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
                         // 射線交叉點計算 (針對內聯多邊形頂點)
                         std::int32_t crossings = 0;
                         for (std::size_t i = 0, j = op->pointCount - 1; i < op->pointCount; j = i++) {
-                            const float p1x = points[i].x * dpiScale;
-                            const float p1y = points[i].y * dpiScale;
-                            const float p2x = points[j].x * dpiScale;
-                            const float p2y = points[j].y * dpiScale;
+                            const core::Point pt1 = ReadOpPoint(pointsBytes, i);
+                            const core::Point pt2 = ReadOpPoint(pointsBytes, j);
+                            const float p1x = pt1.x * dpiScale;
+                            const float p1y = pt1.y * dpiScale;
+                            const float p2x = pt2.x * dpiScale;
+                            const float p2y = pt2.y * dpiScale;
                             if (((p1y > py) != (p2y > py)) &&
                                 (px < (p2x - p1x) * (py - p1y) / (p2y - p1y + 0.000001f) + p1x)) {
                                 ++crossings;

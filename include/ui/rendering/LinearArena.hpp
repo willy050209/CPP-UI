@@ -13,12 +13,14 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
 #include "compat/Compat.hpp"
+#include "ui/core/Attributes.hpp"
 
 #if defined(__has_feature)
 #  if __has_feature(address_sanitizer)
@@ -241,19 +243,19 @@ public:
         // 熱路徑：於當前作用中分頁執行 O(1) 指標對齊遞增，零堆積配置
         for (;;) {
             ArenaPage& active = m_pages[m_activePageIndex];
-            const std::uintptr_t baseAddr = reinterpret_cast<std::uintptr_t>(active.storage.data() + active.used);
-            const std::uintptr_t alignedAddr = (baseAddr + (alignment - 1)) & ~(static_cast<std::uintptr_t>(alignment - 1));
-            const std::size_t padding = static_cast<std::size_t>(alignedAddr - baseAddr);
-            const std::size_t remaining = active.storage.size() - active.used;
+            const std::size_t initialSpace = active.storage.size() - active.used;
+            std::size_t space = initialSpace;
+            void* alignedPtr = static_cast<void*>(active.storage.data() + active.used);
 
-            if (COMPAT_LIKELY(padding <= remaining && bytes <= remaining - padding)) {
+            if (COMPAT_LIKELY(std::align(alignment, bytes, alignedPtr, space) != nullptr)) {
+                const std::size_t padding = initialSpace - space;
                 const std::size_t delta = padding + bytes;
                 active.used += delta;
                 m_totalUsedBytes += delta;
 #if CPPUI_HAS_ASAN_POISON
-                ASAN_UNPOISON_MEMORY_REGION(reinterpret_cast<void*>(alignedAddr), bytes);
+                ASAN_UNPOISON_MEMORY_REGION(alignedPtr, bytes);
 #endif
-                return reinterpret_cast<void*>(alignedAddr);
+                return alignedPtr;
             }
 
             // Advance to next pre-allocated page or allocate a chained page
@@ -314,7 +316,7 @@ public:
     /// <param name="str">Source string view. / 來源字串視圖。</param>
     /// <returns>String view bound to the arena buffer. / 繫結於 Arena 平坦緩衝區之 string_view。</returns>
     /// <exception cref="std::length_error">Thrown if str.size() + 1 overflows size_t. / 若字串長度溢位時擲出例外。</exception>
-    auto AllocateString(compat::string_view str) -> compat::string_view {
+    auto AllocateString(compat::string_view str) CPPUI_LIFETIMEBOUND -> compat::string_view {
         if (str.empty()) {
             return compat::string_view();
         }
@@ -390,7 +392,7 @@ public:
     /// </summary>
     /// <param name="pageIndex">Zero-based page index. / 分頁索引。</param>
     /// <returns>Read-only byte span for the page. / 該分頁之唯讀位元組 span。</returns>
-    COMPAT_NODISCARD auto GetPageSpan(const std::size_t pageIndex) const noexcept -> compat::span<const std::uint8_t> {
+    COMPAT_NODISCARD auto GetPageSpan(const std::size_t pageIndex) const noexcept CPPUI_LIFETIMEBOUND -> compat::span<const std::uint8_t> {
         if (pageIndex >= m_pages.size()) {
             return {};
         }
@@ -402,7 +404,7 @@ public:
     /// 取得主分頁緩衝區原始資料指標 (常數重載)。
     /// </summary>
     /// <returns>Read-only pointer to first page buffer, or nullptr if empty. / 主分頁唯讀指標。</returns>
-    COMPAT_NODISCARD auto GetData() const noexcept -> const std::uint8_t* {
+    COMPAT_NODISCARD auto GetData() const noexcept CPPUI_LIFETIMEBOUND -> const std::uint8_t* {
         return m_pages.empty() ? nullptr : m_pages[0].storage.data();
     }
 
@@ -411,7 +413,7 @@ public:
     /// 取得主分頁緩衝區原始資料指標。
     /// </summary>
     /// <returns>Pointer to first page buffer, or nullptr if empty. / 主分頁緩衝區指標。</returns>
-    COMPAT_NODISCARD auto GetData() noexcept -> std::uint8_t* {
+    COMPAT_NODISCARD auto GetData() noexcept CPPUI_LIFETIMEBOUND -> std::uint8_t* {
         return m_pages.empty() ? nullptr : m_pages[0].storage.data();
     }
 
@@ -420,7 +422,7 @@ public:
     /// 取得主分頁已使用資料之連續切片視圖 (span, 唯讀)。
     /// </summary>
     /// <returns>Read-only span view. / 唯讀 span 視圖。</returns>
-    COMPAT_NODISCARD auto GetSpan() const noexcept -> compat::span<const std::uint8_t> {
+    COMPAT_NODISCARD auto GetSpan() const noexcept CPPUI_LIFETIMEBOUND -> compat::span<const std::uint8_t> {
         if (m_pages.empty()) {
             return {};
         }
@@ -432,7 +434,7 @@ public:
     /// 取得主分頁已使用資料之連續切片視圖 (span, 可寫)。
     /// </summary>
     /// <returns>Mutable span view. / 可寫 span 視圖。</returns>
-    COMPAT_NODISCARD auto GetSpan() noexcept -> compat::span<std::uint8_t> {
+    COMPAT_NODISCARD auto GetSpan() noexcept CPPUI_LIFETIMEBOUND -> compat::span<std::uint8_t> {
         if (m_pages.empty()) {
             return {};
         }

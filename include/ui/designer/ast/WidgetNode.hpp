@@ -233,7 +233,7 @@ public:
     /// </summary>
     /// <param name="child">Child node unique_ptr. / 子節點唯一指標。</param>
     /// <returns>Void on success or DesignerError. / 成功回傳 void，否則回傳錯誤。</returns>
-    auto AddChild(std::unique_ptr<WidgetNode> child) -> compat::expected<void, DesignerError>;
+    COMPAT_NODISCARD auto AddChild(std::unique_ptr<WidgetNode> child) -> compat::expected<void, DesignerError>;
 
     /// <summary>
     /// Inserts a child node at the specified index (automatically validated via CardinalityValidator).
@@ -242,7 +242,7 @@ public:
     /// <param name="index">Insertion index. / 插入位置索引。</param>
     /// <param name="child">Child node unique_ptr. / 子節點唯一指標。</param>
     /// <returns>Void on success or DesignerError. / 成功回傳 void，否則回傳錯誤。</returns>
-    auto InsertChild(std::size_t index, std::unique_ptr<WidgetNode> child) -> compat::expected<void, DesignerError>;
+    COMPAT_NODISCARD auto InsertChild(std::size_t index, std::unique_ptr<WidgetNode> child) -> compat::expected<void, DesignerError>;
 
     /// <summary>
     /// Removes a child node at index and returns its ownership.
@@ -250,7 +250,7 @@ public:
     /// </summary>
     /// <param name="index">Child index. / 子節點索引。</param>
     /// <returns>Removed child unique_ptr or DesignerError. / 被移除之子節點或錯誤。</returns>
-    auto RemoveChild(std::size_t index) -> compat::expected<std::unique_ptr<WidgetNode>, DesignerError>;
+    COMPAT_NODISCARD auto RemoveChild(std::size_t index) -> compat::expected<std::unique_ptr<WidgetNode>, DesignerError>;
 
     /// <summary>
     /// Removes a child node by UUID and returns its ownership.
@@ -258,7 +258,7 @@ public:
     /// </summary>
     /// <param name="uuid">Target child UUID. / 目標子節點 UUID。</param>
     /// <returns>Removed child unique_ptr or DesignerError. / 被移除之子節點或錯誤。</returns>
-    auto RemoveChildByUuid(compat::string_view uuid) -> compat::expected<std::unique_ptr<WidgetNode>, DesignerError>;
+    COMPAT_NODISCARD auto RemoveChildByUuid(compat::string_view uuid) -> compat::expected<std::unique_ptr<WidgetNode>, DesignerError>;
 
     /// <summary>
     /// Finds the index of a direct child node.

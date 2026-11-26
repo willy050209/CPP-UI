@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include "compat/Compat.hpp"
+#include "ui/core/Attributes.hpp"
 #include "ui/core/Geometry.hpp"
 #include "ui/diagnostics/DiagnosticsOptions.hpp"
 #include "ui/rendering/DrawingContext.hpp"
@@ -79,14 +80,14 @@ public:
     /// </summary>
     /// <param name="viewportBounds">Optional viewport clip bounds (ignored if empty). / 選用之視口裁切邊界。</param>
     /// <returns>Read-only span over merged non-overlapping rectangles. / 合併後之唯讀矩形切片。</returns>
-    auto MergeDirtyRects(const core::Rect& viewportBounds = core::Rect()) -> compat::span<const core::Rect>;
+    auto MergeDirtyRects(const core::Rect& viewportBounds = core::Rect()) CPPUI_LIFETIMEBOUND -> compat::span<const core::Rect>;
 
     /// <summary>
     /// Returns the most recently merged dirty rectangles without copying.
     /// 取得最近一次合併後之重繪矩形切片（零拷貝唯讀視圖）。
     /// </summary>
     /// <returns>Read-only span view over merged rectangles. / 唯讀矩形切片視圖。</returns>
-    COMPAT_NODISCARD auto GetMergedDirtyRects() const noexcept -> compat::span<const core::Rect>;
+    COMPAT_NODISCARD auto GetMergedDirtyRects() const noexcept CPPUI_LIFETIMEBOUND -> compat::span<const core::Rect>;
 
     /// <summary>
     /// Renders diagnostic overlays (dirty-rect fade-out boxes and FPS HUD) onto the drawing context.

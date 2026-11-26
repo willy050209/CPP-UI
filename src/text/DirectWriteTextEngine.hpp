@@ -78,13 +78,12 @@ public:
     static auto Utf8ToUtf16(compat::string_view utf8Str) -> std::wstring;
 
     /// <summary>
-    /// Converts a UTF-16 wide character buffer to a UTF-8 std::string.
-    /// 將 UTF-16 寬字元緩衝區轉換為 UTF-8 std::string。
+    /// Converts a UTF-16 wide character span to a UTF-8 std::string.
+    /// 將 UTF-16 寬字元切片轉換為 UTF-8 std::string。
     /// </summary>
-    /// <param name="utf16Str">Pointer to UTF-16 character buffer. / UTF-16 寬字元緩衝區指標。</param>
-    /// <param name="length">Number of wide characters to convert. / 欲轉換之寬字元長度。</param>
+    /// <param name="utf16Str">UTF-16 wide character span. / UTF-16 寬字元切片。</param>
     /// <returns>Converted UTF-8 string. / 轉換後之 UTF-8 字串。</returns>
-    static auto Utf16ToUtf8(const wchar_t* utf16Str, std::size_t length) -> std::string;
+    COMPAT_NODISCARD static auto Utf16ToUtf8(compat::span<const wchar_t> utf16Str) -> std::string;
 
     /// <summary>
     /// Retrieves a cached IDWriteTextFormat or creates a new one for the given descriptor.

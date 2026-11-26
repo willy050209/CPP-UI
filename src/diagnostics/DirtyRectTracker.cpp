@@ -263,12 +263,12 @@ auto DirtyRectTracker::RenderOverlay(
         dc.DrawRoundedRectangle(bannerRect, 4.0f, core::Color(0, 0, 0, 190));
 
         std::array<char, 32> fpsBuffer{};
-        const int written = std::snprintf(
+        const std::int32_t written = static_cast<std::int32_t>(std::snprintf(
             fpsBuffer.data(),
             fpsBuffer.size(),
             "FPS: %.1f",
             static_cast<double>(m_impl->currentFps)
-        );
+        ));
         const std::size_t fpsLen = (written > 0)
             ? (std::min)(static_cast<std::size_t>(written), fpsBuffer.size() - 1)
             : 0;

@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include "compat/Compat.hpp"
 #include "ui/core/Geometry.hpp"
 #include "ui/graphics/GraphicsTypes.hpp"
@@ -240,6 +241,18 @@ public:
     /// <param name="rect">Rectangle bounds. / 矩形邊界。</param>
     auto FillRectangle(const Brush& brush, const core::Rect& rect) -> void;
 
+    /// <summary>Fills a rectangle interior using a typed brush primitive. / 以指定畫刷型別填滿矩形區域。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="brush">Fill brush. / 填色畫刷。</param>
+    /// <param name="rect">Rectangle bounds. / 矩形邊界。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto FillRectangle(const TBrush& brush, const core::Rect& rect) -> void {
+        FillRectangle(Brush(brush), rect);
+    }
+
     /// <summary>Fills a rectangle interior with explicit bounds. / 填滿矩形區域。</summary>
     /// <param name="brush">Fill brush. / 填色畫刷。</param>
     /// <param name="x">Top-left X. / 左上角 X。</param>
@@ -248,10 +261,37 @@ public:
     /// <param name="height">Height. / 高度。</param>
     auto FillRectangle(const Brush& brush, float x, float y, float width, float height) -> void;
 
+    /// <summary>Fills a rectangle interior with explicit bounds using a typed brush primitive. / 以指定畫刷型別填滿矩形區域。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="brush">Fill brush. / 填色畫刷。</param>
+    /// <param name="x">Top-left X. / 左上角 X。</param>
+    /// <param name="y">Top-left Y. / 左上角 Y。</param>
+    /// <param name="width">Width. / 寬度。</param>
+    /// <param name="height">Height. / 高度。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto FillRectangle(const TBrush& brush, const float x, const float y, const float width, const float height) -> void {
+        FillRectangle(Brush(brush), x, y, width, height);
+    }
+
     /// <summary>Fills multiple rectangle interiors. / 填滿多個矩形區域。</summary>
     /// <param name="brush">Fill brush. / 填色畫刷。</param>
     /// <param name="rects">Span of rectangles. / 矩形集合。</param>
     auto FillRectangles(const Brush& brush, compat::span<const core::Rect> rects) -> void;
+
+    /// <summary>Fills multiple rectangle interiors using a typed brush primitive. / 以指定畫刷型別填滿多個矩形區域。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="brush">Fill brush. / 填色畫刷。</param>
+    /// <param name="rects">Span of rectangles. / 矩形集合。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto FillRectangles(const TBrush& brush, const compat::span<const core::Rect> rects) -> void {
+        FillRectangles(Brush(brush), rects);
+    }
 
     /// <summary>Draws a rounded rectangle outline. / 繪製圓角矩形邊框。</summary>
     /// <param name="pen">Stroke pen. / 描邊畫筆。</param>
@@ -264,6 +304,19 @@ public:
     /// <param name="rect">Rectangle bounds. / 矩形邊界。</param>
     /// <param name="radius">Corner radius. / 圓角半徑。</param>
     auto FillRoundedRectangle(const Brush& brush, const core::Rect& rect, float radius) -> void;
+
+    /// <summary>Fills a rounded rectangle interior using a typed brush primitive. / 以指定畫刷型別填滿圓角矩形內部。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="brush">Fill brush. / 填色畫刷。</param>
+    /// <param name="rect">Rectangle bounds. / 矩形邊界。</param>
+    /// <param name="radius">Corner radius. / 圓角半徑。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto FillRoundedRectangle(const TBrush& brush, const core::Rect& rect, const float radius) -> void {
+        FillRoundedRectangle(Brush(brush), rect, radius);
+    }
 
     /// <summary>Draws an ellipse outline. / 繪製橢圓邊框。</summary>
     /// <param name="pen">Stroke pen. / 描邊畫筆。</param>
@@ -283,6 +336,18 @@ public:
     /// <param name="rect">Bounding rectangle. / 外接矩形。</param>
     auto FillEllipse(const Brush& brush, const core::Rect& rect) -> void;
 
+    /// <summary>Fills an ellipse interior using a typed brush primitive. / 以指定畫刷型別填滿橢圓內部。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="brush">Fill brush. / 填色畫刷。</param>
+    /// <param name="rect">Bounding rectangle. / 外接矩形。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto FillEllipse(const TBrush& brush, const core::Rect& rect) -> void {
+        FillEllipse(Brush(brush), rect);
+    }
+
     /// <summary>Fills an ellipse interior with explicit bounds. / 填滿橢圓內部。</summary>
     /// <param name="brush">Fill brush. / 填色畫刷。</param>
     /// <param name="x">Top-left X. / 左上角 X。</param>
@@ -290,6 +355,21 @@ public:
     /// <param name="width">Width. / 寬度。</param>
     /// <param name="height">Height. / 高度。</param>
     auto FillEllipse(const Brush& brush, float x, float y, float width, float height) -> void;
+
+    /// <summary>Fills an ellipse interior with explicit bounds using a typed brush primitive. / 以指定畫刷型別填滿橢圓內部。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="brush">Fill brush. / 填色畫刷。</param>
+    /// <param name="x">Top-left X. / 左上角 X。</param>
+    /// <param name="y">Top-left Y. / 左上角 Y。</param>
+    /// <param name="width">Width. / 寬度。</param>
+    /// <param name="height">Height. / 高度。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto FillEllipse(const TBrush& brush, const float x, const float y, const float width, const float height) -> void {
+        FillEllipse(Brush(brush), x, y, width, height);
+    }
 
     /// <summary>Draws an elliptical arc. / 繪製圓弧。</summary>
     /// <param name="pen">Stroke pen. / 描邊畫筆。</param>
@@ -312,6 +392,20 @@ public:
     /// <param name="sweepAngle">Sweep angle in degrees. / 掃掠角度。</param>
     auto FillPie(const Brush& brush, const core::Rect& rect, float startAngle, float sweepAngle) -> void;
 
+    /// <summary>Fills a pie slice interior using a typed brush primitive. / 以指定畫刷型別填滿扇形內部。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="brush">Fill brush. / 填色畫刷。</param>
+    /// <param name="rect">Bounding rectangle. / 外接矩形。</param>
+    /// <param name="startAngle">Start angle in degrees. / 起始角度。</param>
+    /// <param name="sweepAngle">Sweep angle in degrees. / 掃掠角度。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto FillPie(const TBrush& brush, const core::Rect& rect, const float startAngle, const float sweepAngle) -> void {
+        FillPie(Brush(brush), rect, startAngle, sweepAngle);
+    }
+
     /// <summary>Draws a polygon outline. / 繪製多邊形輪廓。</summary>
     /// <param name="pen">Stroke pen. / 描邊畫筆。</param>
     /// <param name="points">Polygon vertices. / 多邊形頂點。</param>
@@ -322,6 +416,19 @@ public:
     /// <param name="points">Polygon vertices. / 多邊形頂點。</param>
     /// <param name="fillMode">Polygon fill rule. / 填色模式。</param>
     auto FillPolygon(const Brush& brush, compat::span<const core::Point> points, FillMode fillMode = FillMode::Alternate) -> void;
+
+    /// <summary>Fills a polygon interior using a typed brush primitive. / 以指定畫刷型別填滿多邊形內部。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="brush">Fill brush. / 填色畫刷。</param>
+    /// <param name="points">Polygon vertices. / 多邊形頂點。</param>
+    /// <param name="fillMode">Polygon fill rule. / 填色模式。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto FillPolygon(const TBrush& brush, const compat::span<const core::Point> points, const FillMode fillMode = FillMode::Alternate) -> void {
+        FillPolygon(Brush(brush), points, fillMode);
+    }
 
     /// <summary>Draws a cubic Bezier curve. / 繪製三次貝茲曲線。</summary>
     /// <param name="pen">Stroke pen. / 描邊畫筆。</param>
@@ -350,6 +457,18 @@ public:
     /// <param name="brush">Fill brush. / 填色畫刷。</param>
     /// <param name="path">Source GraphicsPath. / 來源路徑。</param>
     auto FillPath(const Brush& brush, const GraphicsPath& path) -> void;
+
+    /// <summary>Fills the interior of a geometric path using a typed brush primitive. / 以指定畫刷型別填滿幾何路徑內部。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="brush">Fill brush. / 填色畫刷。</param>
+    /// <param name="path">Source GraphicsPath. / 來源路徑。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto FillPath(const TBrush& brush, const GraphicsPath& path) -> void {
+        FillPath(Brush(brush), path);
+    }
 
     /// <summary>Draws a bitmap scaled to the destination rectangle. / 繪製點陣影像。</summary>
     /// <param name="image">Bitmap shared pointer. / 點陣影像共享指標。</param>
@@ -388,12 +507,40 @@ public:
     /// <param name="origin">Drawing origin point. / 繪製起點。</param>
     auto DrawString(compat::string_view text, const text::FontDescriptor& font, const Brush& brush, core::Point origin) -> void;
 
+    /// <summary>Draws a text string at the specified origin using a typed brush primitive. / 以指定畫刷型別繪製字串文字。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="text">Text content view. / 文字內容。</param>
+    /// <param name="font">Font descriptor. / 字型描述子。</param>
+    /// <param name="brush">Text fill brush. / 文字畫刷。</param>
+    /// <param name="origin">Drawing origin point. / 繪製起點。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto DrawString(const compat::string_view text, const text::FontDescriptor& font, const TBrush& brush, const core::Point origin) -> void {
+        DrawString(text, font, Brush(brush), origin);
+    }
+
     /// <summary>Draws a text string within the specified layout rectangle. / 在指定佈局矩形內繪製文字。</summary>
     /// <param name="text">Text content view. / 文字內容。</param>
     /// <param name="font">Font descriptor. / 字型描述子。</param>
     /// <param name="brush">Text fill brush. / 文字畫刷。</param>
     /// <param name="layoutRect">Layout bounding rectangle. / 佈局矩形。</param>
     auto DrawString(compat::string_view text, const text::FontDescriptor& font, const Brush& brush, const core::Rect& layoutRect) -> void;
+
+    /// <summary>Draws a text string within the specified layout rectangle using a typed brush primitive. / 以指定畫刷型別於指定佈局矩形內繪製文字。</summary>
+    /// <typeparam name="TBrush">SolidBrush, LinearGradientBrush, or TextureBrush. / 具體畫刷型別。</typeparam>
+    /// <param name="text">Text content view. / 文字內容。</param>
+    /// <param name="font">Font descriptor. / 字型描述子。</param>
+    /// <param name="brush">Text fill brush. / 文字畫刷。</param>
+    /// <param name="layoutRect">Layout bounding rectangle. / 佈局矩形。</param>
+    template <typename TBrush, typename std::enable_if<
+        std::is_same<TBrush, SolidBrush>::value ||
+        std::is_same<TBrush, LinearGradientBrush>::value ||
+        std::is_same<TBrush, TextureBrush>::value, std::int32_t>::type = 0>
+    auto DrawString(const compat::string_view text, const text::FontDescriptor& font, const TBrush& brush, const core::Rect& layoutRect) -> void {
+        DrawString(text, font, Brush(brush), layoutRect);
+    }
 
     /// <summary>Measures the rendered bounding size of a text string. / 度量字串顯示尺寸。</summary>
     /// <param name="text">Text content view. / 文字內容。</param>
