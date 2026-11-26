@@ -42,6 +42,11 @@ OverlayLayer::OverlayLayer() {
     SetHitTestVisible(true);
 }
 
+OverlayLayer::~OverlayLayer() {
+    m_isDestroying = true;
+    ClearChildren();
+}
+
 auto OverlayLayer::AddFloatingElement(std::shared_ptr<core::UIElement> element) -> void {
     if (!element) {
         throw std::invalid_argument("OverlayLayer::AddFloatingElement: element cannot be nullptr.");
@@ -59,6 +64,9 @@ auto OverlayLayer::RemoveFloatingElement(const std::shared_ptr<core::UIElement>&
 auto OverlayLayer::RemoveFloatingElement(core::UIElement* const element) -> void {
     if (element == nullptr) {
         throw std::invalid_argument("OverlayLayer::RemoveFloatingElement: element cannot be nullptr.");
+    }
+    if (m_isDestroying) {
+        return;
     }
     RemoveChild(element);
 }

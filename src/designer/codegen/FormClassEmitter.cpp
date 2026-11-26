@@ -145,7 +145,7 @@ static auto formatPropertyForEmit(const std::string& propName, const PropertyVal
             }
         }
         if (val.Is<std::string>()) {
-            const std::string& s = val.Get<std::string>().value();
+            const std::string s = val.Get<std::string>().value();
             if (s == "Bold") return "cppui::text::FontWeight::Bold";
             if (s == "SemiBold") return "cppui::text::FontWeight::SemiBold";
             if (s == "Light") return "cppui::text::FontWeight::Light";
@@ -156,27 +156,27 @@ static auto formatPropertyForEmit(const std::string& propName, const PropertyVal
         }
     }
     if (propName == "Visibility" && val.Is<std::string>()) {
-        const std::string& s = val.Get<std::string>().value();
+        const std::string s = val.Get<std::string>().value();
         if (s == "Collapsed") return "cppui::layout::Visibility::Collapsed";
         if (s == "Hidden") return "cppui::layout::Visibility::Hidden";
         return "cppui::layout::Visibility::Visible";
     }
     if (propName == "HorizontalAlignment" && val.Is<std::string>()) {
-        const std::string& s = val.Get<std::string>().value();
+        const std::string s = val.Get<std::string>().value();
         if (s == "Center") return "cppui::layout::HorizontalAlignment::Center";
         if (s == "Right") return "cppui::layout::HorizontalAlignment::Right";
         if (s == "Stretch") return "cppui::layout::HorizontalAlignment::Stretch";
         return "cppui::layout::HorizontalAlignment::Left";
     }
     if (propName == "VerticalAlignment" && val.Is<std::string>()) {
-        const std::string& s = val.Get<std::string>().value();
+        const std::string s = val.Get<std::string>().value();
         if (s == "Center") return "cppui::layout::VerticalAlignment::Center";
         if (s == "Bottom") return "cppui::layout::VerticalAlignment::Bottom";
         if (s == "Stretch") return "cppui::layout::VerticalAlignment::Stretch";
         return "cppui::layout::VerticalAlignment::Top";
     }
     if (propName == "Orientation" && val.Is<std::string>()) {
-        const std::string& s = val.Get<std::string>().value();
+        const std::string s = val.Get<std::string>().value();
         if (s == "Horizontal") return "cppui::layout::Orientation::Horizontal";
         return "cppui::layout::Orientation::Vertical";
     }

@@ -165,6 +165,7 @@ auto Popup::SetIsOpen(const bool value) -> void {
 
         if (layer != nullptr) {
             m_currentOverlayLayer = layer;
+            m_overlayToken = layer->GetLifetimeToken();
             try {
                 layer->AddFloatingElement(std::static_pointer_cast<core::UIElement>(shared_from_this()));
             } catch (const std::bad_weak_ptr&) {
@@ -189,8 +190,11 @@ auto Popup::SetIsOpen(const bool value) -> void {
         input::InputManager::Get().UnregisterOpenPopup(this);
 
         if (m_currentOverlayLayer != nullptr) {
-            m_currentOverlayLayer->RemoveFloatingElement(this);
+            if (m_overlayToken.IsAlive()) {
+                m_currentOverlayLayer->RemoveFloatingElement(this);
+            }
             m_currentOverlayLayer = nullptr;
+            m_overlayToken = core::LifetimeToken{};
         }
 
         OnClosed();

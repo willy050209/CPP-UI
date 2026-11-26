@@ -32,10 +32,10 @@ public:
     OverlayLayer();
 
     /// <summary>
-    /// Virtual destructor.
-    /// 虛擬解構子。
+    /// Virtual destructor safely detaching floating children before teardown.
+    /// 虛擬解構子，於子物件銷毀前安全卸載浮動子元件。
     /// </summary>
-    ~OverlayLayer() override = default;
+    ~OverlayLayer() override;
 
     /// <summary>
     /// Adds a floating child element to the overlay layer.

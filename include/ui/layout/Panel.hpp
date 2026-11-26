@@ -32,10 +32,10 @@ public:
     Panel() = default;
 
     /// <summary>
-    /// Virtual destructor for Panel.
-    /// 虛擬解構 Panel 實例。
+    /// Virtual destructor safely detaching children before Panel vector teardown.
+    /// 虛擬解構子，於成員向量銷毀前安全卸載子元件以避免重入懸空存取。
     /// </summary>
-    ~Panel() override = default;
+    ~Panel() override;
 
     /// <summary>
     /// Adds a child element to the panel container.
@@ -94,6 +94,8 @@ public:
 protected:
     // Ordered list of child UI elements / 有序子元件清單
     std::vector<std::shared_ptr<core::UIElement>> m_children;
+    // Re-entrancy teardown guard / 解構期間防重入旗標
+    bool m_isDestroying{ false };
 };
 
 } // namespace layout

@@ -219,6 +219,8 @@ private:
 
     // Currently attached OverlayLayer / 當前掛載之 OverlayLayer
     OverlayLayer* m_currentOverlayLayer = nullptr;
+    // Observer token guarding against dangling OverlayLayer access during teardown / 防護 OverlayLayer 銷毀順序之生命週期觀察權杖
+    core::LifetimeToken m_overlayToken;
     // Registered opened event callbacks / 已註冊之開啟事件回呼清單
     std::vector<PopupEventHandler> m_openedHandlers;
     // Registered closed event callbacks / 已註冊之關閉事件回呼清單
