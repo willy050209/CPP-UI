@@ -16,8 +16,27 @@
 #include <new>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include "compat/Compat.hpp"
+
+#if defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+#    define CPPUI_LINEAR_ARENA_ASAN 1
+#  endif
+#endif
+#if !defined(CPPUI_LINEAR_ARENA_ASAN) && defined(__SANITIZE_ADDRESS__)
+#  define CPPUI_LINEAR_ARENA_ASAN 1
+#endif
+#if defined(CPPUI_LINEAR_ARENA_ASAN) && defined(__has_include)
+#  if __has_include(<sanitizer/asan_interface.h>)
+#    include <sanitizer/asan_interface.h>
+#    define CPPUI_HAS_ASAN_POISON 1
+#  endif
+#endif
+#if !defined(CPPUI_HAS_ASAN_POISON)
+#  define CPPUI_HAS_ASAN_POISON 0
+#endif
 
 namespace cppui {
 namespace rendering {
@@ -109,33 +128,35 @@ private:
 };
 
 /// <summary>
-/// High-efficiency contiguous flat memory pool (Linear Arena Allocator).
-/// Designed for per-frame drawing commands with 8-byte alignment, O(1) pointer bump allocation,
-/// and zero-overhead end-of-frame reset.
-/// 高效連續平坦記憶體池 (Linear Arena Allocator)。
-/// 專為每幀產生的大量繪圖指令設計，具備 8 字節對齊、O(1) 指標分配與零開銷幀末重設。
+/// High-efficiency page-chained linear bump-pointer allocator (LinearArena).
+/// Pre-allocates contiguous backing pages for O(1) aligned allocation with pointer stability across growth,
+/// O(1) end-of-frame reset retaining backing memory, and ASan manual memory poisoning on Reset().
+/// 高效分頁鏈結線性記憶體池 (LinearArena)。
+/// 預先配置連續記憶體分頁以提供 O(1) 指標遞增分配與擴展指標穩定性、O(1) 幀末重設復用，
+/// 並於 AddressSanitizer 建置下在重設時主動執行記憶體毒化標記 (Poisoning) 捕捉跨幀懸空參照。
 /// </summary>
 class LinearArena {
 public:
-    // Default initial capacity (256 KB) / 預設初始容量 (256 KB)
+    // Default initial page capacity (256 KB) / 預設初始分頁容量 (256 KB)
     static constexpr std::size_t DEFAULT_CAPACITY = 256 * 1024;
 
     /// <summary>
-    /// Constructs a linear arena with the specified initial capacity.
-    /// 建構平坦記憶體池，並配置指定初始容量。
+    /// Constructs a linear arena with the specified initial page capacity.
+    /// 建構分頁線性記憶體池，並預先配置指定初始分頁容量。
     /// </summary>
-    /// <param name="initialCapacity">Initial capacity in bytes. / 初始容量位元組數。</param>
-    explicit LinearArena(std::size_t initialCapacity = DEFAULT_CAPACITY) {
-        m_capacity = (std::max)(initialCapacity, std::size_t{4096});
-        m_buffer.resize(m_capacity);
-        m_offset = 0;
+    /// <param name="initialCapacity">Initial page capacity in bytes. / 初始分頁容量位元組數。</param>
+    explicit LinearArena(std::size_t initialCapacity = DEFAULT_CAPACITY)
+        : m_defaultPageSize((std::max)(initialCapacity, std::size_t{4096})) {
+        AppendPage(m_defaultPageSize);
     }
 
     /// <summary>
-    /// Default destructor.
-    /// 預設解構子。
+    /// Destructor that unpoisons all arena pages under ASan before releasing memory.
+    /// 解構子，於 ASan 模式下釋放緩衝區前解除所有分頁之毒化標記。
     /// </summary>
-    ~LinearArena() = default;
+    ~LinearArena() noexcept {
+        UnpoisonAllPages();
+    }
 
     // Copy operations disabled; move operations enabled
     // 禁止拷貝，允許移動
@@ -143,38 +164,54 @@ public:
     auto operator=(const LinearArena&) -> LinearArena& = delete;
 
     /// <summary>
-    /// Move constructor transferring arena ownership.
-    /// 移動建構子，轉移記憶體池所有權。
+    /// Move constructor transferring arena page ownership without invalidating element addresses.
+    /// 移動建構子，轉移分頁記憶體所有權。
     /// </summary>
     /// <param name="other">Source arena to move from. / 來源右值記憶體池。</param>
     LinearArena(LinearArena&& other) noexcept
-        : m_buffer(std::move(other.m_buffer)),
-          m_capacity(other.m_capacity),
-          m_offset(other.m_offset) {
-        other.m_capacity = 0;
-        other.m_offset = 0;
+        : m_pages(std::move(other.m_pages)),
+          m_defaultPageSize(other.m_defaultPageSize),
+          m_activePageIndex(other.m_activePageIndex),
+          m_totalUsedBytes(other.m_totalUsedBytes),
+          m_totalCapacity(other.m_totalCapacity) {
+        other.m_activePageIndex = 0;
+        other.m_totalUsedBytes = 0;
+        other.m_totalCapacity = 0;
     }
 
     /// <summary>
-    /// Move assignment operator transferring arena ownership.
-    /// 移動賦值運算子，轉移記憶體池所有權。
+    /// Move assignment operator transferring arena page ownership.
+    /// 移動賦值運算子，轉移分頁記憶體所有權。
     /// </summary>
     /// <param name="other">Source arena to move from. / 來源右值記憶體池。</param>
     /// <returns>Reference to this arena. / 自我引用。</returns>
     auto operator=(LinearArena&& other) noexcept -> LinearArena& {
         if (this != &other) {
-            m_buffer = std::move(other.m_buffer);
-            m_capacity = other.m_capacity;
-            m_offset = other.m_offset;
-            other.m_capacity = 0;
-            other.m_offset = 0;
+            UnpoisonAllPages();
+            m_pages = std::move(other.m_pages);
+            m_defaultPageSize = other.m_defaultPageSize;
+            m_activePageIndex = other.m_activePageIndex;
+            m_totalUsedBytes = other.m_totalUsedBytes;
+            m_totalCapacity = other.m_totalCapacity;
+            other.m_activePageIndex = 0;
+            other.m_totalUsedBytes = 0;
+            other.m_totalCapacity = 0;
         }
         return *this;
     }
 
     /// <summary>
-    /// Allocates the specified number of bytes with strict address alignment in the flat arena.
-    /// 在連續平坦記憶體池中分配指定字節數，保證依 alignment 嚴格對齊絕對位址。
+    /// Indicates whether AddressSanitizer manual memory poisoning is compiled in.
+    /// 查詢是否已編譯啟用 AddressSanitizer 手動記憶體毒化檢查。
+    /// </summary>
+    /// <returns>True if ASan manual poisoning is active. / 若啟用 ASan 毒化檢查則傳回 true。</returns>
+    COMPAT_NODISCARD static constexpr auto IsAsanPoisoningEnabled() noexcept -> bool {
+        return CPPUI_HAS_ASAN_POISON != 0;
+    }
+
+    /// <summary>
+    /// Allocates the specified number of bytes with strict address alignment using O(1) pointer bumping.
+    /// 採用 O(1) 指標遞增於目前分頁或新鏈結分頁分配對齊記憶體，並保證既有指標在擴容期間維持有效。
     /// </summary>
     /// <param name="bytes">Number of bytes to allocate. / 欲分配之位元組數。</param>
     /// <param name="alignment">Alignment boundary in bytes (default 8). / 對齊位元組邊界，預設為 8。</param>
@@ -191,36 +228,47 @@ public:
             alignment = alignof(std::max_align_t);
         }
 
-        // Guard against integer overflow using subtraction form
-        // 採用減法形式防範整數溢位
         constexpr std::size_t kMaxSize = std::numeric_limits<std::size_t>::max();
-        if (COMPAT_UNLIKELY(alignment > kMaxSize - m_offset ||
-                            bytes > kMaxSize - m_offset - alignment)) {
+        if (COMPAT_UNLIKELY(alignment - 1 > kMaxSize - bytes)) {
             throw std::length_error("LinearArena::Allocate size overflow");
         }
 
-        // Reserve worst-case alignment padding plus requested size
-        // 預留最壞情況對齊填充與所需空間
-        const std::size_t worstCaseRequired = m_offset + alignment + bytes;
-        if (COMPAT_UNLIKELY(worstCaseRequired > m_capacity)) {
-            const std::size_t doubled = (m_capacity <= kMaxSize / 2) ? (m_capacity * 2) : kMaxSize;
-            const std::size_t grown = (worstCaseRequired <= kMaxSize - DEFAULT_CAPACITY)
-                ? (worstCaseRequired + DEFAULT_CAPACITY)
-                : kMaxSize;
-            const std::size_t newCapacity = (std::max)(doubled, grown);
-            m_buffer.resize(newCapacity);
-            m_capacity = newCapacity;
+        if (COMPAT_UNLIKELY(m_pages.empty())) {
+            AppendPage(m_defaultPageSize);
         }
 
-        // Compute strict alignment based on the physical buffer address
-        // 基於緩衝區實體指標位址計算嚴格對齊
-        const std::uintptr_t baseAddr = reinterpret_cast<std::uintptr_t>(m_buffer.data() + m_offset);
-        const std::uintptr_t alignedAddr = (baseAddr + (alignment - 1)) & ~(static_cast<std::uintptr_t>(alignment - 1));
-        const std::size_t padding = static_cast<std::size_t>(alignedAddr - baseAddr);
+        // Fast path: bump within the currently active page without heap allocation
+        // 熱路徑：於當前作用中分頁執行 O(1) 指標對齊遞增，零堆積配置
+        for (;;) {
+            ArenaPage& active = m_pages[m_activePageIndex];
+            const std::uintptr_t baseAddr = reinterpret_cast<std::uintptr_t>(active.storage.data() + active.used);
+            const std::uintptr_t alignedAddr = (baseAddr + (alignment - 1)) & ~(static_cast<std::uintptr_t>(alignment - 1));
+            const std::size_t padding = static_cast<std::size_t>(alignedAddr - baseAddr);
+            const std::size_t remaining = active.storage.size() - active.used;
 
-        m_offset = m_offset + padding + bytes;
+            if (COMPAT_LIKELY(padding <= remaining && bytes <= remaining - padding)) {
+                const std::size_t delta = padding + bytes;
+                active.used += delta;
+                m_totalUsedBytes += delta;
+#if CPPUI_HAS_ASAN_POISON
+                ASAN_UNPOISON_MEMORY_REGION(reinterpret_cast<void*>(alignedAddr), bytes);
+#endif
+                return reinterpret_cast<void*>(alignedAddr);
+            }
 
-        return reinterpret_cast<void*>(alignedAddr);
+            // Advance to next pre-allocated page or allocate a chained page
+            // 切換至下一個保留分頁或鏈結新分頁
+            if (m_activePageIndex + 1 < m_pages.size()) {
+                ++m_activePageIndex;
+            } else {
+                const std::size_t prevPageSize = active.storage.size();
+                const std::size_t doubled = (prevPageSize <= kMaxSize / 2) ? (prevPageSize * 2) : kMaxSize;
+                const std::size_t minNeeded = bytes + alignment;
+                const std::size_t nextCap = (std::max)((std::max)(m_defaultPageSize, doubled), minNeeded);
+                AppendPage(nextCap);
+                m_activePageIndex = m_pages.size() - 1;
+            }
+        }
     }
 
     /// <summary>
@@ -280,74 +328,154 @@ public:
     }
 
     /// <summary>
-    /// Resets the allocation offset in O(1) while retaining backing memory for reuse.
-    /// 幀末 O(1) 重設偏移指標，保留實體記憶體供下一幀重用。
+    /// Resets all page offsets in O(1) per page while retaining backing memory for zero-alloc reuse.
+    /// Under ASan builds, poisons the reset page regions to catch dangling cross-frame references.
+    /// 幀末 O(1) 重設所有分頁偏移指標並保留記憶體供下幀復用；於 ASan 建置下主動毒化舊區間捕捉懸空參照。
     /// </summary>
     auto Reset() noexcept -> void {
-        m_offset = 0;
+        if (!m_pages.empty()) {
+            const std::size_t resetEnd = (std::min)(m_activePageIndex + 1, m_pages.size());
+            for (std::size_t i = 0; i < resetEnd; ++i) {
+                if (m_pages[i].used > 0) {
+#if CPPUI_HAS_ASAN_POISON
+                    ASAN_POISON_MEMORY_REGION(m_pages[i].storage.data(), m_pages[i].storage.size());
+#endif
+                    m_pages[i].used = 0;
+                }
+            }
+        }
+        m_activePageIndex = 0;
+        m_totalUsedBytes = 0;
     }
 
     /// <summary>
-    /// Returns the number of bytes currently used in the arena.
-    /// 取得目前已使用字節數。
+    /// Returns the total number of bytes currently used across all arena pages.
+    /// 取得目前已使用字節數總和。
     /// </summary>
     /// <returns>Used byte count. / 已使用位元組數。</returns>
     COMPAT_NODISCARD auto GetUsedBytes() const noexcept -> std::size_t {
-        return m_offset;
+        return m_totalUsedBytes;
     }
 
     /// <summary>
-    /// Returns the total allocated capacity in bytes.
-    /// 取得目前總容量 (字節)。
+    /// Returns the total allocated capacity across all pages in bytes.
+    /// 取得目前所有分頁總容量 (位元組)。
     /// </summary>
     /// <returns>Total capacity in bytes. / 總容量位元組數。</returns>
     COMPAT_NODISCARD auto GetCapacity() const noexcept -> std::size_t {
-        return m_capacity;
+        return m_totalCapacity;
     }
 
     /// <summary>
-    /// Returns a const raw pointer to the flat arena buffer.
-    /// 取得平坦緩衝區原始資料指標 (常數重載)。
+    /// Returns the total number of allocated backing pages.
+    /// 取得已配置的實體分頁總數。
     /// </summary>
-    /// <returns>Read-only pointer to buffer. / 平坦緩衝區唯讀指標。</returns>
+    /// <returns>Page count. / 分頁數量。</returns>
+    COMPAT_NODISCARD auto GetPageCount() const noexcept -> std::size_t {
+        return m_pages.size();
+    }
+
+    /// <summary>
+    /// Returns the number of pages that contain allocated bytes in the current frame.
+    /// 取得本幀包含已使用資料之分頁數量。
+    /// </summary>
+    /// <returns>Active page count. / 本幀使用分頁數。</returns>
+    COMPAT_NODISCARD auto GetActivePageCount() const noexcept -> std::size_t {
+        return m_totalUsedBytes == 0 ? 0 : (m_activePageIndex + 1);
+    }
+
+    /// <summary>
+    /// Returns a read-only span over the used bytes of a specific arena page.
+    /// 取得指定索引分頁中已使用區間之唯讀切片視圖。
+    /// </summary>
+    /// <param name="pageIndex">Zero-based page index. / 分頁索引。</param>
+    /// <returns>Read-only byte span for the page. / 該分頁之唯讀位元組 span。</returns>
+    COMPAT_NODISCARD auto GetPageSpan(const std::size_t pageIndex) const noexcept -> compat::span<const std::uint8_t> {
+        if (pageIndex >= m_pages.size()) {
+            return {};
+        }
+        return compat::span<const std::uint8_t>(m_pages[pageIndex].storage.data(), m_pages[pageIndex].used);
+    }
+
+    /// <summary>
+    /// Returns a const raw pointer to the primary arena page buffer.
+    /// 取得主分頁緩衝區原始資料指標 (常數重載)。
+    /// </summary>
+    /// <returns>Read-only pointer to first page buffer, or nullptr if empty. / 主分頁唯讀指標。</returns>
     COMPAT_NODISCARD auto GetData() const noexcept -> const std::uint8_t* {
-        return m_buffer.data();
+        return m_pages.empty() ? nullptr : m_pages[0].storage.data();
     }
 
     /// <summary>
-    /// Returns a mutable raw pointer to the flat arena buffer.
-    /// 取得平坦緩衝區原始資料指標。
+    /// Returns a mutable raw pointer to the primary arena page buffer.
+    /// 取得主分頁緩衝區原始資料指標。
     /// </summary>
-    /// <returns>Pointer to buffer. / 平坦緩衝區指標。</returns>
+    /// <returns>Pointer to first page buffer, or nullptr if empty. / 主分頁緩衝區指標。</returns>
     COMPAT_NODISCARD auto GetData() noexcept -> std::uint8_t* {
-        return m_buffer.data();
+        return m_pages.empty() ? nullptr : m_pages[0].storage.data();
     }
 
     /// <summary>
-    /// Returns a read-only contiguous span over currently used arena bytes.
-    /// 取得目前已使用平坦資料之連續切片視圖 (span, 唯讀)。
+    /// Returns a read-only contiguous span over currently used bytes in the primary page.
+    /// 取得主分頁已使用資料之連續切片視圖 (span, 唯讀)。
     /// </summary>
     /// <returns>Read-only span view. / 唯讀 span 視圖。</returns>
     COMPAT_NODISCARD auto GetSpan() const noexcept -> compat::span<const std::uint8_t> {
-        return compat::span<const std::uint8_t>(m_buffer.data(), m_offset);
+        if (m_pages.empty()) {
+            return {};
+        }
+        return compat::span<const std::uint8_t>(m_pages[0].storage.data(), m_pages[0].used);
     }
 
     /// <summary>
-    /// Returns a mutable contiguous span over currently used arena bytes.
-    /// 取得目前已使用平坦資料之連續切片視圖 (span, 可寫)。
+    /// Returns a mutable contiguous span over currently used bytes in the primary page.
+    /// 取得主分頁已使用資料之連續切片視圖 (span, 可寫)。
     /// </summary>
     /// <returns>Mutable span view. / 可寫 span 視圖。</returns>
     COMPAT_NODISCARD auto GetSpan() noexcept -> compat::span<std::uint8_t> {
-        return compat::span<std::uint8_t>(m_buffer.data(), m_offset);
+        if (m_pages.empty()) {
+            return {};
+        }
+        return compat::span<std::uint8_t>(m_pages[0].storage.data(), m_pages[0].used);
     }
 
 private:
-    // Contiguous backing byte storage / 連續底層位元組儲存區
-    std::vector<std::uint8_t> m_buffer;
-    // Current buffer capacity in bytes / 目前緩衝區容量 (位元組)
-    std::size_t               m_capacity = 0;
-    // Current bump-allocation byte offset / 目前線性分配偏移量 (位元組)
-    std::size_t               m_offset = 0;
+    struct ArenaPage final {
+        std::vector<std::uint8_t> storage;
+        std::size_t               used{ 0 };
+    };
+
+    auto AppendPage(const std::size_t pageBytes) -> void {
+        ArenaPage page;
+        page.storage.resize(pageBytes);
+        page.used = 0;
+#if CPPUI_HAS_ASAN_POISON
+        ASAN_POISON_MEMORY_REGION(page.storage.data(), page.storage.size());
+#endif
+        m_totalCapacity += pageBytes;
+        m_pages.push_back(std::move(page));
+    }
+
+    auto UnpoisonAllPages() noexcept -> void {
+#if CPPUI_HAS_ASAN_POISON
+        for (ArenaPage& page : m_pages) {
+            if (!page.storage.empty()) {
+                ASAN_UNPOISON_MEMORY_REGION(page.storage.data(), page.storage.size());
+            }
+        }
+#endif
+    }
+
+    // Chained backing memory pages / 鏈結分頁底層儲存區
+    std::vector<ArenaPage> m_pages;
+    // Minimum default page size for initial/new pages / 預設最小分頁大小
+    std::size_t            m_defaultPageSize{ DEFAULT_CAPACITY };
+    // Index of the currently active allocation page / 當前作用中配置分頁索引
+    std::size_t            m_activePageIndex{ 0 };
+    // Total used bytes across all pages / 所有分頁累積已使用位元組數
+    std::size_t            m_totalUsedBytes{ 0 };
+    // Total capacity across all allocated pages / 所有分頁總容量 (位元組)
+    std::size_t            m_totalCapacity{ 0 };
 };
 
 } // namespace rendering

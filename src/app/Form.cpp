@@ -552,10 +552,13 @@ auto Form::RenderFrame() -> void {
         if (target) {
             target->SetDpiScale(dpiScale);
             target->Clear(GetBackground());
-            rendering::DisplayList dl;
-            rendering::DrawingContext dc(dl);
+            m_frameDisplayList.Clear();
+            m_frameDisplayList.BeginRecord();
+            rendering::DrawingContext dc(m_frameDisplayList);
             Render(dc);
-            m_renderer.Render(dl, target);
+            m_frameDisplayList.EndRecord();
+            m_renderer.Render(m_frameDisplayList, target);
+            m_frameDisplayList.Clear();
         }
         m_renderContext->EndFrame();
         if (target && target->GetPixelBuffer()) {
@@ -573,10 +576,13 @@ auto Form::RenderFrame() -> void {
 
         m_renderTarget->SetDpiScale(dpiScale);
         m_renderTarget->Clear(GetBackground());
-        rendering::DisplayList dl;
-        rendering::DrawingContext dc(dl);
+        m_frameDisplayList.Clear();
+        m_frameDisplayList.BeginRecord();
+        rendering::DrawingContext dc(m_frameDisplayList);
         Render(dc);
-        m_renderer.Render(dl, m_renderTarget.get());
+        m_frameDisplayList.EndRecord();
+        m_renderer.Render(m_frameDisplayList, m_renderTarget.get());
+        m_frameDisplayList.Clear();
 
         m_window->PresentFramebuffer(m_renderTarget->GetPixelSpan(), fbW, fbH);
     }

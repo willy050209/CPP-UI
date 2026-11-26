@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -18,7 +19,9 @@
 #include "ui/text/Font.hpp"
 #include "ui/text/TextLayout.hpp"
 #include "ui/graphics/GraphicsPath.hpp"
+#include "ui/graphics/GraphicsResourcePool.hpp"
 #include "ui/graphics/Brush.hpp"
+#include "ui/graphics/Pen.hpp"
 
 namespace cppui {
 namespace rendering {
@@ -44,6 +47,10 @@ public:
     /// 預設解構子。
     /// </summary>
     ~DrawingContext() = default;
+
+    auto DrawRectangle(const core::Rect& rect, const graphics::SolidBrush& brush) -> void {
+        DrawRectangle(rect, brush.GetColor());
+    }
 
     /// <summary>
     /// Records a filled rectangle drawing command.
@@ -76,6 +83,10 @@ public:
         m_displayList.PushOp(DrawOpType::DrawRoundedRectangle, op);
     }
 
+    auto DrawLine(core::Point p1, core::Point p2, const graphics::Pen& pen) -> void {
+        DrawLine(p1, p2, pen.GetColor(), pen.GetWidth());
+    }
+
     /// <summary>
     /// Records a line segment drawing command.
     /// 繪製線段。
@@ -95,8 +106,8 @@ public:
     }
 
     /// <summary>
-    /// Records a single-line plain text drawing command.
-    /// 繪製單行純文字。
+    /// Records a single-line plain text drawing command directly into the flat arena (zero heap allocation).
+    /// 直接將單行純文字與字型名稱寫入線性記憶體池 (單幀零堆積配置)。
     /// </summary>
     /// <param name="text">UTF-8 text string view. / 文字字串視圖。</param>
     /// <param name="origin">Text baseline origin. / 文字基準原點。</param>
@@ -106,25 +117,27 @@ public:
         if (text.empty() || color.a == 0) {
             return;
         }
-        DrawTextOp op;
+        const std::uint32_t familyLength = static_cast<std::uint32_t>(font.GetFamily().size());
+        const std::uint32_t textLength = static_cast<std::uint32_t>(text.size());
+        const std::size_t totalExtra = static_cast<std::size_t>(familyLength) + static_cast<std::size_t>(textLength);
+
+        const auto allocated = m_displayList.AllocateOpWithData<DrawTextOp>(DrawOpType::DrawText, totalExtra);
+        DrawTextOp& op = *allocated.first;
         op.origin = core::Point(origin.x + m_currentOffset.x, origin.y + m_currentOffset.y);
         op.color = color;
         op.fontSize = font.GetSize();
         op.fontWeight = static_cast<std::uint16_t>(font.GetWeight());
         op.fontStyle = static_cast<std::uint8_t>(font.GetStyle());
         op.reserved = 0;
-        op.familyLength = static_cast<std::uint32_t>(font.GetFamily().size());
-        op.textLength = static_cast<std::uint32_t>(text.size());
+        op.familyLength = familyLength;
+        op.textLength = textLength;
 
-        const std::size_t totalExtra = static_cast<std::size_t>(op.familyLength) + static_cast<std::size_t>(op.textLength);
-        std::vector<char> extra(totalExtra);
-        if (op.familyLength > 0) {
-            std::memcpy(extra.data(), font.GetFamily().data(), op.familyLength);
+        if (familyLength > 0) {
+            std::memcpy(allocated.second, font.GetFamily().data(), familyLength);
         }
-        if (op.textLength > 0) {
-            std::memcpy(extra.data() + op.familyLength, text.data(), op.textLength);
+        if (textLength > 0) {
+            std::memcpy(allocated.second + familyLength, text.data(), textLength);
         }
-        m_displayList.PushOpWithData(DrawOpType::DrawText, op, extra.data(), totalExtra);
     }
 
     /// <summary>
@@ -189,16 +202,23 @@ public:
             return;
         }
         const auto* const path = static_cast<const graphics::GraphicsPath*>(pathPtr);
-        const auto points = path->Flatten(0.25f);
-        if (points.size() < 2) {
+        std::vector<core::Point>& scratchPoints = m_displayList.GetScratchPoints();
+        path->FlattenInto(0.25f, scratchPoints);
+        if (scratchPoints.size() < 2) {
             return;
         }
 
         DrawPathOp op;
         op.color = color;
         op.strokeWidth = strokeWidth;
-        op.pointCount = static_cast<std::uint32_t>(points.size());
-        m_displayList.PushOpWithData(DrawOpType::DrawPath, op, points.data(), points.size() * sizeof(core::Point));
+        op.pointCount = static_cast<std::uint32_t>(scratchPoints.size());
+        op.pathHandle = path->GetHandle();
+        m_displayList.PushOpWithData(
+            DrawOpType::DrawPath,
+            op,
+            scratchPoints.data(),
+            scratchPoints.size() * sizeof(core::Point)
+        );
     }
 
     /// <summary>
@@ -214,8 +234,9 @@ public:
             return;
         }
         const auto* const path = static_cast<const graphics::GraphicsPath*>(pathPtr);
-        const auto points = path->Flatten(0.25f);
-        if (points.size() < 3) {
+        std::vector<core::Point>& scratchPoints = m_displayList.GetScratchPoints();
+        path->FlattenInto(0.25f, scratchPoints);
+        if (scratchPoints.size() < 3) {
             return;
         }
 
@@ -224,22 +245,32 @@ public:
         op.fillMode = fillMode;
         op.hasGradient = 0;
         op.reserved = 0;
-        op.pointCount = static_cast<std::uint32_t>(points.size());
+        op.pointCount = static_cast<std::uint32_t>(scratchPoints.size());
         op.bounds = path->GetBounds();
+        op.pathHandle = path->GetHandle();
+        op.brushHandle = 0;
 
         if (brushPtr) {
             const auto* const brush = static_cast<const graphics::Brush*>(brushPtr);
+            op.brushHandle = brush->GetHandle();
             if (brush->GetType() == graphics::BrushType::LinearGradient) {
-                const auto* const grad = static_cast<const graphics::LinearGradientBrush*>(brush);
-                op.hasGradient = 1;
-                op.gradStart = grad->GetStartPoint();
-                op.gradEnd = grad->GetEndPoint();
-                op.gradStartColor = grad->GetStartColor();
-                op.gradEndColor = grad->GetEndColor();
+                const auto gradDesc = graphics::GraphicsResourcePool::Get().TryGetGradient(brush->GetHandle());
+                if (gradDesc) {
+                    op.hasGradient = 1;
+                    op.gradStart = gradDesc->startPoint;
+                    op.gradEnd = gradDesc->endPoint;
+                    op.gradStartColor = gradDesc->startColor;
+                    op.gradEndColor = gradDesc->endColor;
+                }
             }
         }
 
-        m_displayList.PushOpWithData(DrawOpType::FillPath, op, points.data(), points.size() * sizeof(core::Point));
+        m_displayList.PushOpWithData(
+            DrawOpType::FillPath,
+            op,
+            scratchPoints.data(),
+            scratchPoints.size() * sizeof(core::Point)
+        );
     }
 
     /// <summary>
@@ -308,12 +339,17 @@ public:
     }
 
     /// <summary>
-    /// Pushes a local coordinate translation offset onto the context stack.
-    /// 壓入局部坐標偏移量 (Offset Translation)。
+    /// Pushes a local coordinate translation offset onto the context stack (zero heap allocation up to 64 levels).
+    /// 壓入局部坐標偏移量 (64 層內零堆積配置)。
     /// </summary>
     /// <param name="offset">Translation offset vector. / 坐標偏移向量。</param>
     auto PushOffset(core::Point offset) -> void {
-        m_offsetStack.push_back(offset);
+        if (COMPAT_LIKELY(m_offsetDepth < kInlineOffsetCapacity)) {
+            m_inlineOffsets[m_offsetDepth] = offset;
+        } else {
+            m_overflowOffsets.push_back(offset);
+        }
+        ++m_offsetDepth;
         m_currentOffset.x += offset.x;
         m_currentOffset.y += offset.y;
     }
@@ -323,11 +359,19 @@ public:
     /// 彈出局部坐標偏移量。
     /// </summary>
     auto PopOffset() -> void {
-        if (!m_offsetStack.empty()) {
-            m_currentOffset.x -= m_offsetStack.back().x;
-            m_currentOffset.y -= m_offsetStack.back().y;
-            m_offsetStack.pop_back();
+        if (m_offsetDepth == 0) {
+            return;
         }
+        --m_offsetDepth;
+        core::Point popped{};
+        if (COMPAT_LIKELY(m_offsetDepth < kInlineOffsetCapacity)) {
+            popped = m_inlineOffsets[m_offsetDepth];
+        } else {
+            popped = m_overflowOffsets.back();
+            m_overflowOffsets.pop_back();
+        }
+        m_currentOffset.x -= popped.x;
+        m_currentOffset.y -= popped.y;
     }
 
     /// <summary>
@@ -427,12 +471,17 @@ public:
     };
 
 private:
+    static constexpr std::size_t kInlineOffsetCapacity = 64;
+
     // Target display list receiving serialized commands / 接收序列化指令的目標顯示清單
-    DisplayList&             m_displayList;
+    DisplayList&                           m_displayList;
     // Current accumulated translation offset / 當前累積平移偏移量
-    core::Point              m_currentOffset{ 0.0f, 0.0f };
-    // Stack of pushed translation offsets / 已壓入的平移偏移量堆疊
-    std::vector<core::Point> m_offsetStack;
+    core::Point                            m_currentOffset{ 0.0f, 0.0f };
+    // Inline fixed-capacity stack eliminating heap allocations in common trees / 內聯固定容量偏移堆疊
+    std::array<core::Point, kInlineOffsetCapacity> m_inlineOffsets{};
+    std::size_t                            m_offsetDepth{ 0 };
+    // Rare overflow fallback when tree nesting exceeds 64 levels / 超過 64 層深度時之罕見溢位後備向量
+    std::vector<core::Point>               m_overflowOffsets;
 };
 
 } // namespace rendering

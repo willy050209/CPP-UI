@@ -210,6 +210,55 @@ int main() {
     assert(elapsedMs < 50.0);
 
     dl.Clear();
+    compat::println("[PASS] 50,000 Ops benchmark passed within thresholds!");
+
+    // 8. Verify LinearArena page-chaining pointer stability across growth
+    // 8. 驗證 LinearArena 分頁鏈結與擴容指標穩定性
+    {
+        rendering::LinearArena pagedArena(4096);
+        auto* const anchor = static_cast<std::uint64_t*>(pagedArena.Allocate(sizeof(std::uint64_t), 8));
+        *anchor = 0xDEADBEEFCAFEBABEULL;
+        void* const page2Ptr = pagedArena.Allocate(8192, 16);
+        assert(page2Ptr != nullptr);
+        assert(reinterpret_cast<std::uintptr_t>(page2Ptr) % 16 == 0);
+        assert(*anchor == 0xDEADBEEFCAFEBABEULL && "Page chaining must preserve earlier pointers");
+        assert(pagedArena.GetPageCount() >= 2);
+        pagedArena.Reset();
+        assert(pagedArena.GetUsedBytes() == 0);
+    }
+
+    // 9. Verify DisplayList state machine (Idle -> Recording -> Sealed -> Reset) & DoubleBuffer
+    // 9. 驗證 DisplayList 狀態機與無鎖雙緩衝交換
+    {
+        rendering::DisplayList stateDl;
+        assert(stateDl.GetState() == rendering::DisplayListState::Idle);
+        stateDl.BeginRecord();
+        assert(stateDl.GetState() == rendering::DisplayListState::Recording);
+        stateDl.PushOp(rendering::DrawOpType::DrawRectangle, rendering::DrawRectOp(core::Rect(0, 0, 10, 10), core::Colors::Red));
+        stateDl.EndRecord();
+        assert(stateDl.GetState() == rendering::DisplayListState::Sealed);
+
+        bool caughtSealedWrite = false;
+        try {
+            stateDl.PushHeaderOnly(rendering::DrawOpType::PopClip);
+        } catch (const std::logic_error&) {
+            caughtSealedWrite = true;
+        }
+        assert(caughtSealedWrite && "Writing to a Sealed DisplayList must throw std::logic_error");
+
+        stateDl.Reset();
+        assert(stateDl.GetState() == rendering::DisplayListState::Idle);
+        assert(stateDl.IsEmpty());
+
+        rendering::DisplayListDoubleBuffer doubleBuf(4096);
+        rendering::DisplayList& writeDl = doubleBuf.BeginWrite();
+        rendering::DrawingContext writeDc(writeDl);
+        writeDc.DrawText("DoubleBuffer Zero-Alloc Text", core::Point(5.0f, 5.0f), text::FontDescriptor("Segoe UI", 12.0f), core::Colors::White);
+        const rendering::DisplayList& readDl = doubleBuf.EndWriteAndSwap();
+        assert(readDl.IsSealed());
+        assert(readDl.GetOpCount() == 1);
+    }
+
     compat::println("[CPPUI DisplayList & Arena Test] All tests passed successfully!");
     return 0;
 }

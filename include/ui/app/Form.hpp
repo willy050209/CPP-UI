@@ -415,6 +415,7 @@ private:
     std::shared_ptr<pal::IPlatformWindow> m_window;
     std::unique_ptr<rendering::SoftwareRenderTarget> m_renderTarget;
     std::unique_ptr<rendering::IRenderContext> m_renderContext;
+    rendering::DisplayList         m_frameDisplayList;
     rendering::DisplayListRenderer m_renderer;
     core::CoordinateTransform m_coordTransform;
 

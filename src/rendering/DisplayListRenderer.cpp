@@ -11,6 +11,7 @@
 #include "ui/graphics/GraphicsPath.hpp"
 #include "ui/graphics/Brush.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -125,6 +126,48 @@ static auto DrawBresenhamLine(
     }
 }
 
+/// <summary>
+/// Inline fixed-capacity state stack (64 levels on stack) with rare vector overflow fallback,
+/// ensuring zero heap allocations during normal DisplayList playback.
+/// 內聯固定容量狀態堆疊 (64 層堆疊零配置，超過時退回向量)，確保重播熱路徑單幀零堆積配置。
+/// </summary>
+template <typename T, std::size_t N = 64>
+struct InlineStateStack final {
+    std::array<T, N> inlineItems{};
+    std::size_t      depth{ 0 };
+    std::vector<T>   overflowItems;
+
+    auto Push(const T& value) -> void {
+        if (COMPAT_LIKELY(depth < N)) {
+            inlineItems[depth] = value;
+        } else {
+            overflowItems.push_back(value);
+        }
+        ++depth;
+    }
+
+    auto Pop() noexcept -> void {
+        if (depth <= 1) {
+            return;
+        }
+        --depth;
+        if (COMPAT_UNLIKELY(depth >= N) && !overflowItems.empty()) {
+            overflowItems.pop_back();
+        }
+    }
+
+    COMPAT_NODISCARD auto Back() const noexcept -> const T& {
+        if (COMPAT_LIKELY(depth <= N)) {
+            return inlineItems[depth - 1];
+        }
+        return overflowItems.back();
+    }
+
+    COMPAT_NODISCARD auto Size() const noexcept -> std::size_t {
+        return depth;
+    }
+};
+
 } // anonymous namespace
 
 auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* const target) -> RenderStats {
@@ -151,25 +194,25 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
         if (std::abs(dpiScale - 1.0f) > 0.0001f) {
             skCanvas->scale(dpiScale, dpiScale);
         }
-        std::vector<core::Rect> clipStack;
+        InlineStateStack<core::Rect, 64> clipStack;
         const float logW = targetW / dpiScale;
         const float logH = targetH / dpiScale;
-        clipStack.push_back(core::Rect(0.0f, 0.0f, logW, logH));
+        clipStack.Push(core::Rect(0.0f, 0.0f, logW, logH));
 
         displayList.ForEach([&](const DrawOpHeader& header, const void* const payload) -> void {
             ++stats.totalOps;
             switch (header.type) {
                 case DrawOpType::PushClipRect: {
                     const auto* const op = static_cast<const PushClipRectOp*>(payload);
-                    const core::Rect newClip = IntersectRect(clipStack.back(), op->rect);
-                    clipStack.push_back(newClip);
+                    const core::Rect newClip = IntersectRect(clipStack.Back(), op->rect);
+                    clipStack.Push(newClip);
                     skCanvas->save();
                     skCanvas->clipRect(SkRect::MakeXYWH(op->rect.x, op->rect.y, op->rect.width, op->rect.height), SkClipOp::kIntersect, true);
                     break;
                 }
                 case DrawOpType::PopClip: {
-                    if (clipStack.size() > 1) {
-                        clipStack.pop_back();
+                    if (clipStack.Size() > 1) {
+                        clipStack.Pop();
                     }
                     skCanvas->restore();
                     break;
@@ -332,13 +375,13 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
     }
 #endif
 
-    // Initialize state stacks (software rasterizer operates on physical pixel coordinates)
-    // 狀態棧初始化 (軟體光柵器使用物理像素緩衝區)
-    std::vector<core::Rect> clipStack;
-    clipStack.push_back(core::Rect(0.0f, 0.0f, targetW, targetH));
+    // Initialize stack-allocated state stacks (zero per-frame heap allocation up to 64 nested levels)
+    // 狀態棧初始化 (64 層堆疊零堆積配置)
+    InlineStateStack<core::Rect, 64> clipStack;
+    clipStack.Push(core::Rect(0.0f, 0.0f, targetW, targetH));
 
-    std::vector<float> opacityStack;
-    opacityStack.push_back(1.0f);
+    InlineStateStack<float, 64> opacityStack;
+    opacityStack.Push(1.0f);
 
     const auto toPhysRect = [dpiScale](const core::Rect& r) noexcept -> core::Rect {
         return core::Rect(r.x * dpiScale, r.y * dpiScale, r.width * dpiScale, r.height * dpiScale);
@@ -350,21 +393,21 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
     displayList.ForEach([&](const DrawOpHeader& header, const void* const payload) -> void {
         ++stats.totalOps;
 
-        const core::Rect currentClip = clipStack.back();
-        const float currentOpacity   = opacityStack.back();
+        const core::Rect currentClip = clipStack.Back();
+        const float currentOpacity   = opacityStack.Back();
 
         switch (header.type) {
             case DrawOpType::PushClipRect: {
                 const auto* const op = static_cast<const PushClipRectOp*>(payload);
                 const core::Rect physRect = (dpiScale != 1.0f) ? toPhysRect(op->rect) : op->rect;
                 const core::Rect newClip = IntersectRect(currentClip, physRect);
-                clipStack.push_back(newClip);
+                clipStack.Push(newClip);
                 break;
             }
 
             case DrawOpType::PopClip: {
-                if (clipStack.size() > 1) {
-                    clipStack.pop_back();
+                if (clipStack.Size() > 1) {
+                    clipStack.Pop();
                 }
                 break;
             }
@@ -372,13 +415,13 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
             case DrawOpType::PushOpacity: {
                 const auto* const op = static_cast<const PushOpacityOp*>(payload);
                 const float newOpacity = compat::clamp(currentOpacity * op->opacity, 0.0f, 1.0f);
-                opacityStack.push_back(newOpacity);
+                opacityStack.Push(newOpacity);
                 break;
             }
 
             case DrawOpType::PopOpacity: {
-                if (opacityStack.size() > 1) {
-                    opacityStack.pop_back();
+                if (opacityStack.Size() > 1) {
+                    opacityStack.Pop();
                 }
                 break;
             }

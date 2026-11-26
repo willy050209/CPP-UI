@@ -302,19 +302,27 @@ struct DrawPathOp {
     float         strokeWidth = 1.0f;
     // Number of flattened path points / 展開後之路徑頂點數量
     std::uint32_t pointCount  = 0;
+    // Optional GraphicsResourcePool path handle (0 if none) / 選用之資源池路徑控制碼
+    std::uint64_t pathHandle  = 0;
 
     /// <summary>Default constructor. / 預設建構子。</summary>
     DrawPathOp() noexcept = default;
 
     /// <summary>
-    /// Constructs a DrawPathOp with color, stroke width, and point count.
-    /// 以色彩、描邊寬度與頂點數量建構路徑描邊操作負載。
+    /// Constructs a DrawPathOp with color, stroke width, point count, and optional handle.
+    /// 以色彩、描邊寬度、頂點數量與控制碼建構路徑描邊操作負載。
     /// </summary>
     /// <param name="col">Stroke color. / 描邊色彩。</param>
     /// <param name="width">Stroke width. / 描邊寬度。</param>
     /// <param name="count">Number of points. / 頂點數量。</param>
-    DrawPathOp(core::Color col, float width = 1.0f, std::uint32_t count = 0) noexcept
-        : color(col), strokeWidth(width), pointCount(count) {}
+    /// <param name="handle">Pooled path handle. / 資源池路徑控制碼。</param>
+    DrawPathOp(
+        core::Color col,
+        float width = 1.0f,
+        std::uint32_t count = 0,
+        std::uint64_t handle = 0
+    ) noexcept
+        : color(col), strokeWidth(width), pointCount(count), pathHandle(handle) {}
 };
 
 /// <summary>
@@ -342,6 +350,10 @@ struct FillPathOp {
     core::Color   gradStartColor;
     // Linear gradient end color / 線性漸層終止色彩
     core::Color   gradEndColor;
+    // Optional GraphicsResourcePool path handle (0 if none) / 選用之資源池路徑控制碼
+    std::uint64_t pathHandle     = 0;
+    // Optional GraphicsResourcePool brush handle (0 if solid) / 選用之資源池畫刷控制碼
+    std::uint64_t brushHandle    = 0;
 
     /// <summary>Default constructor. / 預設建構子。</summary>
     FillPathOp() noexcept = default;
