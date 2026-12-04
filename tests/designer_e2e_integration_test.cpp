@@ -625,6 +625,77 @@ static auto TestLiveFormRunnerAutoSizeSupport() -> void {
     compat::println("  [PASS] LiveFormRunner AutoSize and PictureBox size mode verified.");
 }
 
+/// <summary>
+/// 10. Verifies PictureBox asset copying during ProjectExporter::ExportProject and FontWeight round-trip safety.
+/// 10. 驗證 PictureBox 匯出時自動複製圖片至 assets/ 與 FontWeight 經 JSON 往返後不產生 400.0f 編譯錯誤。
+/// </summary>
+static auto TestPictureBoxAssetExportAndFontWeightRoundTrip() -> void {
+    namespace designer = cppui::designer;
+    namespace exporter = cppui::designer::exporter;
+    compat::println("[Test 10] PictureBox Asset Export & FontWeight JSON Round-Trip...");
+
+    const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "cppui_pb_export_test";
+    const std::filesystem::path exportDir = tempRoot / "out_proj";
+    std::error_code ec;
+    std::filesystem::remove_all(tempRoot, ec);
+    std::filesystem::create_directories(tempRoot, ec);
+
+    const std::filesystem::path srcImg = tempRoot / "sample_logo.png";
+    {
+        std::ofstream imgOut(srcImg.string(), std::ios::binary);
+        imgOut << "FAKEPNGDATA";
+    }
+
+    designer::FormDocumentNode doc;
+    designer::FormSettings settings;
+    settings.className = "MediaForm";
+    settings.targetNamespace = "MediaApp";
+    doc.SetSettings(settings);
+
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "mainCanvas");
+    auto btn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "btnOk");
+    btn->SetProperty("Content", designer::PropertyValue(std::string("確定")));
+    btn->SetProperty("FontWeight", designer::PropertyValue(std::int32_t(400)));
+
+    auto pb = std::make_unique<designer::WidgetNode>(designer::NodeType::PictureBox, "logoBox");
+    pb->SetProperty("Source", designer::PropertyValue(srcImg.string()));
+
+    static_cast<void>(root->AddChild(std::move(btn)));
+    static_cast<void>(root->AddChild(std::move(pb)));
+    doc.SetRoot(std::move(root));
+
+    // Round-trip via FormSerializer (numbers deserialize as double)
+    // 經由 FormSerializer 反序列化（數字變為 double）
+    const auto jsonRes = designer::FormSerializer::Serialize(doc);
+    assert(jsonRes.has_value());
+    auto deserRes = designer::FormSerializer::Deserialize(*jsonRes);
+    assert(deserRes.has_value());
+
+    exporter::ProjectExportOptions opts;
+    opts.outputDirectory = exportDir.string();
+    opts.projectName = "MediaExportApp";
+    opts.formClassName = "MediaForm";
+    opts.targetNamespace = "MediaApp";
+
+    const auto expRes = exporter::ProjectExporter::ExportProject(*deserRes.value(), opts);
+    assert(expRes.success);
+    assert(std::filesystem::exists(exportDir / "assets" / "sample_logo.png", ec));
+
+    std::ifstream designerHpp((exportDir / "include" / "MediaApp" / "MediaForm.designer.hpp").string());
+    const std::string headerCode((std::istreambuf_iterator<char>(designerHpp)), std::istreambuf_iterator<char>());
+    assert(headerCode.find("SetImageLocation(\"assets/sample_logo.png\")") != std::string::npos);
+    assert(headerCode.find("SetFontWeight(400.0f)") == std::string::npos);
+
+    std::ifstream cmakeFile((exportDir / "CMakeLists.txt").string());
+    const std::string cmakeText((std::istreambuf_iterator<char>(cmakeFile)), std::istreambuf_iterator<char>());
+    assert(cmakeText.find("copy_directory") != std::string::npos);
+    (void)headerCode;
+    (void)cmakeText;
+
+    std::filesystem::remove_all(tempRoot, ec);
+    compat::println("  [PASS] PictureBox asset copy, relative path rewrite, and FontWeight round-trip verified.");
+}
+
 } // anonymous namespace
 
 int main() {
@@ -643,6 +714,7 @@ int main() {
     TestIncrementalUserCodeProtection();
     TestLiveFormRunnerStylingAndVisibility();
     TestLiveFormRunnerAutoSizeSupport();
+    TestPictureBoxAssetExportAndFontWeightRoundTrip();
 
     compat::println("=== All Phase 5 E2E Integration Tests Passed Successfully! ===");
     return 0;

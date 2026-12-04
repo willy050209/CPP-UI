@@ -189,18 +189,18 @@ static auto TestFormPartialClassGeneration() -> void {
     assert(res.designerHeader.find("std::shared_ptr<cppui::controls::Button> m_btnRegister;") != std::string::npos);
     assert(res.designerHeader.find("void InitializeComponent();") != std::string::npos);
     assert(res.designerHeader.find("virtual void OnUsernameChanged(compat::string_view text)") != std::string::npos);
-    assert(res.designerHeader.find("virtual void OnRegisterClicked()") != std::string::npos);
+    assert(res.designerHeader.find("virtual void OnRegisterClicked(cppui::controls::Button& sender)") != std::string::npos);
     assert(res.designerHeader.find("SetTitle(\"User Registration\");") != std::string::npos);
     assert(res.designerHeader.find("SetFormSize(800, 600);") != std::string::npos);
     assert(res.designerHeader.find("m_txtUsername->OnTextChanged") != std::string::npos);
-    assert(res.designerHeader.find("m_btnRegister->OnClick") != std::string::npos);
+    assert(res.designerHeader.find("m_btnRegister->OnClick([this](cppui::controls::Button& sender)") != std::string::npos);
     assert(res.designerHeader.find("SetContent(m_layoutRoot);") != std::string::npos);
 
     // Verify UserHeader (UserRegistrationForm.hpp)
     // 檢驗 UserHeader (UserRegistrationForm.hpp)
     assert(res.userHeader.find("class UserRegistrationForm : public UserRegistrationForm_Designer") != std::string::npos);
     assert(res.userHeader.find("void OnUsernameChanged(compat::string_view text) override;") != std::string::npos);
-    assert(res.userHeader.find("void OnRegisterClicked() override;") != std::string::npos);
+    assert(res.userHeader.find("void OnRegisterClicked(cppui::controls::Button& sender) override;") != std::string::npos);
 
     // Verify UserSource (UserRegistrationForm.cpp)
     // 檢驗 UserSource (UserRegistrationForm.cpp)
@@ -398,6 +398,70 @@ static auto TestStandaloneCMakeProjectOptions() -> void {
     compat::println("  [PASS] Custom projectName sanitization and flat include layout verified.");
 }
 
+/// <summary>
+/// Verifies FontWeight double/int/string codegen, initialization comments, and full event parameters.
+/// 驗證 FontWeight 浮點與整數型別修復、元件初始化上方名稱註解及所有事件完整參數生成。
+/// </summary>
+static auto TestFontWeightCommentsAndEventParams() -> void {
+    namespace designer = cppui::designer;
+    namespace codegen = cppui::designer::codegen;
+    compat::println("[Test 8] FontWeight Type Safety, Init Comments & Event Parameters...");
+
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "mainCanvas");
+    root->AddEventBinding({ "Closing", "OnMainFormClosing" });
+
+    auto btn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "btnLogin");
+    btn->SetProperty("DisplayName", designer::PropertyValue(std::string("登入按鈕")));
+    btn->SetProperty("Content", designer::PropertyValue(std::string("登入")));
+    btn->SetProperty("FontWeight", designer::PropertyValue(400.0)); // double from JSON deserialization / 模擬 JSON 反序列化之 double
+    btn->AddEventBinding({ "Click", "OnBtnLoginClick" });
+    btn->AddEventBinding({ "PointerPressed", "OnBtnLoginPointerPressed" });
+    btn->AddEventBinding({ "KeyDown", "OnBtnLoginKeyDown" });
+    btn->AddEventBinding({ "GotFocus", "OnBtnLoginGotFocus" });
+
+    auto combo = std::make_unique<designer::WidgetNode>(designer::NodeType::ComboBox, "roleCombo");
+    combo->SetProperty("FontWeight", designer::PropertyValue(std::string("SemiBold")));
+    combo->AddEventBinding({ "SelectionChanged", "OnRoleComboSelectionChanged" });
+
+    assert(root->AddChild(std::move(btn)).has_value());
+    assert(root->AddChild(std::move(combo)).has_value());
+    doc.SetRoot(std::move(root));
+
+    codegen::FormCodegenPipeline pipeline;
+    codegen::CodegenOptions opts;
+    opts.formClassName = "LoginForm";
+    opts.rootNamespace = "App";
+    opts.elideDefaults = false;
+
+    const auto genRes = pipeline.Generate(doc, opts);
+    assert(genRes.has_value());
+    [[maybe_unused]] const auto& res = genRes.value();
+
+    // 1. FontWeight must never emit 400.0f
+    // 1. 確保不出現錯誤的 400.0f
+    assert(res.designerHeader.find("SetFontWeight(400.0f)") == std::string::npos);
+    assert(res.designerHeader.find("m_btnLogin->SetFontWeight(cppui::text::FontWeight::Normal);") != std::string::npos);
+    assert(res.designerHeader.find("m_roleCombo->SetFontWeight(cppui::text::FontWeight::SemiBold);") != std::string::npos);
+
+    // 2. Initialization comment header above widget configuration
+    // 2. 元件初始化區塊上方之名稱註解
+    assert(res.designerHeader.find("//\n    // 登入按鈕 (m_btnLogin)\n    //\n") != std::string::npos);
+
+    // 3. Full event parameters in virtual stubs, InitializeComponent lambdas, and user code
+    // 3. 虛擬常式、繫結 Lambda 與 Code-Behind 皆包含完整事件參數
+    assert(res.designerHeader.find("virtual void OnBtnLoginClick(cppui::controls::Button& sender)") != std::string::npos);
+    assert(res.designerHeader.find("m_btnLogin->OnPointerPressed([this](cppui::input::PointerEventArgs& e)") != std::string::npos);
+    assert(res.designerHeader.find("m_btnLogin->OnKeyDown([this](cppui::input::KeyEventArgs& e)") != std::string::npos);
+    assert(res.designerHeader.find("m_btnLogin->OnGotFocus([this](cppui::input::FocusEventArgs& e)") != std::string::npos);
+    assert(res.designerHeader.find("m_roleCombo->AddSelectionChangedHandler([this](cppui::controls::ComboBox& sender, std::int32_t selectedIndex)") != std::string::npos);
+    assert(res.designerHeader.find("this->OnClosing([this](cppui::app::Form& sender, cppui::app::FormClosingEventArgs& e)") != std::string::npos);
+    assert(res.userHeader.find("void OnBtnLoginPointerPressed(cppui::input::PointerEventArgs& e) override;") != std::string::npos);
+    assert(res.userSource.find("void LoginForm::OnBtnLoginClick(cppui::controls::Button& sender)") != std::string::npos);
+
+    compat::println("  [PASS] FontWeight, init comments, and full event parameter codegen verified.");
+}
+
 } // anonymous namespace
 
 int main() {
@@ -416,9 +480,10 @@ int main() {
     TestErrorHandlingAndEmptyDocs();
     TestAutoSizeCodegen();
     TestStandaloneCMakeProjectOptions();
+    TestFontWeightCommentsAndEventParams();
 
     compat::println("=================================================");
-    compat::println(" All 7 Designer Codegen Engine Test Suites Passed!");
+    compat::println(" All 8 Designer Codegen Engine Test Suites Passed!");
     compat::println("=================================================");
 
     return 0;

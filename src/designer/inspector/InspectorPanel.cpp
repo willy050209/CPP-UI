@@ -10,11 +10,14 @@
 #include "ui/reactive/Signal.hpp"
 #include "ui/designer/inspector/InheritanceMetadataRegistry.hpp"
 #include "ui/designer/inspector/PropertyEditors.hpp"
+#include "ui/designer/ast/IdentifierValidator.hpp"
 #include "ui/designer/commands/PropertyCommands.hpp"
+#include "ui/designer/commands/WidgetCommands.hpp"
 #include "ui/designer/commands/MacroCommand.hpp"
 #include "ui/theme/ThemeManager.hpp"
 #include "ui/rendering/DrawingContext.hpp"
 #include "ui/controls/TextBox.hpp"
+#include "ui/dialogs/OpenFileDialog.hpp"
 #include "ui/input/FocusManager.hpp"
 #include <algorithm>
 #include <array>
@@ -97,18 +100,37 @@ auto FormatValueString(const PropertyValue& val, const compat::string_view propN
                 case 100: return "Thin";
                 case 200: return "ExtraLight";
                 case 300: return "Light";
+                case 350: return "SemiLight";
                 case 400: return "Normal";
                 case 500: return "Medium";
                 case 600: return "SemiBold";
                 case 700: return "Bold";
                 case 800: return "ExtraBold";
                 case 900: return "Black";
+                case 950: return "ExtraBlack";
                 default: break;
             }
         }
         return std::to_string(*i);
     }
     if (const auto d = val.Get<double>()) {
+        if (propName == "FontWeight") {
+            const std::int32_t w = static_cast<std::int32_t>(std::llround(*d));
+            switch (w) {
+                case 100: return "Thin";
+                case 200: return "ExtraLight";
+                case 300: return "Light";
+                case 350: return "SemiLight";
+                case 400: return "Normal";
+                case 500: return "Medium";
+                case 600: return "SemiBold";
+                case 700: return "Bold";
+                case 800: return "ExtraBold";
+                case 900: return "Black";
+                case 950: return "ExtraBlack";
+                default: return std::to_string(w);
+            }
+        }
         std::array<char, 32> buf{};
         std::snprintf(buf.data(), buf.size(), "%.1f", *d);
         return std::string(buf.data());
@@ -622,6 +644,17 @@ auto InspectorPanel::GetInspectedProperties() const -> std::vector<InspectedProp
         ip.themeTokenSuggestions = InheritanceMetadataRegistry::GetThemeTokenSuggestions(desc.name);
 
         const auto readNodeValue = [&](const WidgetNode* const n) -> PropertyValue {
+            if (!isAttached && desc.name == "Name") {
+                if (const auto disp = n->GetProperty("DisplayName")) {
+                    if (const auto s = disp->Get<std::string>(); s.has_value() && !s->empty()) {
+                        return *disp;
+                    }
+                }
+                return PropertyValue(n->GetName());
+            }
+            if (!isAttached && desc.name == "MemberName") {
+                return PropertyValue(n->GetName());
+            }
             return isAttached
                 ? n->GetAttachedProperty(desc.name).value_or(desc.defaultValue)
                 : n->GetProperty(desc.name).value_or(desc.defaultValue);
@@ -812,6 +845,66 @@ auto InspectorPanel::ChangeProperty(const compat::string_view propName, const Pr
     // 2. Single-node edit mode
     // 2. 單選節點模式
     if (selectedNodes.size() == 1) {
+        if (propName == "Name" || propName == "MemberName") {
+            if (!newValue.Is<std::string>()) {
+                return false;
+            }
+            const std::string candidate = newValue.Get<std::string>().value();
+            if (candidate.empty()) {
+                return false;
+            }
+            WidgetNode* const targetNode = selectedNodes[0];
+
+            std::string nextDisplay = candidate;
+            std::string nextMember = targetNode->GetName();
+
+            if (propName == "MemberName") {
+                if (!IdentifierValidator::ValidateIdentifier(candidate).has_value() ||
+                    !IdentifierValidator::IsUniqueInDocument(*m_impl->document, candidate, targetNode->GetUuid())) {
+                    return false;
+                }
+                nextMember = candidate;
+                // Keep existing custom DisplayName if explicitly set; otherwise follow MemberName
+                // 若先前未自訂 DisplayName，則跟隨新識別碼名稱
+                if (const auto disp = targetNode->GetProperty("DisplayName");
+                    disp.has_value() && disp->Is<std::string>() && !disp->Get<std::string>().value().empty()) {
+                    nextDisplay = disp->Get<std::string>().value();
+                } else {
+                    nextDisplay = candidate;
+                }
+            } else {
+                // propName == "Name": arbitrary label allowed; if also a valid unique C++ identifier, sync MemberName
+                // Name 可輸入任意顯示標籤；若同時為合法且唯一的 C++ 識別碼則同步更新成員名稱
+                if (IdentifierValidator::ValidateIdentifier(candidate).has_value() &&
+                    IdentifierValidator::IsUniqueInDocument(*m_impl->document, candidate, targetNode->GetUuid())) {
+                    nextMember = candidate;
+                }
+            }
+
+            auto renameCmd = std::make_unique<RenameWidgetCommand>(
+                targetNode->GetUuid(),
+                nextDisplay,
+                nextMember
+            );
+            if (m_impl->historyManager) {
+                const auto res = m_impl->historyManager->Execute(*m_impl->document, std::move(renameCmd));
+                if (!res.has_value()) {
+                    return false;
+                }
+            } else {
+                if (nextMember != targetNode->GetName()) {
+                    targetNode->SetName(nextMember);
+                }
+                if (nextDisplay.empty() || nextDisplay == targetNode->GetName()) {
+                    targetNode->RemoveProperty("DisplayName");
+                } else {
+                    targetNode->SetProperty("DisplayName", PropertyValue(nextDisplay));
+                }
+            }
+            m_impl->propertyChangedSignal.Notify({ std::string(propName), newValue });
+            return true;
+        }
+
         auto cmd = std::make_unique<SetPropertyCommand>(
             selectedNodes[0]->GetUuid(),
             std::string(propName),
@@ -827,6 +920,11 @@ auto InspectorPanel::ChangeProperty(const compat::string_view propName, const Pr
         }
         m_impl->propertyChangedSignal.Notify({ std::string(propName), newValue });
         return true;
+    }
+
+    // Disallow batch renaming multiple nodes to the same identifier / 禁止多選時批次修改名稱
+    if (propName == "Name" || propName == "MemberName") {
+        return false;
     }
 
     // 3. Multi-selection batch mode (wrapped in a single MacroCommand)
@@ -1104,6 +1202,19 @@ auto InspectorPanel::OnRender(rendering::DrawingContext& dc) -> void {
                                         text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textPrimary);
                             dc.DrawText("▼", core::Point(valRect.x + valRect.width - 16.0f, valRect.y + 4.0f * m_impl->fontScale),
                                         text::FontDescriptor("Segoe UI", 9.0f * m_impl->fontScale), colors.textSecondary);
+                        } else if (p->name == "Source" && p->currentValue.Is<std::string>()) {
+                            constexpr float browseW = 26.0f;
+                            const core::Rect textRect(valRect.x + 6.0f, valRect.y, (std::max)(0.0f, valRect.width - browseW - 10.0f), valRect.height);
+                            const core::Rect browseRect(valRect.x + valRect.width - browseW, valRect.y + 1.0f, browseW - 1.0f, valRect.height - 2.0f);
+                            const std::string valStr = FormatValueString(p->currentValue, p->name);
+                            dc.PushClip(textRect);
+                            dc.DrawText(valStr, core::Point(textRect.x, valRect.y + 4.0f * m_impl->fontScale),
+                                        text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textPrimary);
+                            dc.PopClip();
+                            dc.DrawRoundedRectangle(browseRect, 2.0f, colors.controlHoverBackground);
+                            DrawRectOutline(dc, browseRect, colors.controlBorder, 1.0f);
+                            dc.DrawText("...", core::Point(browseRect.x + 6.0f, valRect.y + 2.0f * m_impl->fontScale),
+                                        text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale, text::FontWeight::Bold), colors.textPrimary);
                         } else {
                             const std::string valStr = FormatValueString(p->currentValue, p->name);
                             dc.DrawText(valStr, core::Point(valRect.x + 6.0f, valRect.y + 4.0f * m_impl->fontScale),
@@ -1189,7 +1300,13 @@ auto InspectorPanel::OnRender(rendering::DrawingContext& dc) -> void {
                     text::FontDescriptor("Segoe UI", 12.5f, text::FontWeight::Bold), colors.textPrimary);
     } else {
         const WidgetNode* const primary = selectedNodes[0];
-        std::string headerTitle = "🎯 " + primary->GetName() + " : " + std::string(NodeTypeName(primary->GetType()));
+        std::string label = primary->GetName();
+        if (const auto disp = primary->GetProperty("DisplayName");
+            disp.has_value() && disp->Is<std::string>() && !disp->Get<std::string>().value().empty() &&
+            disp->Get<std::string>().value() != primary->GetName()) {
+            label = disp->Get<std::string>().value() + " (" + primary->GetName() + ")";
+        }
+        std::string headerTitle = "🎯 " + label + " : " + std::string(NodeTypeName(primary->GetType()));
         if (selectedNodes.size() > 1) {
             headerTitle += " (+" + std::to_string(selectedNodes.size() - 1) + " 選取中)";
         }
@@ -1392,6 +1509,24 @@ auto InspectorPanel::OnPointerPressedCore(input::PointerEventArgs& e) -> void {
                             } else {
                                 // Start inline hex text edit / 點擊色塊右側文字區域：啟動行內文字編輯模式 (#RRGGBB)
                                 const core::Rect editRect(valRect.x + 24.0f, valRect.y, valRect.width - 24.0f, valRect.height);
+                                m_impl->StartInlineEdit(p->name, p->isAttached, FormatValueString(p->currentValue, p->name), editRect);
+                            }
+                        } else if (p->name == "Source" && p->currentValue.Is<std::string>()) {
+                            constexpr float browseW = 26.0f;
+                            const core::Rect browseRect(valRect.x + valRect.width - browseW, valRect.y, browseW, valRect.height);
+                            if (browseRect.Contains(pt)) {
+                                m_impl->CommitInlineEdit();
+                                dialogs::OpenFileDialog dlg;
+                                dlg.SetTitle("選擇圖片來源 (Select Image)");
+                                dlg.SetFilter("Image Files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp|All Files (*.*)|*.*");
+                                if (const auto curPath = p->currentValue.Get<std::string>(); curPath.has_value() && !curPath->empty()) {
+                                    dlg.SetFileName(*curPath);
+                                }
+                                if (dlg.ShowDialog() == app::DialogResult::OK) {
+                                    m_impl->ApplyEditedValue(p->name, p->isAttached, PropertyValue(std::string(dlg.GetFileName())));
+                                }
+                            } else {
+                                const core::Rect editRect(valRect.x, valRect.y, (std::max)(0.0f, valRect.width - browseW - 2.0f), valRect.height);
                                 m_impl->StartInlineEdit(p->name, p->isAttached, FormatValueString(p->currentValue, p->name), editRect);
                             }
                         } else {

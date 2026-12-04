@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <utility>
 
@@ -51,6 +52,77 @@ static auto IsLegacyBrokenCMakeLists(const compat::string_view content) -> bool 
 static auto IsLegacyBrokenMainCpp(const compat::string_view content) -> bool {
     return content.find("cppui::app::Application app;") != compat::string_view::npos &&
            content.find("app.Run(") != compat::string_view::npos;
+}
+
+static auto ExportPictureBoxAssetsTailRec(
+    WidgetNode* const node,
+    const std::filesystem::path& assetsDir,
+    std::map<std::string, std::string>& copiedMap,
+    std::vector<std::string>& outGeneratedFiles
+) -> void {
+    if (!node) {
+        return;
+    }
+
+    if (node->GetType() == NodeType::PictureBox) {
+        if (const auto srcProp = node->GetProperty("Source");
+            srcProp.has_value() && srcProp->Is<std::string>()) {
+            const std::string rawSrc = srcProp->Get<std::string>().value();
+            if (!rawSrc.empty()) {
+                std::error_code ec;
+                const std::filesystem::path srcPath(rawSrc);
+                if (std::filesystem::exists(srcPath, ec) && std::filesystem::is_regular_file(srcPath, ec)) {
+                    const std::string canonicalKey = std::filesystem::weakly_canonical(srcPath, ec).string();
+                    const std::string lookupKey = canonicalKey.empty() ? rawSrc : canonicalKey;
+
+                    auto it = copiedMap.find(lookupKey);
+                    std::string assetRelPath;
+                    if (it != copiedMap.end()) {
+                        assetRelPath = it->second;
+                    } else {
+                        const std::string stem = srcPath.stem().string();
+                        const std::string ext = srcPath.extension().string();
+                        std::string candidateName = srcPath.filename().string();
+                        std::size_t suffix = 1;
+                        while (std::filesystem::exists(assetsDir / candidateName, ec)) {
+                            // Avoid overwriting a distinct previously copied asset with the same filename
+                            // 避免不同路徑的同名圖片互相覆蓋
+                            bool usedByAnother = false;
+                            for (const auto& kv : copiedMap) {
+                                if (kv.second == ("assets/" + candidateName)) {
+                                    usedByAnother = true;
+                                    break;
+                                }
+                            }
+                            if (!usedByAnother) {
+                                break;
+                            }
+                            candidateName = stem + "_" + std::to_string(suffix++) + ext;
+                        }
+
+                        const auto destPath = assetsDir / candidateName;
+                        if (std::filesystem::copy_file(
+                                srcPath,
+                                destPath,
+                                std::filesystem::copy_options::overwrite_existing,
+                                ec)) {
+                            assetRelPath = "assets/" + candidateName;
+                            copiedMap[lookupKey] = assetRelPath;
+                            outGeneratedFiles.push_back(destPath.string());
+                        }
+                    }
+
+                    if (!assetRelPath.empty()) {
+                        node->SetProperty("Source", PropertyValue(assetRelPath));
+                    }
+                }
+            }
+        }
+    }
+
+    for (std::size_t i = 0; i < node->GetChildCount(); ++i) {
+        ExportPictureBoxAssetsTailRec(node->GetChild(i), assetsDir, copiedMap, outGeneratedFiles);
+    }
 }
 
 } // anonymous namespace
@@ -170,6 +242,16 @@ auto ProjectExporter::ExportProject(
         return res;
     }
 
+    // Clone AST for export and copy PictureBox local image assets into assets/
+    // 複製 AST 供匯出並將 PictureBox 本機圖片複製至 assets/ 目錄並改寫相對路徑
+    FormDocumentNode exportDoc(doc.GetSettings());
+    if (doc.GetRoot()) {
+        auto clonedRoot = doc.GetRoot()->Clone(false);
+        std::map<std::string, std::string> copiedAssets;
+        ExportPictureBoxAssetsTailRec(clonedRoot.get(), root / "assets", copiedAssets, res.generatedFiles);
+        exportDoc.SetRoot(std::move(clonedRoot));
+    }
+
     // Execute code generation pipeline / 執行代碼生成
     codegen::FormCodegenPipeline pipeline;
     codegen::CodegenOptions codegenOpts;
@@ -177,7 +259,7 @@ auto ProjectExporter::ExportProject(
     codegenOpts.formClassName = options.formClassName;
     codegenOpts.projectName = options.projectName;
 
-    const auto codegenRes = pipeline.Generate(doc, codegenOpts);
+    const auto codegenRes = pipeline.Generate(exportDoc, codegenOpts);
     if (!codegenRes.has_value()) {
         res.success = false;
         res.errorMessage = codegenRes.error().message;

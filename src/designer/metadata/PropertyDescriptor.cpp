@@ -34,18 +34,23 @@ static auto buildDescriptorsForType(const NodeType type) -> std::vector<Property
         case NodeType::Button:
             list.push_back({ "Content", PropertyValue(std::string("")), PropertyCategory::Common, false });
             list.push_back({ "FontSize", PropertyValue(14.0), PropertyCategory::Text, false });
+            list.push_back({ "FontFamily", PropertyValue(std::string("Segoe UI")), PropertyCategory::Text, false });
+            list.push_back({ "FontWeight", PropertyValue(std::int32_t(400)), PropertyCategory::Text, false });
             break;
 
         case NodeType::TextBlock:
             list.push_back({ "Text", PropertyValue(std::string("")), PropertyCategory::Text, false });
             list.push_back({ "FontSize", PropertyValue(14.0), PropertyCategory::Text, false });
             list.push_back({ "FontFamily", PropertyValue(std::string("Segoe UI")), PropertyCategory::Text, false });
+            list.push_back({ "FontWeight", PropertyValue(std::int32_t(400)), PropertyCategory::Text, false });
             break;
 
         case NodeType::TextBox:
             list.push_back({ "Text", PropertyValue(std::string("")), PropertyCategory::Text, false });
             list.push_back({ "Placeholder", PropertyValue(std::string("")), PropertyCategory::Text, false });
             list.push_back({ "FontSize", PropertyValue(14.0), PropertyCategory::Text, false });
+            list.push_back({ "FontFamily", PropertyValue(std::string("Segoe UI")), PropertyCategory::Text, false });
+            list.push_back({ "FontWeight", PropertyValue(std::int32_t(400)), PropertyCategory::Text, false });
             list.push_back({ "IsReadOnly", PropertyValue(false), PropertyCategory::Behavior, false });
             break;
 

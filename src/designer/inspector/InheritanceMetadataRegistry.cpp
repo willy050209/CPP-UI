@@ -24,6 +24,8 @@ namespace {
 // 繼承層級之屬性定義建構函式
 auto CreateVisualProperties() -> std::vector<PropertyDescriptor> {
     return {
+        { "Name", PropertyValue(std::string("")), PropertyCategory::Common, false },
+        { "MemberName", PropertyValue(std::string("")), PropertyCategory::Common, false },
         { "Opacity", PropertyValue(1.0), PropertyCategory::Appearance, false }
     };
 }
@@ -177,6 +179,8 @@ auto BuildDescriptors(const NodeType type) -> std::vector<PropertyDescriptor> {
         }
         case NodeType::Timer: {
             return {
+                { "Name", PropertyValue(std::string("")), PropertyCategory::Common, false },
+                { "MemberName", PropertyValue(std::string("")), PropertyCategory::Common, false },
                 { "IntervalMs", PropertyValue(std::int32_t(1000)), PropertyCategory::Behavior, false },
                 { "IsEnabled", PropertyValue(true), PropertyCategory::Behavior, false }
             };
@@ -184,6 +188,8 @@ auto BuildDescriptors(const NodeType type) -> std::vector<PropertyDescriptor> {
         case NodeType::OpenFileDialog:
         case NodeType::SaveFileDialog: {
             return {
+                { "Name", PropertyValue(std::string("")), PropertyCategory::Common, false },
+                { "MemberName", PropertyValue(std::string("")), PropertyCategory::Common, false },
                 { "Title", PropertyValue(std::string("Select File")), PropertyCategory::Common, false },
                 { "Filter", PropertyValue(std::string("All Files (*.*)|*.*")), PropertyCategory::Common, false },
                 { "InitialDirectory", PropertyValue(std::string("")), PropertyCategory::Common, false },
@@ -192,6 +198,8 @@ auto BuildDescriptors(const NodeType type) -> std::vector<PropertyDescriptor> {
         }
         case NodeType::MessageBox: {
             return {
+                { "Name", PropertyValue(std::string("")), PropertyCategory::Common, false },
+                { "MemberName", PropertyValue(std::string("")), PropertyCategory::Common, false },
                 { "Caption", PropertyValue(std::string("Message")), PropertyCategory::Common, false },
                 { "Text", PropertyValue(std::string("")), PropertyCategory::Common, false }
             };
@@ -222,39 +230,34 @@ auto BuildDescriptors(const NodeType type) -> std::vector<PropertyDescriptor> {
 
 auto CreateUIElementEvents() -> std::vector<EventDescriptor> {
     return {
-        { "PointerPressed", "PointerPressed (指標按下)", "Mouse", "void(PointerEventArgs&)", "OnPointerPressed", false },
-        { "PointerReleased", "PointerReleased (指標釋放)", "Mouse", "void(PointerEventArgs&)", "OnPointerReleased", false },
-        { "PointerMoved", "PointerMoved (指標移動)", "Mouse", "void(PointerEventArgs&)", "OnPointerMoved", false },
-        { "KeyDown", "KeyDown (鍵盤按下)", "Keyboard", "void(KeyEventArgs&)", "OnKeyDown", false },
-        { "KeyUp", "KeyUp (鍵盤釋放)", "Keyboard", "void(KeyEventArgs&)", "OnKeyUp", false },
-        { "GotFocus", "GotFocus (獲得焦點)", "Focus", "void(FocusEventArgs&)", "OnGotFocus", false },
-        { "LostFocus", "LostFocus (失去焦點)", "Focus", "void(FocusEventArgs&)", "OnLostFocus", false }
+        { "PointerPressed", "PointerPressed (指標按下)", "Mouse", "void(cppui::input::PointerEventArgs&)", "OnPointerPressed", false },
+        { "PointerReleased", "PointerReleased (指標釋放)", "Mouse", "void(cppui::input::PointerEventArgs&)", "OnPointerReleased", false },
+        { "PointerMoved", "PointerMoved (指標移動)", "Mouse", "void(cppui::input::PointerEventArgs&)", "OnPointerMoved", false },
+        { "KeyDown", "KeyDown (鍵盤按下)", "Keyboard", "void(cppui::input::KeyEventArgs&)", "OnKeyDown", false },
+        { "KeyUp", "KeyUp (鍵盤釋放)", "Keyboard", "void(cppui::input::KeyEventArgs&)", "OnKeyUp", false },
+        { "GotFocus", "GotFocus (獲得焦點)", "Focus", "void(cppui::input::FocusEventArgs&)", "OnGotFocus", false },
+        { "LostFocus", "LostFocus (失去焦點)", "Focus", "void(cppui::input::FocusEventArgs&)", "OnLostFocus", false }
     };
 }
 
 auto BuildEvents(const NodeType type) -> std::vector<EventDescriptor> {
     if (type == NodeType::FormDocument) {
         return {
-            { "Load", "Load (表單載入初始化)", "Action", "void(EventArgs&)", "OnLoad", false },
-            { "Shown", "Shown (表單初次顯示)", "Action", "void(EventArgs&)", "OnShown", false },
-            { "Closing", "Closing (表單即將關閉)", "Action", "void(FormClosingEventArgs&)", "OnClosing", false },
-            { "Closed", "Closed (表單已關閉)", "Action", "void(FormClosedEventArgs&)", "OnClosed", false },
-            { "Activated", "Activated (表單獲得焦點作用中)", "Focus", "void(EventArgs&)", "OnActivated", false },
-            { "Deactivated", "Deactivated (表單失去焦點)", "Focus", "void(EventArgs&)", "OnDeactivate", false },
-            { "Resize", "Resize (表單尺寸變更)", "Layout", "void(EventArgs&)", "OnResize", false },
-            { "KeyDown", "KeyDown (視窗鍵盤按下)", "Keyboard", "void(KeyEventArgs&)", "OnKeyDown", false },
-            { "KeyUp", "KeyUp (視窗鍵盤釋放)", "Keyboard", "void(KeyEventArgs&)", "OnKeyUp", false }
+            { "Load", "Load (表單載入初始化)", "Action", "void()", "OnLoad", false },
+            { "Shown", "Shown (表單初次顯示)", "Action", "void()", "OnShown", false },
+            { "Closing", "Closing (表單即將關閉)", "Action", "void(cppui::app::Form&, cppui::app::FormClosingEventArgs&)", "OnClosing", false },
+            { "Closed", "Closed (表單已關閉)", "Action", "void(cppui::app::Form&, cppui::app::FormClosedEventArgs&)", "OnClosed", false },
+            { "Activated", "Activated (表單獲得焦點作用中)", "Focus", "void()", "OnActivated", false },
+            { "Deactivated", "Deactivated (表單失去焦點)", "Focus", "void()", "OnDeactivate", false }
         };
     }
     if (type == NodeType::Timer) {
         return {
-            { "Tick", "Tick (計時器觸發)", "Behavior", "void(EventArgs&)", "OnTick", false }
+            { "Tick", "Tick (計時器觸發)", "Behavior", "void(cppui::app::Timer&)", "OnTick", false }
         };
     }
     if (type == NodeType::OpenFileDialog || type == NodeType::SaveFileDialog) {
-        return {
-            { "FileOk", "FileOk (檔案選取確認)", "Behavior", "void(CancelEventArgs&)", "OnFileOk", false }
-        };
+        return {};
     }
     if (type == NodeType::MessageBox) {
         return {};
@@ -264,32 +267,37 @@ auto BuildEvents(const NodeType type) -> std::vector<EventDescriptor> {
 
     switch (type) {
         case NodeType::Button:
+            list.insert(list.begin(), { "Click", "Click (點擊事件)", "Action", "void(cppui::controls::Button&)", "OnClick", false });
+            list.insert(list.begin() + 1, { "Command", "Command (MVVM 命令綁定)", "Action", "ICommand", "Command", true });
+            break;
         case NodeType::MenuItem:
-            list.insert(list.begin(), { "Click", "Click (點擊事件)", "Action", "void(RoutedEventArgs&)", "OnClick", false });
+            list.insert(list.begin(), { "Click", "Click (點擊事件)", "Action", "void()", "OnClick", false });
             list.insert(list.begin() + 1, { "Command", "Command (MVVM 命令綁定)", "Action", "ICommand", "Command", true });
             break;
         case NodeType::CheckBox:
         case NodeType::RadioButton:
-            list.insert(list.begin(), { "Click", "Click (點擊事件)", "Action", "void(RoutedEventArgs&)", "OnClick", false });
-            list.insert(list.begin() + 1, { "Checked", "Checked (選中狀態)", "Behavior", "void(RoutedEventArgs&)", "OnChecked", false });
-            list.insert(list.begin() + 2, { "Unchecked", "Unchecked (取消選中)", "Behavior", "void(RoutedEventArgs&)", "OnUnchecked", false });
+            list.insert(list.begin(), { "CheckedChanged", "CheckedChanged (核取狀態變更)", "Behavior", "void(bool)", "OnCheckedChanged", false });
+            list.insert(list.begin() + 1, { "Click", "Click (點擊事件)", "Action", "void()", "OnClick", false });
             break;
         case NodeType::TextBox:
-            list.insert(list.begin(), { "TextChanged", "TextChanged (文字變更)", "Text", "void(RoutedEventArgs&)", "OnTextChanged", false });
+            list.insert(list.begin(), { "TextChanged", "TextChanged (文字變更)", "Text", "void(compat::string_view)", "OnTextChanged", false });
             break;
         case NodeType::Slider:
-            list.insert(list.begin(), { "ValueChanged", "ValueChanged (數值變更)", "Behavior", "void(RoutedEventArgs&)", "OnValueChanged", false });
+        case NodeType::ProgressBar:
+            list.insert(list.begin(), { "ValueChanged", "ValueChanged (數值變更)", "Behavior", "void(float)", "OnValueChanged", false });
             break;
         case NodeType::ComboBox:
+            list.insert(list.begin(), { "SelectionChanged", "SelectionChanged (選取項目變更)", "Behavior", "void(cppui::controls::ComboBox&, std::int32_t)", "AddSelectionChangedHandler", false });
+            break;
         case NodeType::ListBox:
-            list.insert(list.begin(), { "SelectionChanged", "SelectionChanged (選取項目變更)", "Behavior", "void(RoutedEventArgs&)", "OnSelectionChanged", false });
+            list.insert(list.begin(), { "SelectionChanged", "SelectionChanged (選取項目變更)", "Behavior", "void(std::int32_t)", "OnSelectedIndexChanged", false });
             break;
         case NodeType::DataGrid:
-            list.insert(list.begin(), { "SelectionChanged", "SelectionChanged (選取項目變更)", "Behavior", "void(RoutedEventArgs&)", "OnSelectionChanged", false });
-            list.insert(list.begin() + 1, { "CellEditEnded", "CellEditEnded (單元格編輯完成)", "Behavior", "void(RoutedEventArgs&)", "OnCellEditEnded", false });
+            list.insert(list.begin(), { "SelectionChanged", "SelectionChanged (選取項目變更)", "Behavior", "void(std::int32_t)", "OnSelectedIndexChanged", false });
+            list.insert(list.begin() + 1, { "Sort", "Sort (欄位排序)", "Behavior", "void(std::size_t, cppui::controls::DataGridSortDirection)", "OnSort", false });
             break;
         case NodeType::TreeView:
-            list.insert(list.begin(), { "SelectedItemChanged", "SelectedItemChanged (節點選取變更)", "Behavior", "void(RoutedEventArgs&)", "OnSelectedItemChanged", false });
+            list.insert(list.begin(), { "SelectedItemChanged", "SelectedItemChanged (節點選取變更)", "Behavior", "void(cppui::controls::TreeViewItem*)", "OnSelectedItemChanged", false });
             break;
         default:
             break;
@@ -468,7 +476,7 @@ auto InheritanceMetadataRegistry::GetFriendlyTypeName(const PropertyValue& val) 
 
 auto InheritanceMetadataRegistry::GetEnumOptions(const compat::string_view propName) -> std::vector<std::string> {
     if (propName == "FontWeight") {
-        return { "Normal", "Bold", "SemiBold", "Light", "Thin", "ExtraBold", "Black" };
+        return { "Thin", "ExtraLight", "Light", "SemiLight", "Normal", "Medium", "SemiBold", "Bold", "ExtraBold", "Black", "ExtraBlack" };
     }
     if (propName == "FontFamily") {
         return { "Segoe UI", "Arial", "Consolas", "Microsoft JhengHei", "Tahoma", "Times New Roman" };

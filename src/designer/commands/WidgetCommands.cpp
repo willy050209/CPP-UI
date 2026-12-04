@@ -9,6 +9,7 @@
 #include "ui/designer/commands/WidgetCommands.hpp"
 #include "ui/designer/ast/CardinalityValidator.hpp"
 #include "ui/designer/ast/FormDocumentNode.hpp"
+#include "ui/designer/ast/IdentifierValidator.hpp"
 #include <cstddef>
 #include <limits>
 #include <utility>
@@ -252,6 +253,112 @@ auto MoveWidgetCommand::Undo(FormDocumentNode& doc) -> compat::expected<void, De
 
 auto MoveWidgetCommand::GetDescription() const -> std::string {
     return "移動控制項";
+}
+
+// ============================================================================
+// RenameWidgetCommand
+// ============================================================================
+
+RenameWidgetCommand::RenameWidgetCommand(
+    std::string nodeUuid,
+    std::string newDisplayName,
+    std::string newMemberName
+)
+    : m_nodeUuid(std::move(nodeUuid))
+    , m_newDisplayName(std::move(newDisplayName))
+    , m_newMemberName(std::move(newMemberName)) {}
+
+RenameWidgetCommand::~RenameWidgetCommand() = default;
+
+auto RenameWidgetCommand::Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
+    if (!node) {
+        DesignerError err;
+        err.code = DesignerErrorCode::NodeNotFound;
+        err.message = "RenameWidgetCommand: node not found: " + m_nodeUuid;
+        return compat::unexpected(std::move(err));
+    }
+
+    if (!m_newMemberName.empty() && m_newMemberName != node->GetName()) {
+        const auto validRes = IdentifierValidator::ValidateIdentifier(m_newMemberName);
+        if (!validRes.has_value()) {
+            return compat::unexpected(validRes.error());
+        }
+        if (!IdentifierValidator::IsUniqueInDocument(doc, m_newMemberName, node->GetUuid())) {
+            DesignerError err;
+            err.code = DesignerErrorCode::DuplicateIdentifier;
+            err.message = "Identifier '" + m_newMemberName + "' is already used by another widget";
+            return compat::unexpected(std::move(err));
+        }
+    }
+
+    const auto existingDisp = node->GetProperty("DisplayName");
+    m_oldDisplayNameProp = existingDisp.has_value() ? *existingDisp : PropertyValue{};
+    m_oldMemberName = node->GetName();
+
+    return Redo(doc);
+}
+
+auto RenameWidgetCommand::Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
+    if (!node) {
+        DesignerError err;
+        err.code = DesignerErrorCode::NodeNotFound;
+        err.message = "RenameWidgetCommand::Redo: node not found: " + m_nodeUuid;
+        return compat::unexpected(std::move(err));
+    }
+
+    const std::string targetMember = m_newMemberName.empty() ? m_oldMemberName : m_newMemberName;
+    if (!targetMember.empty() && targetMember != node->GetName()) {
+        node->SetName(targetMember);
+    }
+
+    if (m_newDisplayName.empty() || m_newDisplayName == node->GetName()) {
+        node->RemoveProperty("DisplayName");
+    } else {
+        node->SetProperty("DisplayName", PropertyValue(m_newDisplayName));
+    }
+
+    doc.PropertyChangedSignal().Notify({
+        m_nodeUuid,
+        "Name",
+        PropertyValue(m_oldMemberName),
+        PropertyValue(m_newDisplayName.empty() ? node->GetName() : m_newDisplayName)
+    });
+    return {};
+}
+
+auto RenameWidgetCommand::Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> {
+    WidgetNode* const node = doc.FindByUuid(m_nodeUuid);
+    if (!node) {
+        DesignerError err;
+        err.code = DesignerErrorCode::NodeNotFound;
+        err.message = "RenameWidgetCommand::Undo: node not found: " + m_nodeUuid;
+        return compat::unexpected(std::move(err));
+    }
+
+    const std::string currentName = node->GetName();
+    if (!m_oldMemberName.empty() && m_oldMemberName != currentName) {
+        node->SetName(m_oldMemberName);
+    }
+
+    if (m_oldDisplayNameProp.IsEmpty()) {
+        node->RemoveProperty("DisplayName");
+    } else {
+        node->SetProperty("DisplayName", m_oldDisplayNameProp);
+    }
+
+    doc.PropertyChangedSignal().Notify({
+        m_nodeUuid,
+        "Name",
+        PropertyValue(currentName),
+        PropertyValue(m_oldMemberName)
+    });
+    return {};
+}
+
+auto RenameWidgetCommand::GetDescription() const -> std::string {
+    return "重新命名控制項";
 }
 
 } // namespace designer

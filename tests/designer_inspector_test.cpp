@@ -996,6 +996,64 @@ static auto TestAutoSizeInspectorAndMetadata() -> void {
     compat::println("  [PASS] AutoSize & AutoSizeMode registry & inspector metadata integration verified.");
 }
 
+/// <summary>
+/// 13. Verifies custom Name and MemberName editing, identifier validation, and Undo/Redo.
+/// 13. 驗證各元件自定義名稱 (Name) 與成員識別碼 (MemberName) 編輯、驗證及 Undo/Redo 復原。
+/// </summary>
+static auto TestCustomWidgetNameAndMemberName() -> void {
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    namespace surface = cppui::designer::surface;
+    compat::println("[Test 13] Custom Widget Name & MemberName Editing with Undo/Redo...");
+
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "mainCanvas");
+    auto btn1 = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "button1");
+    auto btn2 = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "button2");
+    const std::string btn1Uuid = btn1->GetUuid();
+    static_cast<void>(root->AddChild(std::move(btn1)));
+    static_cast<void>(root->AddChild(std::move(btn2)));
+    doc.SetRoot(std::move(root));
+
+    designer::CommandHistoryManager history;
+    surface::SelectionModel sm;
+    inspector::InspectorPanel panel(&doc, &history, &sm);
+    sm.SetSelection(btn1Uuid);
+
+    const auto nameProp = panel.FindProperty("Name");
+    const auto memberProp = panel.FindProperty("MemberName");
+    assert(nameProp.has_value());
+    assert(memberProp.has_value());
+    assert(nameProp->currentValue.Get<std::string>().value_or("") == "button1");
+    assert(memberProp->currentValue.Get<std::string>().value_or("") == "button1");
+
+    // 1. Valid C++ identifier updates both Name and MemberName
+    // 1. 合法識別碼會同步更新 Name 與 MemberName
+    assert(panel.ChangeProperty("Name", designer::PropertyValue(std::string("btnSubmit"))));
+    assert(doc.FindByUuid(btn1Uuid)->GetName() == "btnSubmit");
+    assert(panel.FindProperty("MemberName")->currentValue.Get<std::string>().value_or("") == "btnSubmit");
+
+    // 2. Arbitrary display label preserves valid MemberName while updating DisplayName
+    // 2. 任意自訂顯示標籤保留合法 C++ 識別碼並更新 DisplayName
+    assert(panel.ChangeProperty("Name", designer::PropertyValue(std::string("送出表單按鈕"))));
+    assert(doc.FindByUuid(btn1Uuid)->GetName() == "btnSubmit");
+    assert(panel.FindProperty("Name")->currentValue.Get<std::string>().value_or("") == "送出表單按鈕");
+
+    // 3. Duplicate or invalid MemberName is rejected
+    // 3. 重複或非法之 MemberName 應被拒絕
+    assert(!panel.ChangeProperty("MemberName", designer::PropertyValue(std::string("button2"))));
+    assert(!panel.ChangeProperty("MemberName", designer::PropertyValue(std::string("123invalid"))));
+
+    // 4. Undo restores previous Name & MemberName
+    // 4. Undo 正確還原名稱
+    assert(history.Undo(doc).has_value());
+    assert(panel.FindProperty("Name")->currentValue.Get<std::string>().value_or("") == "btnSubmit");
+    assert(history.Undo(doc).has_value());
+    assert(doc.FindByUuid(btn1Uuid)->GetName() == "button1");
+
+    compat::println("  [PASS] Custom Name & MemberName editing and Undo/Redo verified.");
+}
+
 } // anonymous namespace
 
 int main() {
@@ -1017,6 +1075,7 @@ int main() {
     TestTypographyAndFontWeightSupport();
     TestLiveRunButtonAndInspectorTextBoxIntegration();
     TestAutoSizeInspectorAndMetadata();
+    TestCustomWidgetNameAndMemberName();
 
     compat::println("=== All Phase 4 Inspector Tests Passed Successfully! ===");
     return 0;

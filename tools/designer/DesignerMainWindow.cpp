@@ -17,6 +17,8 @@
 #include "ui/designer/preview/CodePreviewWindow.hpp"
 #include "ui/designer/serialization/FormSerializer.hpp"
 #include "ui/designer/toolbox/ToolboxPanel.hpp"
+#include "ui/dialogs/FolderBrowserDialog.hpp"
+#include "ui/dialogs/MessageBox.hpp"
 #include "ui/dialogs/OpenFileDialog.hpp"
 #include "ui/dialogs/SaveFileDialog.hpp"
 #include "ui/dsl/Fluent.hpp"
@@ -29,6 +31,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <ranges>
 #include <sstream>
@@ -148,7 +151,13 @@ auto AppendHierarchyTailRec(
     if (item.node) {
         const std::string indent(item.depth * 3, ' ');
         const std::string typeName = GetNodeTypeName(item.node->GetType());
-        const std::string itemText = indent + GetNodeIcon(item.node->GetType()) + item.node->GetName() + " (" + typeName + ")";
+        std::string nodeLabel = item.node->GetName();
+        if (const auto disp = item.node->GetProperty("DisplayName");
+            disp.has_value() && disp->Is<std::string>() && !disp->Get<std::string>().value().empty() &&
+            disp->Get<std::string>().value() != item.node->GetName()) {
+            nodeLabel = disp->Get<std::string>().value() + " (" + item.node->GetName() + ")";
+        }
+        const std::string itemText = indent + GetNodeIcon(item.node->GetType()) + nodeLabel + " (" + typeName + ")";
 
         const bool matches = lowerFilter.empty() ||
             (ToLowerString(itemText).find(lowerFilter) != std::string::npos);
@@ -197,6 +206,7 @@ struct DesignerMainWindow::Impl final {
     std::string m_saveBtnUuid;
     std::string m_cancelBtnUuid;
     std::string m_userInputUuid;
+    std::string m_lastExportDir;
 
     auto RebuildHierarchyTree() -> void {
         if (!m_hierarchyBox) return;
@@ -256,7 +266,15 @@ struct DesignerMainWindow::Impl final {
             const std::string& uuid = sel.value();
             const auto* const node = m_doc.FindByUuid(uuid);
             const auto bounds = m_surface->GetNodeBounds(uuid);
-            const std::string name = node ? node->GetName() : uuid;
+            std::string name = uuid;
+            if (node) {
+                name = node->GetName();
+                if (const auto disp = node->GetProperty("DisplayName");
+                    disp.has_value() && disp->Is<std::string>() && !disp->Get<std::string>().value().empty() &&
+                    disp->Get<std::string>().value() != node->GetName()) {
+                    name = disp->Get<std::string>().value() + " (" + node->GetName() + ")";
+                }
+            }
             const std::string typeName = node ? GetNodeTypeName(node->GetType()) : "Widget";
             const std::string boundsStr = " | 位置: (" + std::to_string(static_cast<std::int32_t>(bounds.x)) + ", " +
                                           std::to_string(static_cast<std::int32_t>(bounds.y)) + ") 尺寸: " +
@@ -374,7 +392,7 @@ DesignerMainWindow::DesignerMainWindow()
     );
     m_impl->m_connections.push_back(
         m_impl->m_doc.PropertyChangedSignal().Connect([this](const PropertyChangedPayload& p) -> void {
-            if (p.propertyName == "Name") {
+            if (p.propertyName == "Name" || p.propertyName == "DisplayName" || p.propertyName == "MemberName") {
                 m_impl->RebuildHierarchyTree();
             }
             if (m_impl->m_surface) {
@@ -838,16 +856,71 @@ auto DesignerMainWindow::ToggleTheme() -> void {
 }
 
 auto DesignerMainWindow::TriggerExportProject() -> void {
+    dialogs::FolderBrowserDialog dlg;
+    dlg.SetTitle("選擇 CMake 專案匯出資料夾");
+    if (!m_impl->m_lastExportDir.empty()) {
+        dlg.SetInitialDirectory(m_impl->m_lastExportDir);
+    } else {
+        std::error_code ec;
+        const auto cwd = std::filesystem::current_path(ec);
+        if (!ec) {
+            dlg.SetInitialDirectory(cwd.string());
+        }
+    }
+
+    if (dlg.ShowDialog() != app::DialogResult::OK) {
+        if (m_impl->m_statusLabel) {
+            m_impl->m_statusLabel->SetText("已取消匯出 CMake 專案");
+        }
+        return;
+    }
+
+    const std::string chosenDir(dlg.GetSelectedPath());
+    if (chosenDir.empty()) {
+        return;
+    }
+    m_impl->m_lastExportDir = chosenDir;
+
+    const std::filesystem::path dirPath(chosenDir);
+    std::string derivedProject = dirPath.filename().string();
+    if (derivedProject.empty()) {
+        derivedProject = m_impl->m_doc.GetSettings().className;
+    }
+    if (derivedProject.empty()) {
+        derivedProject = "CppUIApp";
+    }
+
     exporter::ProjectExportOptions opts;
-    opts.outputDirectory = "./exported_designer_project";
-    opts.projectName = "AccountSettingsSystem";
+    opts.outputDirectory = chosenDir;
+    opts.projectName = derivedProject;
     opts.formClassName = m_impl->m_doc.GetSettings().className;
     opts.targetNamespace = m_impl->m_doc.GetSettings().targetNamespace;
     opts.incrementalUserCode = true;
 
     const auto result = exporter::ProjectExporter::ExportProject(m_impl->m_doc, opts);
-    if (result.success && m_impl->m_statusLabel) {
-        m_impl->m_statusLabel->SetText("專案匯出成功！目標路徑: " + opts.outputDirectory);
+    if (result.success) {
+        if (m_impl->m_statusLabel) {
+            m_impl->m_statusLabel->SetText("專案匯出成功！目標路徑: " + opts.outputDirectory);
+        }
+        dialogs::MessageBox::Show(
+            "CMake 專案匯出成功！\n\n專案名稱: " + opts.projectName +
+            "\n匯出路徑: " + opts.outputDirectory +
+            "\n新增檔案: " + std::to_string(result.generatedFiles.size()) +
+            " | 更新檔案: " + std::to_string(result.updatedFiles.size()),
+            "匯出 CMake 成功",
+            dialogs::MessageBoxButtons::OK,
+            dialogs::MessageBoxIcon::Information
+        );
+    } else {
+        if (m_impl->m_statusLabel) {
+            m_impl->m_statusLabel->SetText("專案匯出失敗: " + result.errorMessage);
+        }
+        dialogs::MessageBox::Show(
+            "CMake 專案匯出失敗：\n" + result.errorMessage,
+            "匯出錯誤",
+            dialogs::MessageBoxButtons::OK,
+            dialogs::MessageBoxIcon::Error
+        );
     }
 }
 

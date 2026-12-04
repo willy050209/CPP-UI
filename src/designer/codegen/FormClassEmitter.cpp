@@ -9,6 +9,7 @@
 #include "ui/designer/codegen/FormClassEmitter.hpp"
 #include "ui/designer/metadata/PropertyDescriptor.hpp"
 #include "ui/text/Font.hpp"
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -129,29 +130,46 @@ static auto formatPropertyValue(const PropertyValue& val) -> std::string {
     return "\"\"";
 }
 
+static auto formatFontWeightInt(const std::int32_t w) -> std::string {
+    switch (w) {
+        case 100: return "cppui::text::FontWeight::Thin";
+        case 200: return "cppui::text::FontWeight::ExtraLight";
+        case 300: return "cppui::text::FontWeight::Light";
+        case 350: return "cppui::text::FontWeight::SemiLight";
+        case 400: return "cppui::text::FontWeight::Normal";
+        case 500: return "cppui::text::FontWeight::Medium";
+        case 600: return "cppui::text::FontWeight::SemiBold";
+        case 700: return "cppui::text::FontWeight::Bold";
+        case 800: return "cppui::text::FontWeight::ExtraBold";
+        case 900: return "cppui::text::FontWeight::Black";
+        case 950: return "cppui::text::FontWeight::ExtraBlack";
+        default:  return "static_cast<cppui::text::FontWeight>(" + std::to_string(w) + ")";
+    }
+}
+
 static auto formatPropertyForEmit(const std::string& propName, const PropertyValue& val) -> std::string {
     if (propName == "FontWeight") {
         if (val.Is<std::int32_t>()) {
-            const std::int32_t w = val.Get<std::int32_t>().value();
-            switch (w) {
-                case 100: return "cppui::text::FontWeight::Thin";
-                case 300: return "cppui::text::FontWeight::Light";
-                case 400: return "cppui::text::FontWeight::Normal";
-                case 600: return "cppui::text::FontWeight::SemiBold";
-                case 700: return "cppui::text::FontWeight::Bold";
-                case 800: return "cppui::text::FontWeight::ExtraBold";
-                case 900: return "cppui::text::FontWeight::Black";
-                default:  return "static_cast<cppui::text::FontWeight>(" + std::to_string(w) + ")";
-            }
+            return formatFontWeightInt(val.Get<std::int32_t>().value());
+        }
+        if (val.Is<std::int64_t>()) {
+            return formatFontWeightInt(static_cast<std::int32_t>(val.Get<std::int64_t>().value()));
+        }
+        if (val.Is<double>()) {
+            return formatFontWeightInt(static_cast<std::int32_t>(std::llround(val.Get<double>().value())));
         }
         if (val.Is<std::string>()) {
             const std::string s = val.Get<std::string>().value();
-            if (s == "Bold") return "cppui::text::FontWeight::Bold";
-            if (s == "SemiBold") return "cppui::text::FontWeight::SemiBold";
-            if (s == "Light") return "cppui::text::FontWeight::Light";
             if (s == "Thin") return "cppui::text::FontWeight::Thin";
+            if (s == "ExtraLight") return "cppui::text::FontWeight::ExtraLight";
+            if (s == "Light") return "cppui::text::FontWeight::Light";
+            if (s == "SemiLight") return "cppui::text::FontWeight::SemiLight";
+            if (s == "Medium") return "cppui::text::FontWeight::Medium";
+            if (s == "SemiBold") return "cppui::text::FontWeight::SemiBold";
+            if (s == "Bold") return "cppui::text::FontWeight::Bold";
             if (s == "ExtraBold") return "cppui::text::FontWeight::ExtraBold";
             if (s == "Black") return "cppui::text::FontWeight::Black";
+            if (s == "ExtraBlack") return "cppui::text::FontWeight::ExtraBlack";
             return "cppui::text::FontWeight::Normal";
         }
     }
@@ -189,6 +207,196 @@ struct NodeCollectInfo {
     std::string memberName;
     bool isMember = false;
 };
+
+struct EventEmitSpec {
+    std::string paramsDecl;
+    std::string unusedSuppress;
+    std::string forwardArgs;
+    std::string registrationMethod;
+    bool bindOnFormThis = false;
+    bool isFormVirtualHook = false;
+    std::string formBaseHookName;
+    bool skipEmit = false;
+};
+
+static auto isNonVisualNodeType(const NodeType type) noexcept -> bool {
+    return type == NodeType::Timer ||
+           type == NodeType::OpenFileDialog ||
+           type == NodeType::SaveFileDialog ||
+           type == NodeType::MessageBox;
+}
+
+static auto resolveNodeDisplayLabel(const WidgetNode* const node) -> std::string {
+    if (!node) {
+        return "";
+    }
+    if (const auto disp = node->GetProperty("DisplayName");
+        disp.has_value() && disp->Is<std::string>() && !disp->Get<std::string>().value().empty()) {
+        return disp->Get<std::string>().value();
+    }
+    return node->GetName();
+}
+
+static auto resolveEventEmitSpec(
+    const NodeType nodeType,
+    const bool isRootNode,
+    const compat::string_view eventName
+) -> EventEmitSpec {
+    if (eventName == "Command") {
+        EventEmitSpec spec;
+        spec.skipEmit = true;
+        return spec;
+    }
+
+    // FormDocument lifecycle & closing events bound on root
+    // 綁定於根節點之 FormDocument 表單生命週期與關閉事件
+    if (isRootNode || nodeType == NodeType::FormDocument) {
+        if (eventName == "Load") {
+            return { "", "", "", "", true, true, "OnLoad", false };
+        }
+        if (eventName == "Shown") {
+            return { "", "", "", "", true, true, "OnShown", false };
+        }
+        if (eventName == "Activated") {
+            return { "", "", "", "", true, true, "OnActivated", false };
+        }
+        if (eventName == "Deactivated") {
+            return { "", "", "", "", true, true, "OnDeactivate", false };
+        }
+        if (eventName == "Closing") {
+            return {
+                "cppui::app::Form& sender, cppui::app::FormClosingEventArgs& e",
+                "(void)sender; (void)e; ",
+                "sender, e",
+                "OnClosing",
+                true, false, "", false
+            };
+        }
+        if (eventName == "Closed") {
+            return {
+                "cppui::app::Form& sender, cppui::app::FormClosedEventArgs& e",
+                "(void)sender; (void)e; ",
+                "sender, e",
+                "OnClosed",
+                true, false, "", false
+            };
+        }
+    }
+
+    if (eventName == "Click") {
+        if (nodeType == NodeType::Button) {
+            return {
+                "cppui::controls::Button& sender",
+                "(void)sender; ",
+                "sender",
+                "OnClick",
+                false, false, "", false
+            };
+        }
+        return { "", "", "", "OnClick", false, false, "", false };
+    }
+    if (eventName == "TextChanged") {
+        return {
+            "compat::string_view text",
+            "(void)text; ",
+            "text",
+            "OnTextChanged",
+            false, false, "", false
+        };
+    }
+    if (eventName == "CheckedChanged" || eventName == "Checked" || eventName == "Unchecked") {
+        return {
+            "bool isChecked",
+            "(void)isChecked; ",
+            "isChecked",
+            "OnCheckedChanged",
+            false, false, "", false
+        };
+    }
+    if (eventName == "ValueChanged") {
+        return {
+            "float value",
+            "(void)value; ",
+            "value",
+            "OnValueChanged",
+            false, false, "", false
+        };
+    }
+    if (eventName == "SelectionChanged") {
+        if (nodeType == NodeType::ComboBox) {
+            return {
+                "cppui::controls::ComboBox& sender, std::int32_t selectedIndex",
+                "(void)sender; (void)selectedIndex; ",
+                "sender, selectedIndex",
+                "AddSelectionChangedHandler",
+                false, false, "", false
+            };
+        }
+        return {
+            "std::int32_t selectedIndex",
+            "(void)selectedIndex; ",
+            "selectedIndex",
+            "OnSelectedIndexChanged",
+            false, false, "", false
+        };
+    }
+    if (eventName == "Sort") {
+        return {
+            "std::size_t columnIndex, cppui::controls::DataGridSortDirection direction",
+            "(void)columnIndex; (void)direction; ",
+            "columnIndex, direction",
+            "OnSort",
+            false, false, "", false
+        };
+    }
+    if (eventName == "SelectedItemChanged") {
+        return {
+            "cppui::controls::TreeViewItem* selectedItem",
+            "(void)selectedItem; ",
+            "selectedItem",
+            "OnSelectedItemChanged",
+            false, false, "", false
+        };
+    }
+    if (eventName == "Tick") {
+        return {
+            "cppui::app::Timer& sender",
+            "(void)sender; ",
+            "sender",
+            "OnTick",
+            false, false, "", false
+        };
+    }
+    if (eventName == "PointerPressed" || eventName == "PointerReleased" || eventName == "PointerMoved") {
+        return {
+            "cppui::input::PointerEventArgs& e",
+            "(void)e; ",
+            "e",
+            "On" + std::string(eventName),
+            false, false, "", false
+        };
+    }
+    if (eventName == "KeyDown" || eventName == "KeyUp") {
+        return {
+            "cppui::input::KeyEventArgs& e",
+            "(void)e; ",
+            "e",
+            "On" + std::string(eventName),
+            false, false, "", false
+        };
+    }
+    if (eventName == "GotFocus" || eventName == "LostFocus") {
+        return {
+            "cppui::input::FocusEventArgs& e",
+            "(void)e; ",
+            "e",
+            "On" + std::string(eventName),
+            false, false, "", false
+        };
+    }
+
+    return { "", "", "", "On" + std::string(eventName), false, false, "", false };
+}
 
 static auto collectNodes(
     const WidgetNode* const node,
@@ -240,8 +448,13 @@ struct FormClassEmitter::Impl {
         }
 
         // Collect required control headers and event bindings / 收集需要 include 的標頭檔與事件列表
+        struct CollectedEventItem {
+            NodeType ownerType;
+            bool isRoot = false;
+            EventBindingDescriptor ev;
+        };
         std::set<std::string> controlHeaders;
-        std::vector<EventBindingDescriptor> allEventBindings;
+        std::vector<CollectedEventItem> allEventBindings;
 
         for (const auto& item : collected) {
             const NodeType type = item.node->GetType();
@@ -270,11 +483,15 @@ struct FormClassEmitter::Impl {
                 case NodeType::Slider:                 controlHeaders.insert("ui/controls/Slider.hpp"); break;
                 case NodeType::TextBlock:              controlHeaders.insert("ui/controls/TextBlock.hpp"); break;
                 case NodeType::TextBox:                controlHeaders.insert("ui/controls/TextBox.hpp"); break;
+                case NodeType::Timer:                  controlHeaders.insert("ui/app/Timer.hpp"); break;
+                case NodeType::OpenFileDialog:         controlHeaders.insert("ui/dialogs/OpenFileDialog.hpp"); break;
+                case NodeType::SaveFileDialog:         controlHeaders.insert("ui/dialogs/SaveFileDialog.hpp"); break;
                 default: break;
             }
 
+            const bool isRootItem = (item.node == root);
             for (const auto& ev : item.node->GetEventBindings()) {
-                allEventBindings.push_back(ev);
+                allEventBindings.push_back({ type, isRootItem, ev });
             }
         }
 
@@ -284,12 +501,15 @@ struct FormClassEmitter::Impl {
            << " * @brief DO NOT EDIT: Automatically generated by CPPUI Visual Form Designer.\n"
            << " */\n\n"
            << "#pragma once\n\n"
+           << "#include <cstddef>\n"
+           << "#include <cstdint>\n"
            << "#include <memory>\n"
            << "#include <string>\n"
            << "#include \"compat/Compat.hpp\"\n"
            << "#include \"ui/app/Form.hpp\"\n"
            << "#include \"ui/input/PointerEventArgs.hpp\"\n"
            << "#include \"ui/input/KeyEventArgs.hpp\"\n"
+           << "#include \"ui/input/FocusEventArgs.hpp\"\n"
            << "#include \"ui/text/Font.hpp\"\n";
 
         for (const auto& h : controlHeaders) {
@@ -318,6 +538,9 @@ struct FormClassEmitter::Impl {
 
         // Emit member pointers / 發射成員指標
         for (const auto& item : collected) {
+            if (item.node->GetType() == NodeType::MessageBox) {
+                continue;
+            }
             if (item.isMember) {
                 const std::string cppType = GetWidgetCppType(item.node->GetType());
                 ss << "    std::shared_ptr<" << cppType << "> " << item.memberName << ";\n";
@@ -346,15 +569,17 @@ struct FormClassEmitter::Impl {
            << "    // 虛擬事件處理常式 (Virtual Event Stubs)\n"
            << "    // =========================================================================\n";
 
-        for (const auto& ev : allEventBindings) {
-            if (ev.eventName == "TextChanged") {
-                ss << "    virtual void " << ev.handlerName << "(compat::string_view text) { (void)text; }\n";
-            } else if (ev.eventName == "CheckedChanged") {
-                ss << "    virtual void " << ev.handlerName << "(bool isChecked) { (void)isChecked; }\n";
-            } else if (ev.eventName == "ValueChanged") {
-                ss << "    virtual void " << ev.handlerName << "(float value) { (void)value; }\n";
-            } else {
-                ss << "    virtual void " << ev.handlerName << "() {}\n";
+        for (const auto& item : allEventBindings) {
+            const auto spec = resolveEventEmitSpec(item.ownerType, item.isRoot, item.ev.eventName);
+            if (spec.skipEmit) {
+                continue;
+            }
+            ss << "    virtual void " << item.ev.handlerName << "(" << spec.paramsDecl << ") { "
+               << spec.unusedSuppress << "}\n";
+            if (spec.isFormVirtualHook) {
+                ss << "    void " << spec.formBaseHookName << "() override { "
+                   << "cppui::app::Form::" << spec.formBaseHookName << "(); "
+                   << item.ev.handlerName << "(); }\n";
             }
         }
 
@@ -383,6 +608,9 @@ struct FormClassEmitter::Impl {
 
         // 1. Instantiate all widget nodes / 建立所有節點實例
         for (const auto& item : collected) {
+            if (item.node->GetType() == NodeType::MessageBox) {
+                continue;
+            }
             const std::string cppType = GetWidgetCppType(item.node->GetType());
             if (item.isMember) {
                 ss << "    " << item.memberName << " = std::make_shared<" << cppType << ">();\n";
@@ -396,10 +624,15 @@ struct FormClassEmitter::Impl {
         for (const auto& item : collected) {
             const auto* const node = item.node;
             const NodeType type = node->GetType();
+            if (type == NodeType::MessageBox) {
+                continue;
+            }
 
+            std::ostringstream widgetSs;
             const bool isPanelNode = (type == NodeType::Canvas || type == NodeType::StackPanel ||
                                       type == NodeType::VirtualizingStackPanel || type == NodeType::Grid ||
                                       type == NodeType::Popup);
+            const bool isNonVisual = isNonVisualNodeType(type);
 
             // Own properties / 自身屬性
             std::map<std::string, PropertyValue> sortedProps;
@@ -411,9 +644,30 @@ struct FormClassEmitter::Impl {
                 const std::string& propName = kv.first;
                 const PropertyValue& val = kv.second;
 
+                if (propName == "DisplayName" || propName == "Name" || propName == "MemberName") {
+                    continue;
+                }
+
+                if (isNonVisual) {
+                    if (type == NodeType::Timer) {
+                        if (propName == "IntervalMs" && val.Is<std::int32_t>()) {
+                            widgetSs << "    " << item.varName << "->SetInterval(" << val.Get<std::int32_t>().value() << ");\n";
+                        } else if (propName == "IsEnabled" && val.Is<bool>()) {
+                            widgetSs << "    " << item.varName << "->SetEnabled(" << (val.Get<bool>().value() ? "true" : "false") << ");\n";
+                        }
+                    } else if (type == NodeType::OpenFileDialog || type == NodeType::SaveFileDialog) {
+                        if (propName == "DefaultExtension") {
+                            widgetSs << "    " << item.varName << "->SetDefaultExt(" << formatPropertyForEmit(propName, val) << ");\n";
+                        } else if (propName == "Title" || propName == "Filter" || propName == "InitialDirectory") {
+                            widgetSs << "    " << item.varName << "->Set" << propName << "(" << formatPropertyForEmit(propName, val) << ");\n";
+                        }
+                    }
+                    continue;
+                }
+
                 if (propName == "AutoSize") {
                     if (val.Is<bool>() && val.Get<bool>().value()) {
-                        ss << "    " << item.varName << "->SetAutoSize(true);\n";
+                        widgetSs << "    " << item.varName << "->SetAutoSize(true);\n";
                     }
                     continue;
                 }
@@ -421,7 +675,7 @@ struct FormClassEmitter::Impl {
                 if (isPanelNode) {
                     if (propName == "Background" || propName == "Padding") {
                         if (node == root) {
-                            ss << "    Set" << propName << "(" << formatPropertyForEmit(propName, val) << ");\n";
+                            widgetSs << "    Set" << propName << "(" << formatPropertyForEmit(propName, val) << ");\n";
                         }
                         continue;
                     }
@@ -433,7 +687,7 @@ struct FormClassEmitter::Impl {
 
                 if (type == NodeType::PictureBox && propName == "Source") {
                     if (val.Is<std::string>() && !val.Get<std::string>().value().empty()) {
-                        ss << "    " << item.varName << "->SetImageLocation(" << formatPropertyForEmit(propName, val) << ");\n";
+                        widgetSs << "    " << item.varName << "->SetImageLocation(" << formatPropertyForEmit(propName, val) << ");\n";
                     }
                     continue;
                 }
@@ -442,7 +696,7 @@ struct FormClassEmitter::Impl {
                     continue;
                 }
 
-                ss << "    " << item.varName << "->Set" << propName << "(" << formatPropertyForEmit(propName, val) << ");\n";
+                widgetSs << "    " << item.varName << "->Set" << propName << "(" << formatPropertyForEmit(propName, val) << ");\n";
             }
 
             // Grid definitions / Grid 定義
@@ -450,71 +704,76 @@ struct FormClassEmitter::Impl {
                 for (const auto& rowDef : node->GetRowDefinitions()) {
                     const auto& len = rowDef.height;
                     if (len.type == cppui::layout::GridUnitType::Star) {
-                        ss << "    " << item.varName << "->AddRowDefinition(cppui::layout::RowDefinition(cppui::layout::GridLength::Star("
-                           << formatFloat(len.value) << ")));\n";
+                        widgetSs << "    " << item.varName << "->AddRowDefinition(cppui::layout::RowDefinition(cppui::layout::GridLength::Star("
+                                 << formatFloat(len.value) << ")));\n";
                     } else if (len.type == cppui::layout::GridUnitType::Auto) {
-                        ss << "    " << item.varName << "->AddRowDefinition(cppui::layout::RowDefinition(cppui::layout::GridLength::Auto()));\n";
+                        widgetSs << "    " << item.varName << "->AddRowDefinition(cppui::layout::RowDefinition(cppui::layout::GridLength::Auto()));\n";
                     } else {
-                        ss << "    " << item.varName << "->AddRowDefinition(cppui::layout::RowDefinition(cppui::layout::GridLength::Pixel("
-                           << formatFloat(len.value) << ")));\n";
+                        widgetSs << "    " << item.varName << "->AddRowDefinition(cppui::layout::RowDefinition(cppui::layout::GridLength::Pixel("
+                                 << formatFloat(len.value) << ")));\n";
                     }
                 }
                 for (const auto& colDef : node->GetColumnDefinitions()) {
                     const auto& len = colDef.width;
                     if (len.type == cppui::layout::GridUnitType::Star) {
-                        ss << "    " << item.varName << "->AddColumnDefinition(cppui::layout::ColumnDefinition(cppui::layout::GridLength::Star("
-                           << formatFloat(len.value) << ")));\n";
+                        widgetSs << "    " << item.varName << "->AddColumnDefinition(cppui::layout::ColumnDefinition(cppui::layout::GridLength::Star("
+                                 << formatFloat(len.value) << ")));\n";
                     } else if (len.type == cppui::layout::GridUnitType::Auto) {
-                        ss << "    " << item.varName << "->AddColumnDefinition(cppui::layout::ColumnDefinition(cppui::layout::GridLength::Auto()));\n";
+                        widgetSs << "    " << item.varName << "->AddColumnDefinition(cppui::layout::ColumnDefinition(cppui::layout::GridLength::Auto()));\n";
                     } else {
-                        ss << "    " << item.varName << "->AddColumnDefinition(cppui::layout::ColumnDefinition(cppui::layout::GridLength::Pixel("
-                           << formatFloat(len.value) << ")));\n";
+                        widgetSs << "    " << item.varName << "->AddColumnDefinition(cppui::layout::ColumnDefinition(cppui::layout::GridLength::Pixel("
+                                 << formatFloat(len.value) << ")));\n";
                     }
                 }
             }
 
             // Attached properties / 附加屬性
-            for (const auto& kv : node->GetAllAttachedProperties()) {
-                const std::string& attName = kv.first;
-                const PropertyValue& val = kv.second;
+            if (!isNonVisual) {
+                for (const auto& kv : node->GetAllAttachedProperties()) {
+                    const std::string& attName = kv.first;
+                    const PropertyValue& val = kv.second;
 
-                if (attName == "Grid.Row" && val.Is<std::int32_t>()) {
-                    ss << "    cppui::layout::Grid::SetRow(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
-                } else if (attName == "Grid.Column" && val.Is<std::int32_t>()) {
-                    ss << "    cppui::layout::Grid::SetColumn(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
-                } else if (attName == "Grid.RowSpan" && val.Is<std::int32_t>()) {
-                    ss << "    cppui::layout::Grid::SetRowSpan(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
-                } else if (attName == "Grid.ColumnSpan" && val.Is<std::int32_t>()) {
-                    ss << "    cppui::layout::Grid::SetColumnSpan(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
-                } else if (attName == "Canvas.Left" && val.Is<double>()) {
-                    ss << "    cppui::layout::Canvas::SetLeft(*" << item.varName << ", " << formatFloat(val.Get<double>().value()) << ");\n";
-                } else if (attName == "Canvas.Top" && val.Is<double>()) {
-                    ss << "    cppui::layout::Canvas::SetTop(*" << item.varName << ", " << formatFloat(val.Get<double>().value()) << ");\n";
+                    if (attName == "Grid.Row" && val.Is<std::int32_t>()) {
+                        widgetSs << "    cppui::layout::Grid::SetRow(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
+                    } else if (attName == "Grid.Column" && val.Is<std::int32_t>()) {
+                        widgetSs << "    cppui::layout::Grid::SetColumn(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
+                    } else if (attName == "Grid.RowSpan" && val.Is<std::int32_t>()) {
+                        widgetSs << "    cppui::layout::Grid::SetRowSpan(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
+                    } else if (attName == "Grid.ColumnSpan" && val.Is<std::int32_t>()) {
+                        widgetSs << "    cppui::layout::Grid::SetColumnSpan(*" << item.varName << ", " << val.Get<std::int32_t>().value() << ");\n";
+                    } else if (attName == "Canvas.Left" && val.Is<double>()) {
+                        widgetSs << "    cppui::layout::Canvas::SetLeft(*" << item.varName << ", " << formatFloat(val.Get<double>().value()) << ");\n";
+                    } else if (attName == "Canvas.Top" && val.Is<double>()) {
+                        widgetSs << "    cppui::layout::Canvas::SetTop(*" << item.varName << ", " << formatFloat(val.Get<double>().value()) << ");\n";
+                    }
                 }
             }
 
             // Event bindings / 事件繫結
+            const bool isRootItem = (node == root);
             for (const auto& ev : node->GetEventBindings()) {
-                if (ev.eventName == "Click") {
-                    ss << "    " << item.varName << "->OnClick([this]() {\n"
-                       << "        " << ev.handlerName << "();\n"
-                       << "    });\n";
-                } else if (ev.eventName == "TextChanged") {
-                    ss << "    " << item.varName << "->OnTextChanged([this](compat::string_view text) {\n"
-                       << "        " << ev.handlerName << "(text);\n"
-                       << "    });\n";
-                } else if (ev.eventName == "CheckedChanged") {
-                    ss << "    " << item.varName << "->OnCheckedChanged([this](bool checked) {\n"
-                       << "        " << ev.handlerName << "(checked);\n"
-                       << "    });\n";
-                } else if (ev.eventName == "ValueChanged") {
-                    ss << "    " << item.varName << "->OnValueChanged([this](float val) {\n"
-                       << "        " << ev.handlerName << "(val);\n"
-                       << "    });\n";
+                const auto spec = resolveEventEmitSpec(type, isRootItem, ev.eventName);
+                if (spec.skipEmit || spec.isFormVirtualHook) {
+                    continue;
                 }
+                const std::string targetExpr = spec.bindOnFormThis ? std::string("this") : item.varName;
+                widgetSs << "    " << targetExpr << "->" << spec.registrationMethod << "([this](" << spec.paramsDecl << ") {\n"
+                         << "        " << ev.handlerName << "(" << spec.forwardArgs << ");\n"
+                         << "    });\n";
+            }
+
+            const std::string widgetCode = widgetSs.str();
+            if (!widgetCode.empty()) {
+                const std::string displayLabel = resolveNodeDisplayLabel(node);
+                const std::string commentText = displayLabel.empty()
+                    ? item.varName
+                    : (displayLabel + " (" + item.varName + ")");
+                ss << "    //\n"
+                   << "    // " << commentText << "\n"
+                   << "    //\n"
+                   << widgetCode << "\n";
             }
         }
-        ss << "\n";
 
         // 3. Assemble parent-child hierarchy / 建立階層父子關係
         std::map<const WidgetNode*, std::string> nodeToVar;
@@ -524,15 +783,22 @@ struct FormClassEmitter::Impl {
 
         for (const auto& item : collected) {
             const auto* const parentNode = item.node;
+            if (isNonVisualNodeType(parentNode->GetType())) {
+                continue;
+            }
             if (parentNode->GetChildCount() > 0) {
                 const std::string& parentVar = item.varName;
                 if (parentNode->GetType() == NodeType::Border) {
                     const auto* const childNode = parentNode->GetChild(0);
-                    ss << "    " << parentVar << "->SetChild(" << nodeToVar[childNode] << ");\n";
+                    if (childNode && !isNonVisualNodeType(childNode->GetType())) {
+                        ss << "    " << parentVar << "->SetChild(" << nodeToVar[childNode] << ");\n";
+                    }
                 } else {
                     for (std::size_t i = 0; i < parentNode->GetChildCount(); ++i) {
                         const auto* const childNode = parentNode->GetChild(i);
-                        ss << "    " << parentVar << "->AddChild(" << nodeToVar[childNode] << ");\n";
+                        if (childNode && !isNonVisualNodeType(childNode->GetType())) {
+                            ss << "    " << parentVar << "->AddChild(" << nodeToVar[childNode] << ");\n";
+                        }
                     }
                 }
             }
@@ -540,7 +806,7 @@ struct FormClassEmitter::Impl {
         ss << "\n";
 
         // 4. Mount root to Form content / 掛載至 Form 客戶區 Content
-        if (root) {
+        if (root && !isNonVisualNodeType(root->GetType())) {
             ss << "    SetContent(" << nodeToVar[root] << ");\n";
         }
 
@@ -587,16 +853,13 @@ struct FormClassEmitter::Impl {
         }
 
         for (const auto& item : collected) {
+            const bool isRootItem = (item.node == root);
             for (const auto& ev : item.node->GetEventBindings()) {
-                if (ev.eventName == "TextChanged") {
-                    ss << "    void " << ev.handlerName << "(compat::string_view text) override;\n";
-                } else if (ev.eventName == "CheckedChanged") {
-                    ss << "    void " << ev.handlerName << "(bool isChecked) override;\n";
-                } else if (ev.eventName == "ValueChanged") {
-                    ss << "    void " << ev.handlerName << "(float value) override;\n";
-                } else {
-                    ss << "    void " << ev.handlerName << "() override;\n";
+                const auto spec = resolveEventEmitSpec(item.node->GetType(), isRootItem, ev.eventName);
+                if (spec.skipEmit) {
+                    continue;
                 }
+                ss << "    void " << ev.handlerName << "(" << spec.paramsDecl << ") override;\n";
             }
         }
 
@@ -643,27 +906,18 @@ struct FormClassEmitter::Impl {
         }
 
         for (const auto& item : collected) {
+            const bool isRootItem = (item.node == root);
             for (const auto& ev : item.node->GetEventBindings()) {
-                if (ev.eventName == "TextChanged") {
-                    ss << "void " << className << "::" << ev.handlerName << "(compat::string_view text) {\n"
-                       << "    (void)text;\n"
-                       << "    // TODO: Handle " << ev.handlerName << "\n"
-                       << "}\n\n";
-                } else if (ev.eventName == "CheckedChanged") {
-                    ss << "void " << className << "::" << ev.handlerName << "(bool isChecked) {\n"
-                       << "    (void)isChecked;\n"
-                       << "    // TODO: Handle " << ev.handlerName << "\n"
-                       << "}\n\n";
-                } else if (ev.eventName == "ValueChanged") {
-                    ss << "void " << className << "::" << ev.handlerName << "(float value) {\n"
-                       << "    (void)value;\n"
-                       << "    // TODO: Handle " << ev.handlerName << "\n"
-                       << "}\n\n";
-                } else {
-                    ss << "void " << className << "::" << ev.handlerName << "() {\n"
-                       << "    // TODO: Handle " << ev.handlerName << "\n"
-                       << "}\n\n";
+                const auto spec = resolveEventEmitSpec(item.node->GetType(), isRootItem, ev.eventName);
+                if (spec.skipEmit) {
+                    continue;
                 }
+                ss << "void " << className << "::" << ev.handlerName << "(" << spec.paramsDecl << ") {\n";
+                if (!spec.unusedSuppress.empty()) {
+                    ss << "    " << spec.unusedSuppress << "\n";
+                }
+                ss << "    // TODO: Handle " << ev.handlerName << "\n"
+                   << "}\n\n";
             }
         }
 

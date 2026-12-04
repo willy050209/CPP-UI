@@ -446,12 +446,14 @@ auto PropertyEditorModel::ParseEnum(
         if (s == "Thin") return PropertyValue(std::int32_t(100));
         if (s == "ExtraLight") return PropertyValue(std::int32_t(200));
         if (s == "Light") return PropertyValue(std::int32_t(300));
+        if (s == "SemiLight") return PropertyValue(std::int32_t(350));
         if (s == "Normal" || s == "Regular") return PropertyValue(std::int32_t(400));
         if (s == "Medium") return PropertyValue(std::int32_t(500));
         if (s == "SemiBold") return PropertyValue(std::int32_t(600));
         if (s == "Bold") return PropertyValue(std::int32_t(700));
         if (s == "ExtraBold") return PropertyValue(std::int32_t(800));
         if (s == "Black") return PropertyValue(std::int32_t(900));
+        if (s == "ExtraBlack") return PropertyValue(std::int32_t(950));
     }
     return compat::unexpected("Unknown enum value '" + s + "' for property '" + std::string(propName) + "'");
 }

@@ -29,6 +29,7 @@
 #include "ui/layout/StackPanel.hpp"
 #include "ui/layout/VirtualizingStackPanel.hpp"
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <system_error>
@@ -85,16 +86,20 @@ auto ParseVAlignHelper(const PropertyValue& val) -> layout::VerticalAlignment {
 
 auto ParseFontWeightHelper(const PropertyValue& val) -> text::FontWeight {
     if (const auto i = val.Get<std::int32_t>()) return static_cast<text::FontWeight>(*i);
+    if (const auto i64 = val.Get<std::int64_t>()) return static_cast<text::FontWeight>(*i64);
+    if (const auto d = val.Get<double>()) return static_cast<text::FontWeight>(static_cast<std::int32_t>(std::llround(*d)));
     if (const auto s = val.Get<std::string>()) {
         if (*s == "Thin") return text::FontWeight::Thin;
         if (*s == "ExtraLight") return text::FontWeight::ExtraLight;
         if (*s == "Light") return text::FontWeight::Light;
+        if (*s == "SemiLight") return text::FontWeight::SemiLight;
         if (*s == "Normal" || *s == "Regular") return text::FontWeight::Normal;
         if (*s == "Medium") return text::FontWeight::Medium;
         if (*s == "SemiBold") return text::FontWeight::SemiBold;
         if (*s == "Bold") return text::FontWeight::Bold;
         if (*s == "ExtraBold") return text::FontWeight::ExtraBold;
         if (*s == "Black") return text::FontWeight::Black;
+        if (*s == "ExtraBlack") return text::FontWeight::ExtraBlack;
     }
     return text::FontWeight::Normal;
 }

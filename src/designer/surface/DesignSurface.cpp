@@ -15,11 +15,15 @@
 #include "ui/designer/commands/WidgetCommands.hpp"
 #include "ui/designer/commands/PropertyCommands.hpp"
 #include "ui/designer/commands/MacroCommand.hpp"
+#include "ui/graphics/Bitmap.hpp"
 #include "ui/text/Font.hpp"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <ranges>
+#include <unordered_map>
 #include <utility>
 
 namespace cppui {
@@ -77,6 +81,29 @@ struct DesignSurface::Impl final {
     bool dragInitialAutoSize = false;
     float fontScale = 1.0f;
     reactive::ScopedConnection selectionConn;
+    mutable std::unordered_map<std::string, std::shared_ptr<graphics::Bitmap>> imageCache;
+
+    auto GetOrLoadPreviewBitmap(const std::string& path) const -> std::shared_ptr<graphics::Bitmap> {
+        if (path.empty()) {
+            return nullptr;
+        }
+        if (const auto it = imageCache.find(path); it != imageCache.end()) {
+            return it->second;
+        }
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec) || !std::filesystem::is_regular_file(path, ec)) {
+            imageCache[path] = nullptr;
+            return nullptr;
+        }
+        try {
+            auto bmp = std::make_shared<graphics::Bitmap>(path);
+            imageCache[path] = bmp;
+            return bmp;
+        } catch (...) {
+            imageCache[path] = nullptr;
+            return nullptr;
+        }
+    }
 
     // 2D viewport scrolling state / 2D 畫布滾動視口狀態
     float scrollX = 0.0f;
@@ -577,13 +604,19 @@ auto DesignSurface::OnRender(rendering::DrawingContext& dc) -> void {
             text::FontWeight fontWeight = text::FontWeight::Normal;
             if (const auto fwp = node->GetProperty("FontWeight")) {
                 if (const auto i = fwp->Get<std::int32_t>()) fontWeight = static_cast<text::FontWeight>(*i);
+                else if (const auto i64 = fwp->Get<std::int64_t>()) fontWeight = static_cast<text::FontWeight>(*i64);
+                else if (const auto d = fwp->Get<double>()) fontWeight = static_cast<text::FontWeight>(static_cast<std::int32_t>(std::llround(*d)));
                 else if (const auto s = fwp->Get<std::string>()) {
-                    if (*s == "Bold") fontWeight = text::FontWeight::Bold;
-                    else if (*s == "SemiBold") fontWeight = text::FontWeight::SemiBold;
+                    if (*s == "Thin") fontWeight = text::FontWeight::Thin;
+                    else if (*s == "ExtraLight") fontWeight = text::FontWeight::ExtraLight;
                     else if (*s == "Light") fontWeight = text::FontWeight::Light;
-                    else if (*s == "Thin") fontWeight = text::FontWeight::Thin;
+                    else if (*s == "SemiLight") fontWeight = text::FontWeight::SemiLight;
+                    else if (*s == "Medium") fontWeight = text::FontWeight::Medium;
+                    else if (*s == "SemiBold") fontWeight = text::FontWeight::SemiBold;
+                    else if (*s == "Bold") fontWeight = text::FontWeight::Bold;
                     else if (*s == "ExtraBold") fontWeight = text::FontWeight::ExtraBold;
                     else if (*s == "Black") fontWeight = text::FontWeight::Black;
+                    else if (*s == "ExtraBlack") fontWeight = text::FontWeight::ExtraBlack;
                 }
             }
 
@@ -629,8 +662,33 @@ auto DesignSurface::OnRender(rendering::DrawingContext& dc) -> void {
                 dc.DrawRoundedRectangle(fillRect, 3.0f, core::Color(24, 134, 75));
             } else if (node->GetType() == NodeType::PictureBox) {
                 dc.DrawRoundedRectangle(rect, 4.0f, core::Color(32, 36, 44));
-                dc.DrawText("🖼 [PictureBox]", core::Point(rect.x + 12.0f, rect.y + rect.height / 2.0f - 8.0f),
-                            text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), core::Color(140, 145, 160));
+                DrawRectOutline(dc, rect, core::Color(70, 75, 90), 1.0f);
+                bool drewImage = false;
+                if (const auto srcProp = node->GetProperty("Source");
+                    srcProp.has_value() && srcProp->Is<std::string>()) {
+                    const std::string srcPath = srcProp->Get<std::string>().value();
+                    if (const auto bmp = m_impl->GetOrLoadPreviewBitmap(srcPath)) {
+                        const float imgW = static_cast<float>(bmp->GetWidth());
+                        const float imgH = static_cast<float>(bmp->GetHeight());
+                        if (imgW > 0.0f && imgH > 0.0f && rect.width > 4.0f && rect.height > 4.0f) {
+                            const float scale = (std::min)(rect.width / imgW, rect.height / imgH);
+                            const float drawW = imgW * scale;
+                            const float drawH = imgH * scale;
+                            const core::Rect destRect(
+                                rect.x + (rect.width - drawW) * 0.5f,
+                                rect.y + (rect.height - drawH) * 0.5f,
+                                drawW,
+                                drawH
+                            );
+                            dc.DrawImage(bmp.get(), destRect, core::Rect(0.0f, 0.0f, imgW, imgH));
+                            drewImage = true;
+                        }
+                    }
+                }
+                if (!drewImage) {
+                    dc.DrawText("🖼 [PictureBox]", core::Point(rect.x + 12.0f, rect.y + rect.height / 2.0f - 8.0f),
+                                text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), core::Color(140, 145, 160));
+                }
             } else if (node->GetType() == NodeType::Separator) {
                 const float midY = rect.y + rect.height / 2.0f;
                 dc.DrawLine(core::Point(rect.x, midY), core::Point(rect.x + rect.width, midY),

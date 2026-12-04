@@ -139,7 +139,14 @@ struct CMakeSnippetEmitter::Impl {
         }
         ss << ")\n\n"
            << "target_link_libraries(" << targetName << " PRIVATE CppUI::CppUI)\n"
-           << "target_compile_features(" << targetName << " PRIVATE cxx_std_23)\n";
+           << "target_compile_features(" << targetName << " PRIVATE cxx_std_23)\n\n"
+           << "if(EXISTS \"${CMAKE_CURRENT_SOURCE_DIR}/assets\")\n"
+           << "    add_custom_command(TARGET " << targetName << " POST_BUILD\n"
+           << "        COMMAND ${CMAKE_COMMAND} -E copy_directory\n"
+           << "            \"${CMAKE_CURRENT_SOURCE_DIR}/assets\"\n"
+           << "            \"$<TARGET_FILE_DIR:" << targetName << ">/assets\"\n"
+           << "    )\n"
+           << "endif()\n";
 
         return ss.str();
     }

@@ -9,6 +9,7 @@
 #include "ui/designer/codegen/FluentDslEmitter.hpp"
 #include "ui/designer/metadata/PropertyDescriptor.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -131,6 +132,52 @@ static auto formatPropertyValue(const PropertyValue& val) -> std::string {
         return "cppui::theme::Tokens::" + token.tokenName;
     }
     return "\"\"";
+}
+
+static auto formatFontWeightInt(const std::int32_t w) -> std::string {
+    switch (w) {
+        case 100: return "cppui::text::FontWeight::Thin";
+        case 200: return "cppui::text::FontWeight::ExtraLight";
+        case 300: return "cppui::text::FontWeight::Light";
+        case 350: return "cppui::text::FontWeight::SemiLight";
+        case 400: return "cppui::text::FontWeight::Normal";
+        case 500: return "cppui::text::FontWeight::Medium";
+        case 600: return "cppui::text::FontWeight::SemiBold";
+        case 700: return "cppui::text::FontWeight::Bold";
+        case 800: return "cppui::text::FontWeight::ExtraBold";
+        case 900: return "cppui::text::FontWeight::Black";
+        case 950: return "cppui::text::FontWeight::ExtraBlack";
+        default:  return "static_cast<cppui::text::FontWeight>(" + std::to_string(w) + ")";
+    }
+}
+
+static auto formatPropertyForEmit(const compat::string_view propName, const PropertyValue& val) -> std::string {
+    if (propName == "FontWeight") {
+        if (val.Is<std::int32_t>()) {
+            return formatFontWeightInt(val.Get<std::int32_t>().value());
+        }
+        if (val.Is<std::int64_t>()) {
+            return formatFontWeightInt(static_cast<std::int32_t>(val.Get<std::int64_t>().value()));
+        }
+        if (val.Is<double>()) {
+            return formatFontWeightInt(static_cast<std::int32_t>(std::llround(val.Get<double>().value())));
+        }
+        if (val.Is<std::string>()) {
+            const std::string s = val.Get<std::string>().value();
+            if (s == "Thin") return "cppui::text::FontWeight::Thin";
+            if (s == "ExtraLight") return "cppui::text::FontWeight::ExtraLight";
+            if (s == "Light") return "cppui::text::FontWeight::Light";
+            if (s == "SemiLight") return "cppui::text::FontWeight::SemiLight";
+            if (s == "Medium") return "cppui::text::FontWeight::Medium";
+            if (s == "SemiBold") return "cppui::text::FontWeight::SemiBold";
+            if (s == "Bold") return "cppui::text::FontWeight::Bold";
+            if (s == "ExtraBold") return "cppui::text::FontWeight::ExtraBold";
+            if (s == "Black") return "cppui::text::FontWeight::Black";
+            if (s == "ExtraBlack") return "cppui::text::FontWeight::ExtraBlack";
+            return "cppui::text::FontWeight::Normal";
+        }
+    }
+    return formatPropertyValue(val);
 }
 
 } // anonymous namespace
@@ -291,7 +338,7 @@ struct FluentDslEmitter::Impl {
             if (propName == "IsEnabled") setterName = "Enabled";
             if (propName == "IsChecked") setterName = "Checked";
 
-            ss << "\n" << indent << options.GetIndent(1) << "." << setterName << "(" << formatPropertyValue(val) << ")";
+            ss << "\n" << indent << options.GetIndent(1) << "." << setterName << "(" << formatPropertyForEmit(propName, val) << ")";
         }
 
         // Attached properties / 附加屬性 (Attached Properties)

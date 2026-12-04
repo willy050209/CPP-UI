@@ -123,5 +123,43 @@ private:
     std::size_t m_newIndex = 0;
 };
 
+/// <summary>
+/// Undoable command for renaming a widget node's custom display label and/or C++ identifier.
+/// 重新命名控制項顯示名稱與/或 C++ 識別碼之可撤銷命令 (RenameWidgetCommand)。
+/// </summary>
+class CPPUI_API RenameWidgetCommand : public IUndoableCommand {
+public:
+    /// <summary>
+    /// Constructs a RenameWidgetCommand.
+    /// 建構重新命名控制項命令。
+    /// </summary>
+    /// <param name="nodeUuid">Target widget node UUID. / 目標節點 UUID。</param>
+    /// <param name="newDisplayName">New display label (empty clears DisplayName override). / 新顯示名稱（空字串表示清除覆寫）。</param>
+    /// <param name="newMemberName">New C++ identifier name (empty preserves existing name). / 新 C++ 識別碼名稱（空字串表示維持原識別碼）。</param>
+    RenameWidgetCommand(
+        std::string nodeUuid,
+        std::string newDisplayName,
+        std::string newMemberName = ""
+    );
+
+    /// <summary>
+    /// Destructor defined in .cpp.
+    /// 解構子。
+    /// </summary>
+    ~RenameWidgetCommand() override;
+
+    COMPAT_NODISCARD auto Execute(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto Undo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto Redo(FormDocumentNode& doc) -> compat::expected<void, DesignerError> override;
+    COMPAT_NODISCARD auto GetDescription() const -> std::string override;
+
+private:
+    std::string m_nodeUuid;
+    std::string m_newDisplayName;
+    std::string m_newMemberName;
+    PropertyValue m_oldDisplayNameProp;
+    std::string m_oldMemberName;
+};
+
 } // namespace designer
 } // namespace cppui
