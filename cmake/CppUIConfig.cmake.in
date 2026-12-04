@@ -8,8 +8,8 @@
 include(CMakeFindDependencyMacro)
 
 # Platform threading and system library dependencies
+find_dependency(Threads)
 if(NOT WIN32)
-    find_dependency(Threads)
     if(@CPPUI_HAS_X11@)
         find_dependency(X11)
     endif()
