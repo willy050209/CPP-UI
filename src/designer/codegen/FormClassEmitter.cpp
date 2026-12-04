@@ -347,9 +347,7 @@ struct FormClassEmitter::Impl {
            << "    // =========================================================================\n";
 
         for (const auto& ev : allEventBindings) {
-            if (ev.eventName == "Click") {
-                ss << "    virtual void " << ev.handlerName << "(const cppui::input::PointerEventArgs& e) { (void)e; }\n";
-            } else if (ev.eventName == "TextChanged") {
+            if (ev.eventName == "TextChanged") {
                 ss << "    virtual void " << ev.handlerName << "(compat::string_view text) { (void)text; }\n";
             } else if (ev.eventName == "CheckedChanged") {
                 ss << "    virtual void " << ev.handlerName << "(bool isChecked) { (void)isChecked; }\n";
@@ -399,6 +397,10 @@ struct FormClassEmitter::Impl {
             const auto* const node = item.node;
             const NodeType type = node->GetType();
 
+            const bool isPanelNode = (type == NodeType::Canvas || type == NodeType::StackPanel ||
+                                      type == NodeType::VirtualizingStackPanel || type == NodeType::Grid ||
+                                      type == NodeType::Popup);
+
             // Own properties / 自身屬性
             std::map<std::string, PropertyValue> sortedProps;
             for (const auto& kv : node->GetAllProperties()) {
@@ -412,6 +414,26 @@ struct FormClassEmitter::Impl {
                 if (propName == "AutoSize") {
                     if (val.Is<bool>() && val.Get<bool>().value()) {
                         ss << "    " << item.varName << "->SetAutoSize(true);\n";
+                    }
+                    continue;
+                }
+
+                if (isPanelNode) {
+                    if (propName == "Background" || propName == "Padding") {
+                        if (node == root) {
+                            ss << "    Set" << propName << "(" << formatPropertyForEmit(propName, val) << ");\n";
+                        }
+                        continue;
+                    }
+                    if (propName == "Foreground" || propName == "FontFamily" ||
+                        propName == "FontSize" || propName == "FontWeight") {
+                        continue;
+                    }
+                }
+
+                if (type == NodeType::PictureBox && propName == "Source") {
+                    if (val.Is<std::string>() && !val.Get<std::string>().value().empty()) {
+                        ss << "    " << item.varName << "->SetImageLocation(" << formatPropertyForEmit(propName, val) << ");\n";
                     }
                     continue;
                 }
@@ -474,8 +496,8 @@ struct FormClassEmitter::Impl {
             // Event bindings / 事件繫結
             for (const auto& ev : node->GetEventBindings()) {
                 if (ev.eventName == "Click") {
-                    ss << "    " << item.varName << "->OnClick([this](const cppui::input::PointerEventArgs& e) {\n"
-                       << "        " << ev.handlerName << "(e);\n"
+                    ss << "    " << item.varName << "->OnClick([this]() {\n"
+                       << "        " << ev.handlerName << "();\n"
                        << "    });\n";
                 } else if (ev.eventName == "TextChanged") {
                     ss << "    " << item.varName << "->OnTextChanged([this](compat::string_view text) {\n"
@@ -566,9 +588,7 @@ struct FormClassEmitter::Impl {
 
         for (const auto& item : collected) {
             for (const auto& ev : item.node->GetEventBindings()) {
-                if (ev.eventName == "Click") {
-                    ss << "    void " << ev.handlerName << "(const cppui::input::PointerEventArgs& e) override;\n";
-                } else if (ev.eventName == "TextChanged") {
+                if (ev.eventName == "TextChanged") {
                     ss << "    void " << ev.handlerName << "(compat::string_view text) override;\n";
                 } else if (ev.eventName == "CheckedChanged") {
                     ss << "    void " << ev.handlerName << "(bool isChecked) override;\n";
@@ -596,11 +616,15 @@ struct FormClassEmitter::Impl {
         std::ostringstream ss;
         const std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
 
+        const std::string headerIncludePath = options.rootNamespace.empty()
+            ? (className + ".hpp")
+            : (options.rootNamespace + "/" + className + ".hpp");
+
         ss << "/**\n"
            << " * @file " << className << ".cpp\n"
            << " * @brief User custom form class implementation.\n"
            << " */\n\n"
-           << "#include \"" << className << ".hpp\"\n\n";
+           << "#include \"" << headerIncludePath << "\"\n\n";
 
         if (!options.rootNamespace.empty()) {
             ss << "namespace " << options.rootNamespace << " {\n\n";
@@ -620,12 +644,7 @@ struct FormClassEmitter::Impl {
 
         for (const auto& item : collected) {
             for (const auto& ev : item.node->GetEventBindings()) {
-                if (ev.eventName == "Click") {
-                    ss << "void " << className << "::" << ev.handlerName << "(const cppui::input::PointerEventArgs& e) {\n"
-                       << "    (void)e;\n"
-                       << "    // TODO: Handle " << ev.handlerName << "\n"
-                       << "}\n\n";
-                } else if (ev.eventName == "TextChanged") {
+                if (ev.eventName == "TextChanged") {
                     ss << "void " << className << "::" << ev.handlerName << "(compat::string_view text) {\n"
                        << "    (void)text;\n"
                        << "    // TODO: Handle " << ev.handlerName << "\n"

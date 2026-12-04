@@ -40,6 +40,8 @@ struct CPPUI_API ProjectExportOptions {
     bool generateMainCpp = true;
     // Generate CMakeLists.txt if missing / 是否生成 CMakeLists.txt
     bool generateCMakeLists = true;
+    // Overwrite existing CMakeLists.txt and src/main.cpp even if customized / 是否強制覆寫既有 CMakeLists.txt 與 src/main.cpp
+    bool overwriteBuildFiles = false;
     // Generate .gitignore if missing / 是否生成 .gitignore
     bool generateGitignore = true;
 };

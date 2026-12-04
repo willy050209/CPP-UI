@@ -47,9 +47,9 @@ auto FormCodegenPipeline::Generate(
     // 2. Emit standalone Fluent DSL snippet / 生成獨立 Fluent DSL 片段
     result.fluentDslSnippet = m_impl->dslEmitter.EmitDocument(document, options);
 
-    // 3. Emit CMake target snippet if enabled / 生成 CMake 指令碼片段 (若啟用)
+    // 3. Emit standalone CMakeLists.txt if enabled / 生成獨立完整 CMakeLists.txt (若啟用)
     if (options.emitCMake) {
-        result.cmakeSnippet = m_impl->cmakeEmitter.EmitTargetSnippet(document, options);
+        result.cmakeSnippet = m_impl->cmakeEmitter.EmitStandaloneCMakeLists(document, options);
     }
 
     return result;

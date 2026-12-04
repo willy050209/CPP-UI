@@ -44,6 +44,7 @@ struct CodegenOptions {
     NamingStyle memberNaming = NamingStyle::MemberMStyle;
     std::string rootNamespace = "my_app";
     std::string formClassName = "MainForm";
+    std::string projectName{};
     std::string customBaseClass = ""; // Custom Form base class if non-empty; defaults to "cppui::app::Form" / 若非空自訂基底類別，否則預設 "cppui::app::Form"
     bool emitCMake = true;
 

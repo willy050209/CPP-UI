@@ -6,31 +6,89 @@
  */
 
 #include "ui/designer/codegen/CMakeSnippetEmitter.hpp"
+#include <cctype>
+#include <cstdint>
 #include <sstream>
 
 namespace cppui {
 namespace designer {
 namespace codegen {
 
+namespace {
+
+COMPAT_NODISCARD static auto resolveClassName(const CodegenOptions& options) -> std::string {
+    return options.formClassName.empty() ? std::string("MainForm") : options.formClassName;
+}
+
+COMPAT_NODISCARD static auto sanitizeCMakeIdentifier(
+    const compat::string_view raw,
+    const compat::string_view fallback
+) -> std::string {
+    std::string sanitized{};
+    sanitized.reserve(raw.size());
+    for (const char ch : raw) {
+        const std::uint8_t uch = static_cast<std::uint8_t>(ch);
+        if (std::isalnum(uch) != 0 || ch == '_' || ch == '-' || ch == '.') {
+            sanitized.push_back(ch);
+        } else {
+            sanitized.push_back('_');
+        }
+    }
+    if (sanitized.empty()) {
+        return std::string(fallback);
+    }
+    if (std::isdigit(static_cast<std::uint8_t>(sanitized.front())) != 0) {
+        sanitized.insert(sanitized.begin(), '_');
+    }
+    return sanitized;
+}
+
+COMPAT_NODISCARD static auto resolveProjectName(
+    const CodegenOptions& options,
+    const compat::string_view className
+) -> std::string {
+    const std::string fallback = std::string(className) + "App";
+    if (options.projectName.empty()) {
+        return sanitizeCMakeIdentifier(fallback, "MainFormApp");
+    }
+    return sanitizeCMakeIdentifier(options.projectName, fallback);
+}
+
+COMPAT_NODISCARD static auto resolveIncludePrefix(const CodegenOptions& options) -> std::string {
+    if (options.rootNamespace.empty()) {
+        return "include/";
+    }
+    return "include/" + options.rootNamespace + "/";
+}
+
+} // namespace
+
 struct CMakeSnippetEmitter::Impl {
     static auto emitTargetSnippetInternal(
         [[maybe_unused]] const FormDocumentNode& document,
         const CodegenOptions& options
     ) -> std::string {
-        const std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
+        const std::string className = resolveClassName(options);
+        const std::string includePrefix = resolveIncludePrefix(options);
 
-        std::ostringstream ss;
+        std::ostringstream ss{};
         ss << "# =============================================================================\n"
            << "# Target Definition for " << className << "\n"
            << "# =============================================================================\n"
            << "add_executable(" << className << "\n"
-           << "    " << className << ".hpp\n"
-           << "    " << className << ".designer.hpp\n"
-           << "    " << className << ".cpp\n"
-           << "    main.cpp\n"
+           << "    " << includePrefix << className << ".hpp\n"
+           << "    " << includePrefix << className << ".designer.hpp\n"
+           << "    src/" << className << ".cpp\n"
+           << "    src/main.cpp\n"
            << ")\n\n"
-           << "target_link_libraries(" << className << " PRIVATE cppui)\n"
-           << "target_compile_features(" << className << " PRIVATE cxx_std_20)\n";
+           << "target_include_directories(" << className << " PRIVATE\n"
+           << "    \"${CMAKE_CURRENT_SOURCE_DIR}/include\"\n";
+        if (!options.rootNamespace.empty()) {
+            ss << "    \"${CMAKE_CURRENT_SOURCE_DIR}/include/" << options.rootNamespace << "\"\n";
+        }
+        ss << ")\n\n"
+           << "target_link_libraries(" << className << " PRIVATE CppUI::CppUI)\n"
+           << "target_compile_features(" << className << " PRIVATE cxx_std_23)\n";
 
         return ss.str();
     }
@@ -39,23 +97,49 @@ struct CMakeSnippetEmitter::Impl {
         [[maybe_unused]] const FormDocumentNode& document,
         const CodegenOptions& options
     ) -> std::string {
-        const std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
+        const std::string className = resolveClassName(options);
+        const std::string targetName = resolveProjectName(options, className);
+        const std::string includePrefix = resolveIncludePrefix(options);
 
-        std::ostringstream ss;
-        ss << "cmake_minimum_required(VERSION 3.20)\n"
-           << "project(" << className << "App LANGUAGES CXX)\n\n"
-           << "set(CMAKE_CXX_STANDARD 20)\n"
+        std::ostringstream ss{};
+        ss << "cmake_minimum_required(VERSION 3.23)\n\n"
+           << "if(POLICY CMP0091)\n"
+           << "    cmake_policy(SET CMP0091 NEW)\n"
+           << "endif()\n"
+           << "set(CMAKE_MSVC_RUNTIME_LIBRARY \"MultiThreaded$<$<CONFIG:Debug>:Debug>DLL\")\n\n"
+           << "project(" << targetName << " LANGUAGES CXX)\n\n"
+           << "set(CMAKE_CXX_STANDARD 23)\n"
            << "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n"
            << "set(CMAKE_CXX_EXTENSIONS OFF)\n\n"
-           << "# Find CPPUI Framework Package\n"
-           << "find_package(cppui CONFIG REQUIRED)\n\n"
-           << "add_executable(" << className << "App\n"
-           << "    " << className << ".hpp\n"
-           << "    " << className << ".designer.hpp\n"
-           << "    " << className << ".cpp\n"
-           << "    main.cpp\n"
+           << "# Embed CPPUI Framework via FetchContent / 透過 FetchContent 嵌入 CPPUI 框架\n"
+           << "include(FetchContent)\n\n"
+           << "set(CPPUI_GIT_REPOSITORY \"https://github.com/willy050209/CPP-UI.git\" CACHE STRING \"CPPUI Git repository URL\")\n"
+           << "set(CPPUI_GIT_TAG \"master\" CACHE STRING \"CPPUI Git tag or branch\")\n\n"
+           << "set(CPPUI_BUILD_DESIGNER OFF CACHE BOOL \"\" FORCE)\n"
+           << "set(CPPUI_BUILD_TESTS OFF CACHE BOOL \"\" FORCE)\n"
+           << "set(CPPUI_BUILD_EXAMPLES OFF CACHE BOOL \"\" FORCE)\n"
+           << "set(CPPUI_BUILD_DESIGNER_TOOL OFF CACHE BOOL \"\" FORCE)\n\n"
+           << "FetchContent_Declare(\n"
+           << "    cppui\n"
+           << "    GIT_REPOSITORY \"${CPPUI_GIT_REPOSITORY}\"\n"
+           << "    GIT_TAG \"${CPPUI_GIT_TAG}\"\n"
+           << "    GIT_SHALLOW TRUE\n"
+           << ")\n"
+           << "FetchContent_MakeAvailable(cppui)\n\n"
+           << "add_executable(" << targetName << "\n"
+           << "    " << includePrefix << className << ".hpp\n"
+           << "    " << includePrefix << className << ".designer.hpp\n"
+           << "    src/" << className << ".cpp\n"
+           << "    src/main.cpp\n"
            << ")\n\n"
-           << "target_link_libraries(" << className << "App PRIVATE cppui)\n";
+           << "target_include_directories(" << targetName << " PRIVATE\n"
+           << "    \"${CMAKE_CURRENT_SOURCE_DIR}/include\"\n";
+        if (!options.rootNamespace.empty()) {
+            ss << "    \"${CMAKE_CURRENT_SOURCE_DIR}/include/" << options.rootNamespace << "\"\n";
+        }
+        ss << ")\n\n"
+           << "target_link_libraries(" << targetName << " PRIVATE CppUI::CppUI)\n"
+           << "target_compile_features(" << targetName << " PRIVATE cxx_std_23)\n";
 
         return ss.str();
     }

@@ -176,7 +176,10 @@ static auto TestLiveCodePreviewAndSourceMap() -> void {
 
     previewPanel.SetViewMode(preview::PreviewViewMode::CMakeLists);
     assert(!previewPanel.GetActiveCodeText().empty());
+    assert(previewPanel.GetActiveCodeText().find("cmake_minimum_required(VERSION 3.23)") != std::string::npos);
+    assert(previewPanel.GetActiveCodeText().find("FetchContent_Declare(") != std::string::npos);
     assert(previewPanel.GetActiveCodeText().find("add_executable") != std::string::npos);
+    assert(previewPanel.GetActiveCodeText().find("CppUI::CppUI") != std::string::npos);
 
     // 2. Verify SourceMap line span highlighting
     // 2. 驗證 SourceMap 行號高亮
@@ -353,6 +356,37 @@ static auto TestCMakeProjectExportDirectory() -> void {
     assert(std::filesystem::exists(exportDir / "src" / "main.cpp"));
     assert(std::filesystem::exists(exportDir / "assets"));
 
+    // Verify generated CMakeLists.txt is standalone and C++23 FetchContent-ready
+    // 驗證產出之 CMakeLists.txt 具備完整獨立結構與 C++23 FetchContent 設定
+    {
+        std::ifstream cmakeIn((exportDir / "CMakeLists.txt").string());
+        const std::string cmakeText(
+            (std::istreambuf_iterator<char>(cmakeIn)),
+            std::istreambuf_iterator<char>()
+        );
+        (void)cmakeText;
+        assert(cmakeText.find("cmake_minimum_required(VERSION 3.23)") != std::string::npos);
+        assert(cmakeText.find("project(AdminSystem LANGUAGES CXX)") != std::string::npos);
+        assert(cmakeText.find("set(CMAKE_CXX_STANDARD 23)") != std::string::npos);
+        assert(cmakeText.find("FetchContent_MakeAvailable(cppui)") != std::string::npos);
+        assert(cmakeText.find("include/AdminApp/AdminForm.hpp") != std::string::npos);
+        assert(cmakeText.find("src/AdminForm.cpp") != std::string::npos);
+        assert(cmakeText.find("target_link_libraries(AdminSystem PRIVATE CppUI::CppUI)") != std::string::npos);
+    }
+
+    // Verify generated src/main.cpp invokes Application::Run without invalid instantiation
+    // 驗證產出之 src/main.cpp 呼叫靜態 Application::Run 且不實例化已刪除的建構子
+    {
+        std::ifstream mainIn((exportDir / "src" / "main.cpp").string());
+        const std::string mainText(
+            (std::istreambuf_iterator<char>(mainIn)),
+            std::istreambuf_iterator<char>()
+        );
+        (void)mainText;
+        assert(mainText.find("cppui::app::Application::Run(form)") != std::string::npos);
+        assert(mainText.find("Application app;") == std::string::npos);
+    }
+
     compat::println("  [PASS] CMake project export directory structure and file integrity verified.");
 }
 
@@ -380,7 +414,7 @@ static auto TestIncrementalUserCodeProtection() -> void {
     const auto cppPath = exportDir / "src" / "AdminForm.cpp";
     std::ofstream out(cppPath.string(), std::ios::app);
     out << "\n// === Custom User Business Logic ===\n"
-        << "int g_customUserCounter = 42;\n"
+        << "std::int32_t g_customUserCounter = 42;\n"
         << "void CustomUserHelper() {}\n";
     out.close();
 
@@ -403,9 +437,77 @@ static auto TestIncrementalUserCodeProtection() -> void {
         content.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     }
 
-    assert(content.find("int g_customUserCounter = 42;") != std::string::npos);
+    assert(content.find("std::int32_t g_customUserCounter = 42;") != std::string::npos);
     assert(content.find("void CustomUserHelper() {}") != std::string::npos);
     assert(content.find("OnExportReportClick") != std::string::npos);
+
+    // 5. Verify valid custom CMakeLists.txt / main.cpp are preserved when overwriteBuildFiles is false
+    // 5. 驗證有效之客製化 CMakeLists.txt 與 main.cpp 在 overwriteBuildFiles 為 false 時會被保留
+    {
+        std::ofstream cmakeCustom((exportDir / "CMakeLists.txt").string(), std::ios::app);
+        cmakeCustom << "# Custom user CMake comment\n";
+    }
+    {
+        std::ofstream mainCustom((exportDir / "src" / "main.cpp").string(), std::ios::app);
+        mainCustom << "// Custom main.cpp comment\n";
+    }
+    [[maybe_unused]] const auto preserveRes = exporter::ProjectExporter::ExportProject(doc, opts);
+    assert(preserveRes.success);
+    {
+        std::ifstream cmakeCheck((exportDir / "CMakeLists.txt").string());
+        const std::string text((std::istreambuf_iterator<char>(cmakeCheck)), std::istreambuf_iterator<char>());
+        (void)text;
+        assert(text.find("# Custom user CMake comment") != std::string::npos);
+    }
+    {
+        std::ifstream mainCheck((exportDir / "src" / "main.cpp").string());
+        const std::string text((std::istreambuf_iterator<char>(mainCheck)), std::istreambuf_iterator<char>());
+        (void)text;
+        assert(text.find("// Custom main.cpp comment") != std::string::npos);
+    }
+
+    // 6. Verify legacy broken CMakeLists.txt & main.cpp are auto-repaired on re-export
+    // 6. 驗證舊版損毀之 CMakeLists.txt 與 main.cpp 在重新匯出時會自動修復
+    {
+        std::ofstream brokenCMake((exportDir / "CMakeLists.txt").string(), std::ios::trunc);
+        brokenCMake << "add_executable(AdminForm AdminForm.hpp AdminForm.cpp main.cpp)\n"
+                    << "target_link_libraries(AdminForm PRIVATE cppui)\n";
+    }
+    {
+        std::ofstream brokenMain((exportDir / "src" / "main.cpp").string(), std::ios::trunc);
+        brokenMain << "int main() {\n    cppui::app::Application app;\n    return app.Run(nullptr);\n}\n";
+    }
+    [[maybe_unused]] const auto repairRes = exporter::ProjectExporter::ExportProject(doc, opts);
+    assert(repairRes.success);
+    {
+        std::ifstream cmakeRepaired((exportDir / "CMakeLists.txt").string());
+        const std::string text((std::istreambuf_iterator<char>(cmakeRepaired)), std::istreambuf_iterator<char>());
+        (void)text;
+        assert(text.find("cmake_minimum_required(VERSION 3.23)") != std::string::npos);
+    }
+    {
+        std::ifstream mainRepaired((exportDir / "src" / "main.cpp").string());
+        const std::string text((std::istreambuf_iterator<char>(mainRepaired)), std::istreambuf_iterator<char>());
+        (void)text;
+        assert(text.find("cppui::app::Application::Run(form)") != std::string::npos);
+        assert(text.find("Application app;") == std::string::npos);
+    }
+
+    // 7. Verify overwriteBuildFiles forces clean regeneration
+    // 7. 驗證 overwriteBuildFiles = true 會強制還原建置檔
+    {
+        std::ofstream cmakeCustom2((exportDir / "CMakeLists.txt").string(), std::ios::app);
+        cmakeCustom2 << "# Temp comment to overwrite\n";
+    }
+    opts.overwriteBuildFiles = true;
+    [[maybe_unused]] const auto overwriteRes = exporter::ProjectExporter::ExportProject(doc, opts);
+    assert(overwriteRes.success);
+    {
+        std::ifstream cmakeOverwritten((exportDir / "CMakeLists.txt").string());
+        const std::string text((std::istreambuf_iterator<char>(cmakeOverwritten)), std::istreambuf_iterator<char>());
+        (void)text;
+        assert(text.find("# Temp comment to overwrite") == std::string::npos);
+    }
 
     std::error_code ec;
     std::filesystem::remove_all(exportDir, ec);

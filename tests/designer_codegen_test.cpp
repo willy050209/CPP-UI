@@ -189,7 +189,7 @@ static auto TestFormPartialClassGeneration() -> void {
     assert(res.designerHeader.find("std::shared_ptr<cppui::controls::Button> m_btnRegister;") != std::string::npos);
     assert(res.designerHeader.find("void InitializeComponent();") != std::string::npos);
     assert(res.designerHeader.find("virtual void OnUsernameChanged(compat::string_view text)") != std::string::npos);
-    assert(res.designerHeader.find("virtual void OnRegisterClicked(const cppui::input::PointerEventArgs& e)") != std::string::npos);
+    assert(res.designerHeader.find("virtual void OnRegisterClicked()") != std::string::npos);
     assert(res.designerHeader.find("SetTitle(\"User Registration\");") != std::string::npos);
     assert(res.designerHeader.find("SetFormSize(800, 600);") != std::string::npos);
     assert(res.designerHeader.find("m_txtUsername->OnTextChanged") != std::string::npos);
@@ -200,19 +200,28 @@ static auto TestFormPartialClassGeneration() -> void {
     // 檢驗 UserHeader (UserRegistrationForm.hpp)
     assert(res.userHeader.find("class UserRegistrationForm : public UserRegistrationForm_Designer") != std::string::npos);
     assert(res.userHeader.find("void OnUsernameChanged(compat::string_view text) override;") != std::string::npos);
-    assert(res.userHeader.find("void OnRegisterClicked(const cppui::input::PointerEventArgs& e) override;") != std::string::npos);
+    assert(res.userHeader.find("void OnRegisterClicked() override;") != std::string::npos);
 
     // Verify UserSource (UserRegistrationForm.cpp)
     // 檢驗 UserSource (UserRegistrationForm.cpp)
+    assert(res.userSource.find("#include \"test_app/UserRegistrationForm.hpp\"") != std::string::npos);
     assert(res.userSource.find("UserRegistrationForm::UserRegistrationForm() {") != std::string::npos);
     assert(res.userSource.find("InitializeComponent();") != std::string::npos);
     assert(res.userSource.find("void UserRegistrationForm::OnRegisterClicked") != std::string::npos);
     assert(res.userSource.find("void UserRegistrationForm::OnUsernameChanged") != std::string::npos);
 
-    // Verify CMake Snippet
-    // 檢驗 CMake Snippet
-    assert(res.cmakeSnippet.find("add_executable(UserRegistrationForm") != std::string::npos);
-    assert(res.cmakeSnippet.find("target_link_libraries(UserRegistrationForm PRIVATE cppui)") != std::string::npos);
+    // Verify Standalone CMakeLists.txt
+    // 檢驗獨立完整 CMakeLists.txt
+    assert(res.cmakeSnippet.find("cmake_minimum_required(VERSION 3.23)") != std::string::npos);
+    assert(res.cmakeSnippet.find("project(UserRegistrationFormApp LANGUAGES CXX)") != std::string::npos);
+    assert(res.cmakeSnippet.find("set(CMAKE_CXX_STANDARD 23)") != std::string::npos);
+    assert(res.cmakeSnippet.find("FetchContent_Declare(") != std::string::npos);
+    assert(res.cmakeSnippet.find("FetchContent_MakeAvailable(cppui)") != std::string::npos);
+    assert(res.cmakeSnippet.find("include/test_app/UserRegistrationForm.hpp") != std::string::npos);
+    assert(res.cmakeSnippet.find("include/test_app/UserRegistrationForm.designer.hpp") != std::string::npos);
+    assert(res.cmakeSnippet.find("src/UserRegistrationForm.cpp") != std::string::npos);
+    assert(res.cmakeSnippet.find("src/main.cpp") != std::string::npos);
+    assert(res.cmakeSnippet.find("target_link_libraries(UserRegistrationFormApp PRIVATE CppUI::CppUI)") != std::string::npos);
 
     compat::println("  [PASS] Form partial class trio and CMake snippet verified.");
 }
@@ -357,6 +366,38 @@ static auto TestAutoSizeCodegen() -> void {
     compat::println("  [PASS] AutoSize and AutoSizeMode Fluent DSL & Form class codegen verified.");
 }
 
+/// <summary>
+/// Verifies standalone CMakeLists generation with custom projectName and empty rootNamespace.
+/// 驗證自訂 projectName 與空 rootNamespace 下的獨立 CMakeLists 生成。
+/// </summary>
+static auto TestStandaloneCMakeProjectOptions() -> void {
+    namespace designer = cppui::designer;
+    namespace codegen = cppui::designer::codegen;
+    compat::println("[Test 7] Standalone CMake Project Options & Namespace Edge Cases...");
+
+    designer::FormDocumentNode doc;
+    doc.SetRoot(std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "canvasRoot"));
+
+    codegen::FormCodegenPipeline pipeline;
+    codegen::CodegenOptions opts;
+    opts.formClassName = "OrderForm";
+    opts.projectName = "My Cool System";
+    opts.rootNamespace = "";
+
+    const auto genRes = pipeline.Generate(doc, opts);
+    assert(genRes.has_value());
+
+    [[maybe_unused]] const auto& res = genRes.value();
+    assert(res.userSource.find("#include \"OrderForm.hpp\"") != std::string::npos);
+    assert(res.cmakeSnippet.find("project(My_Cool_System LANGUAGES CXX)") != std::string::npos);
+    assert(res.cmakeSnippet.find("add_executable(My_Cool_System") != std::string::npos);
+    assert(res.cmakeSnippet.find("include/OrderForm.hpp") != std::string::npos);
+    assert(res.cmakeSnippet.find("include/OrderForm.designer.hpp") != std::string::npos);
+    assert(res.cmakeSnippet.find("CMAKE_MSVC_RUNTIME_LIBRARY") != std::string::npos);
+
+    compat::println("  [PASS] Custom projectName sanitization and flat include layout verified.");
+}
+
 } // anonymous namespace
 
 int main() {
@@ -374,9 +415,10 @@ int main() {
     TestSourceMapLookup();
     TestErrorHandlingAndEmptyDocs();
     TestAutoSizeCodegen();
+    TestStandaloneCMakeProjectOptions();
 
     compat::println("=================================================");
-    compat::println(" All 6 Designer Codegen Engine Test Suites Passed!");
+    compat::println(" All 7 Designer Codegen Engine Test Suites Passed!");
     compat::println("=================================================");
 
     return 0;

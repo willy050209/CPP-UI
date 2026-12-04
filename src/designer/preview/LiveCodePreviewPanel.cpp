@@ -82,6 +82,7 @@ struct LiveCodePreviewPanel::Impl final {
         codegen::CodegenOptions opts;
         opts.rootNamespace = document->GetSettings().targetNamespace;
         opts.formClassName = document->GetSettings().className;
+        opts.projectName = opts.formClassName.empty() ? std::string("MainFormApp") : (opts.formClassName + "App");
 
         auto res = pipeline.Generate(*document, opts);
         if (res.has_value()) {

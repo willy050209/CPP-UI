@@ -29,7 +29,7 @@ auto WriteFileContent(const std::filesystem::path& path, const compat::string_vi
     return file.good();
 }
 
-auto ReadFileContent(const std::filesystem::path& path) -> compat::optional<std::string> {
+static auto ReadFileContent(const std::filesystem::path& path) -> compat::optional<std::string> {
     std::ifstream file(path.string(), std::ios::in | std::ios::binary);
     if (!file.is_open()) {
         return compat::nullopt;
@@ -37,6 +37,20 @@ auto ReadFileContent(const std::filesystem::path& path) -> compat::optional<std:
     std::ostringstream ss;
     ss << file.rdbuf();
     return ss.str();
+}
+
+static auto IsLegacyBrokenCMakeLists(const compat::string_view content) -> bool {
+    const bool missingMinRequired = (content.find("cmake_minimum_required") == compat::string_view::npos);
+    const bool usesLegacyCppuiTarget =
+        content.find("PRIVATE cppui)") != compat::string_view::npos &&
+        content.find("CppUI::CppUI") == compat::string_view::npos &&
+        content.find("FetchContent") == compat::string_view::npos;
+    return missingMinRequired || usesLegacyCppuiTarget;
+}
+
+static auto IsLegacyBrokenMainCpp(const compat::string_view content) -> bool {
+    return content.find("cppui::app::Application app;") != compat::string_view::npos &&
+           content.find("app.Run(") != compat::string_view::npos;
 }
 
 } // anonymous namespace
@@ -161,6 +175,7 @@ auto ProjectExporter::ExportProject(
     codegen::CodegenOptions codegenOpts;
     codegenOpts.rootNamespace = options.targetNamespace;
     codegenOpts.formClassName = options.formClassName;
+    codegenOpts.projectName = options.projectName;
 
     const auto codegenRes = pipeline.Generate(doc, codegenOpts);
     if (!codegenRes.has_value()) {
@@ -171,12 +186,21 @@ auto ProjectExporter::ExportProject(
 
     const auto& cr = *codegenRes;
 
-    // 1. Generate CMakeLists.txt / 生成 CMakeLists.txt
+    // 1. Generate or repair CMakeLists.txt / 生成或修復 CMakeLists.txt
     if (options.generateCMakeLists) {
         const auto cmakePath = root / "CMakeLists.txt";
-        if (!std::filesystem::exists(cmakePath)) {
+        const bool exists = std::filesystem::exists(cmakePath);
+        if (!exists) {
             WriteFileContent(cmakePath, cr.cmakeSnippet);
             res.generatedFiles.push_back(cmakePath.string());
+        } else {
+            const auto existingCMake = ReadFileContent(cmakePath);
+            const bool shouldRepair = options.overwriteBuildFiles ||
+                (existingCMake.has_value() && IsLegacyBrokenCMakeLists(*existingCMake));
+            if (shouldRepair && (!existingCMake.has_value() || *existingCMake != cr.cmakeSnippet)) {
+                WriteFileContent(cmakePath, cr.cmakeSnippet);
+                res.updatedFiles.push_back(cmakePath.string());
+            }
         }
     }
 
@@ -229,24 +253,40 @@ auto ProjectExporter::ExportProject(
         }
     }
 
-    // 6. Generate src/main.cpp / 生成 src/main.cpp
+    // 6. Generate or repair src/main.cpp / 生成或修復 src/main.cpp
     if (options.generateMainCpp) {
         const auto mainCppPath = root / "src" / "main.cpp";
+        const std::string formHeaderInclude = options.targetNamespace.empty()
+            ? (options.formClassName + ".hpp")
+            : (options.targetNamespace + "/" + options.formClassName + ".hpp");
+        const std::string qualifiedFormClass = options.targetNamespace.empty()
+            ? options.formClassName
+            : (options.targetNamespace + "::" + options.formClassName);
+
+        std::ostringstream oss;
+        oss << "/**\n"
+            << " * @file main.cpp\n"
+            << " * @brief Application Entry Point\n"
+            << " */\n\n"
+            << "#include \"ui/CppUI.hpp\"\n"
+            << "#include \"" << formHeaderInclude << "\"\n\n"
+            << "int main() {\n"
+            << "    auto form = std::make_shared<" << qualifiedFormClass << ">();\n"
+            << "    return cppui::app::Application::Run(form);\n"
+            << "}\n";
+        const std::string mainCppContent = oss.str();
+
         if (!std::filesystem::exists(mainCppPath)) {
-            std::ostringstream oss;
-            oss << "/**\n"
-                << " * @file main.cpp\n"
-                << " * @brief Application Entry Point\n"
-                << " */\n\n"
-                << "#include \"ui/CppUI.hpp\"\n"
-                << "#include \"" << options.targetNamespace << "/" << options.formClassName << ".hpp\"\n\n"
-                << "int main() {\n"
-                << "    cppui::app::Application app;\n"
-                << "    auto form = std::make_shared<" << options.targetNamespace << "::" << options.formClassName << ">();\n"
-                << "    return app.Run(form);\n"
-                << "}\n";
-            WriteFileContent(mainCppPath, oss.str());
+            WriteFileContent(mainCppPath, mainCppContent);
             res.generatedFiles.push_back(mainCppPath.string());
+        } else {
+            const auto existingMain = ReadFileContent(mainCppPath);
+            const bool shouldRepair = options.overwriteBuildFiles ||
+                (existingMain.has_value() && IsLegacyBrokenMainCpp(*existingMain));
+            if (shouldRepair && (!existingMain.has_value() || *existingMain != mainCppContent)) {
+                WriteFileContent(mainCppPath, mainCppContent);
+                res.updatedFiles.push_back(mainCppPath.string());
+            }
         }
     }
 
