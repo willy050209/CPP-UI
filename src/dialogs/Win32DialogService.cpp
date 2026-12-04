@@ -180,9 +180,10 @@ auto Win32DialogService::ShowOpenFileDialog(
     std::vector<std::string>& outSelectedFiles) -> app::DialogResult {
 
     const ScopedCom com;
-    IFileOpenDialog* pFileOpen = nullptr;
+    void* rawFileOpen{};
     HRESULT hr = ::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                    IID_IFileOpenDialog, reinterpret_cast<void**>(&pFileOpen));
+                                    IID_IFileOpenDialog, &rawFileOpen);
+    auto* const pFileOpen = static_cast<IFileOpenDialog*>(rawFileOpen);
     if (FAILED(hr) || !pFileOpen) {
         return app::DialogResult::Cancel;
     }
@@ -222,8 +223,9 @@ auto Win32DialogService::ShowOpenFileDialog(
     // 起始目錄 (顯式使用 IID_IShellItem 以避免 Clang __uuidof 語言擴充警告)
     if (!initialDir.empty()) {
         const std::wstring wDir = Utf8ToWide(initialDir);
-        IShellItem* pFolder = nullptr;
-        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, reinterpret_cast<void**>(&pFolder)))) {
+        void* rawFolder{};
+        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, &rawFolder)) && rawFolder != nullptr) {
+            auto* const pFolder = static_cast<IShellItem*>(rawFolder);
             pFileOpen->SetFolder(pFolder);
             pFolder->Release();
         }
@@ -322,9 +324,10 @@ auto Win32DialogService::ShowSaveFileDialog(
     std::string& outSelectedFile) -> app::DialogResult {
 
     const ScopedCom com;
-    IFileSaveDialog* pFileSave = nullptr;
+    void* rawFileSave{};
     HRESULT hr = ::CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                    IID_IFileSaveDialog, reinterpret_cast<void**>(&pFileSave));
+                                    IID_IFileSaveDialog, &rawFileSave);
+    auto* const pFileSave = static_cast<IFileSaveDialog*>(rawFileSave);
     if (FAILED(hr) || !pFileSave) {
         return app::DialogResult::Cancel;
     }
@@ -364,8 +367,9 @@ auto Win32DialogService::ShowSaveFileDialog(
     // 起始目錄 (顯式使用 IID_IShellItem 以避免 Clang __uuidof 語言擴充警告)
     if (!initialDir.empty()) {
         const std::wstring wDir = Utf8ToWide(initialDir);
-        IShellItem* pFolder = nullptr;
-        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, reinterpret_cast<void**>(&pFolder)))) {
+        void* rawFolder{};
+        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, &rawFolder)) && rawFolder != nullptr) {
+            auto* const pFolder = static_cast<IShellItem*>(rawFolder);
             pFileSave->SetFolder(pFolder);
             pFolder->Release();
         }
@@ -424,6 +428,66 @@ auto Win32DialogService::ShowSaveFileDialog(
     return app::DialogResult::Cancel;
 }
 
+auto Win32DialogService::ShowFolderBrowserDialog(
+    std::shared_ptr<app::Form> owner,
+    const compat::string_view title,
+    const compat::string_view initialDir,
+    const bool checkPathExists,
+    std::string& outSelectedPath) -> app::DialogResult {
+
+    const ScopedCom com;
+    void* rawFolderDlg{};
+    HRESULT hr = ::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                    IID_IFileOpenDialog, &rawFolderDlg);
+    auto* const pFolderDlg = static_cast<IFileOpenDialog*>(rawFolderDlg);
+    if (FAILED(hr) || !pFolderDlg) {
+        return app::DialogResult::Cancel;
+    }
+
+    FILEOPENDIALOGOPTIONS opt = 0;
+    pFolderDlg->GetOptions(&opt);
+    opt |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM;
+    if (checkPathExists) {
+        opt |= FOS_PATHMUSTEXIST;
+    }
+    pFolderDlg->SetOptions(opt);
+
+    if (!title.empty()) {
+        const std::wstring wTitle = Utf8ToWide(title);
+        pFolderDlg->SetTitle(wTitle.c_str());
+    }
+
+    if (!initialDir.empty()) {
+        const std::wstring wDir = Utf8ToWide(initialDir);
+        void* rawFolder{};
+        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, &rawFolder)) && rawFolder != nullptr) {
+            auto* const pFolder = static_cast<IShellItem*>(rawFolder);
+            pFolderDlg->SetFolder(pFolder);
+            pFolder->Release();
+        }
+    }
+
+    const HWND hwnd = ExtractHwnd(owner);
+    hr = pFolderDlg->Show(hwnd);
+
+    if (SUCCEEDED(hr)) {
+        IShellItem* pItem = nullptr;
+        if (SUCCEEDED(pFolderDlg->GetResult(&pItem))) {
+            PWSTR pszPath = nullptr;
+            if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath))) {
+                outSelectedPath = WideToUtf8(pszPath);
+                ::CoTaskMemFree(pszPath);
+            }
+            pItem->Release();
+        }
+        pFolderDlg->Release();
+        return app::DialogResult::OK;
+    }
+
+    pFolderDlg->Release();
+    return app::DialogResult::Cancel;
+}
+
 } // namespace dialogs
 } // namespace cppui
 
@@ -470,6 +534,15 @@ auto Win32DialogService::ShowSaveFileDialog(
     const std::uint32_t,
     const compat::string_view,
     const bool,
+    const bool,
+    std::string&) -> app::DialogResult {
+    return app::DialogResult::None;
+}
+
+auto Win32DialogService::ShowFolderBrowserDialog(
+    std::shared_ptr<app::Form>,
+    const compat::string_view,
+    const compat::string_view,
     const bool,
     std::string&) -> app::DialogResult {
     return app::DialogResult::None;

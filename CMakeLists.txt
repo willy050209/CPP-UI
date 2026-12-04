@@ -272,6 +272,7 @@ set(CPPUI_SOURCES
     src/dialogs/FileDialog.cpp
     src/dialogs/OpenFileDialog.cpp
     src/dialogs/SaveFileDialog.cpp
+    src/dialogs/FolderBrowserDialog.cpp
     src/dialogs/FileDialogForm.cpp
     src/dialogs/Win32DialogService.cpp
 )

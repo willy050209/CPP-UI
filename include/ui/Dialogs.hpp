@@ -13,4 +13,5 @@
 #include "ui/dialogs/FileDialog.hpp"
 #include "ui/dialogs/OpenFileDialog.hpp"
 #include "ui/dialogs/SaveFileDialog.hpp"
+#include "ui/dialogs/FolderBrowserDialog.hpp"
 #include "ui/dialogs/FileDialogForm.hpp"

@@ -51,7 +51,8 @@ FileDialogForm::FileDialogForm(const FileDialogFormMode mode,
     }
 
     // Determine window title / 決定標題
-    const std::string defaultTitle = (m_mode == FileDialogFormMode::Open) ? "開啟檔案" : "儲存檔案";
+    const std::string defaultTitle = (m_mode == FileDialogFormMode::Open) ? "開啟檔案"
+        : (m_mode == FileDialogFormMode::Save) ? "儲存檔案" : "選擇資料夾";
     SetTitle(title.empty() ? defaultTitle : std::string(title));
     SetFormSize(720, 500);
     SetStartPosition(app::FormStartPosition::CenterScreen);
@@ -88,6 +89,9 @@ auto FileDialogForm::NavigateTo(const compat::filesystem::path& path) -> void {
         }
         if (m_pathBox) {
             m_pathBox->SetText(m_currentDir.string());
+        }
+        if (m_mode == FileDialogFormMode::SelectFolder && m_fileNameBox) {
+            m_fileNameBox->SetText(m_currentDir.string());
         }
         if (m_scrollViewer) {
             m_scrollViewer->SetVerticalOffset(0.0f);
@@ -190,30 +194,40 @@ auto FileDialogForm::BuildUI() -> void {
     bottomRow1->SetSpacing(8.0f);
     bottomRow1->SetVerticalAlignment(layout::VerticalAlignment::Center);
 
-    auto nameLabel = std::make_shared<controls::TextBlock>("檔案名稱:");
+    auto nameLabel = std::make_shared<controls::TextBlock>(
+        m_mode == FileDialogFormMode::SelectFolder ? "目標資料夾:" : "檔案名稱:"
+    );
     nameLabel->SetForeground(colors.textPrimary);
     nameLabel->SetWidth(80.0f);
     nameLabel->SetVerticalAlignment(layout::VerticalAlignment::Center);
     bottomRow1->AddChild(nameLabel);
 
-    m_fileNameBox = std::make_shared<controls::TextBox>("請輸入或選取檔案名稱");
-    m_fileNameBox->SetText(m_selectedFileName);
-    m_fileNameBox->SetWidth(380.0f);
+    m_fileNameBox = std::make_shared<controls::TextBox>(
+        m_mode == FileDialogFormMode::SelectFolder ? "請輸入或選取目標資料夾路徑" : "請輸入或選取檔案名稱"
+    );
+    m_fileNameBox->SetText(
+        m_mode == FileDialogFormMode::SelectFolder && m_selectedFileName.empty()
+            ? m_currentDir.string()
+            : m_selectedFileName
+    );
+    m_fileNameBox->SetWidth(m_mode == FileDialogFormMode::SelectFolder ? 598.0f : 380.0f);
     m_fileNameBox->SetHeight(30.0f);
     bottomRow1->AddChild(m_fileNameBox);
 
-    const std::string filterLabel = m_filterItems.empty() ? "*.*" : m_filterItems[m_currentFilterIndex].description;
-    m_filterButton = std::make_shared<controls::Button>(filterLabel);
-    m_filterButton->SetWidth(210.0f);
-    m_filterButton->SetHeight(30.0f);
-    m_filterButton->OnClick([this]() -> void {
-        if (!m_filterItems.empty()) {
-            m_currentFilterIndex = (m_currentFilterIndex + 1) % m_filterItems.size();
-            m_filterButton->SetContent(m_filterItems[m_currentFilterIndex].description);
-            RefreshDirectory();
-        }
-    });
-    bottomRow1->AddChild(m_filterButton);
+    if (m_mode != FileDialogFormMode::SelectFolder) {
+        const std::string filterLabel = m_filterItems.empty() ? "*.*" : m_filterItems[m_currentFilterIndex].description;
+        m_filterButton = std::make_shared<controls::Button>(filterLabel);
+        m_filterButton->SetWidth(210.0f);
+        m_filterButton->SetHeight(30.0f);
+        m_filterButton->OnClick([this]() -> void {
+            if (!m_filterItems.empty()) {
+                m_currentFilterIndex = (m_currentFilterIndex + 1) % m_filterItems.size();
+                m_filterButton->SetContent(m_filterItems[m_currentFilterIndex].description);
+                RefreshDirectory();
+            }
+        });
+        bottomRow1->AddChild(m_filterButton);
+    }
 
     mainStack->AddChild(bottomRow1);
 
@@ -222,7 +236,8 @@ auto FileDialogForm::BuildUI() -> void {
     bottomRow2->SetSpacing(12.0f);
     bottomRow2->SetHorizontalAlignment(layout::HorizontalAlignment::Right);
 
-    const std::string actionText = (m_mode == FileDialogFormMode::Open) ? "開啟" : "儲存";
+    const std::string actionText = (m_mode == FileDialogFormMode::Open) ? "開啟"
+        : (m_mode == FileDialogFormMode::Save) ? "儲存" : "選擇資料夾";
     m_actionButton = std::make_shared<controls::Button>(actionText);
     m_actionButton->SetWidth(100.0f);
     m_actionButton->SetHeight(34.0f);
@@ -274,7 +289,7 @@ auto FileDialogForm::PopulateDirectoryItems() -> void {
                 const bool isDir = entry.is_directory(statusEc);
                 if (!statusEc && isDir) {
                     dirs.push_back(entry);
-                } else {
+                } else if (m_mode != FileDialogFormMode::SelectFolder) {
                     statusEc.clear();
                     const bool isFile = entry.is_regular_file(statusEc);
                     if (!statusEc && isFile) {
@@ -335,6 +350,28 @@ auto FileDialogForm::PopulateDirectoryItems() -> void {
 
 auto FileDialogForm::OnConfirmAction() -> void {
     const std::string text(m_fileNameBox ? m_fileNameBox->GetText() : "");
+    std::error_code ec;
+
+    if (m_mode == FileDialogFormMode::SelectFolder) {
+        compat::filesystem::path target = text.empty() ? m_currentDir : compat::filesystem::path(text);
+        if (!target.is_absolute()) {
+            target = m_currentDir / target;
+        }
+        if (m_checkPathExists && !compat::filesystem::is_directory(target, ec)) {
+            MessageBox::ShowWithMode(DialogBackendMode::BuiltIn, nullptr,
+                                     "指定的資料夾不存在，請確認路徑。",
+                                     "選取失敗",
+                                     MessageBoxButtons::OK,
+                                     MessageBoxIcon::Warning);
+            return;
+        }
+        m_selectedFileName = target.string();
+        m_selectedFileNames = { m_selectedFileName };
+        SetDialogResult(app::DialogResult::OK);
+        Close();
+        return;
+    }
+
     if (text.empty()) {
         return;
     }
@@ -343,8 +380,6 @@ auto FileDialogForm::OnConfirmAction() -> void {
     if (!target.is_absolute()) {
         target = m_currentDir / target;
     }
-
-    std::error_code ec;
 
     // Navigate into the path if the user entered a directory / 若使用者輸入的是資料夾路徑，則切換目錄
     if (compat::filesystem::is_directory(target, ec)) {

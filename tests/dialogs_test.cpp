@@ -11,6 +11,7 @@
 #include "ui/dialogs/DialogCommon.hpp"
 #include "ui/dialogs/FileDialog.hpp"
 #include "ui/dialogs/FileDialogForm.hpp"
+#include "ui/dialogs/FolderBrowserDialog.hpp"
 #include "ui/dialogs/MessageBox.hpp"
 #include "ui/dialogs/MessageBoxForm.hpp"
 #include "ui/dialogs/OpenFileDialog.hpp"
@@ -472,6 +473,60 @@ static auto TestFolderNavigationAndClickSafety() -> void {
     compat::println(" -> 通過: 資料夾切換與 Button 於 Click 中安全解構無 UAF。");
 }
 
+/// <summary>
+/// Verifies FolderBrowserDialog properties and FileDialogForm SelectFolder mode.
+/// 測試 FolderBrowserDialog 屬性與 FileDialogForm SelectFolder 模式。
+/// </summary>
+static auto TestFolderBrowserDialogAndSelectFolderMode() -> void {
+    namespace app = cppui::app;
+    namespace dialogs = cppui::dialogs;
+    compat::println("[Test] 測試 FolderBrowserDialog 與 FileDialogForm SelectFolder 模式...");
+
+    dialogs::FolderBrowserDialog fbd;
+    fbd.SetTitle("選擇匯出資料夾");
+    fbd.SetInitialDirectory("C:\\Temp");
+    fbd.SetSelectedPath("C:\\Temp\\Out");
+    fbd.SetCheckPathExists(false);
+    fbd.SetBackendMode(dialogs::DialogBackendMode::BuiltIn);
+
+    assert(fbd.GetTitle() == "選擇匯出資料夾");
+    assert(fbd.GetInitialDirectory() == "C:\\Temp");
+    assert(fbd.GetSelectedPath() == "C:\\Temp\\Out");
+    assert(fbd.GetCheckPathExists() == false);
+    assert(fbd.GetBackendMode() == dialogs::DialogBackendMode::BuiltIn);
+
+    fbd.Reset();
+    assert(fbd.GetTitle().empty());
+    assert(fbd.GetSelectedPath().empty());
+    assert(fbd.GetCheckPathExists() == true);
+
+    const compat::filesystem::path tempDir = compat::filesystem::temp_directory_path() / "cppui_select_folder_test";
+    const compat::filesystem::path subDir = tempDir / "export_target";
+    std::error_code ec;
+    compat::filesystem::create_directories(subDir, ec);
+
+    dialogs::FileDialogForm folderForm(
+        dialogs::FileDialogFormMode::SelectFolder,
+        "選擇匯出目標",
+        tempDir.string(),
+        subDir.string(),
+        "",
+        1U,
+        "",
+        false,
+        false,
+        false,
+        true
+    );
+
+    [[maybe_unused]] const auto res = folderForm.SimulateConfirm(subDir.string());
+    assert(res == app::DialogResult::OK);
+    assert(folderForm.GetSelectedFileName() == subDir.string());
+
+    compat::filesystem::remove_all(tempDir, ec);
+    compat::println(" -> 通過: FolderBrowserDialog 與 SelectFolder 模式驗證成功。");
+}
+
 } // anonymous namespace
 
 int main() {
@@ -492,6 +547,7 @@ int main() {
     TestMessageBoxFormBuiltIn();
     TestFileDialogFormBuiltIn();
     TestFolderNavigationAndClickSafety();
+    TestFolderBrowserDialogAndSelectFolderMode();
 
     compat::println("=================================================");
     compat::println("所有對話框系統單元測試均成功通過 (100% Passed)！");

@@ -109,6 +109,23 @@ public:
         bool overwritePrompt,
         bool checkPathExists,
         std::string& outSelectedFile) -> app::DialogResult;
+
+    /// <summary>
+    /// Displays the native Windows IFileOpenDialog configured with FOS_PICKFOLDERS.
+    /// 顯示原生 Windows 資料夾選擇對話方塊 (IFileOpenDialog + FOS_PICKFOLDERS)。
+    /// </summary>
+    /// <param name="owner">Optional owner form shared_ptr. / 可選之主控擁有者表單 shared_ptr。</param>
+    /// <param name="title">Dialog title string view. / 對話框標題文字視圖。</param>
+    /// <param name="initialDir">Initial directory string view. / 起始目錄路徑視圖。</param>
+    /// <param name="checkPathExists">Verify selected folder exists. / 是否檢查資料夾必須存在。</param>
+    /// <param name="outSelectedPath">Output selected folder path. / 輸出選取之資料夾路徑。</param>
+    /// <returns>Dialog operation result. / 對話框操作結果。</returns>
+    static auto ShowFolderBrowserDialog(
+        std::shared_ptr<app::Form> owner,
+        compat::string_view title,
+        compat::string_view initialDir,
+        bool checkPathExists,
+        std::string& outSelectedPath) -> app::DialogResult;
 };
 
 } // namespace dialogs

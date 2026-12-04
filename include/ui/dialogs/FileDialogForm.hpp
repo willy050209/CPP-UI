@@ -32,12 +32,13 @@ class Border;
 namespace dialogs {
 
 /// <summary>
-/// Operating mode of FileDialogForm (Open or Save).
-/// 檔案對話框操作類型 (Open 或 Save)。
+/// Operating mode of FileDialogForm (Open, Save, or SelectFolder).
+/// 檔案對話框操作類型 (Open、Save 或 SelectFolder)。
 /// </summary>
 enum class FileDialogFormMode : std::uint8_t {
     Open,
-    Save
+    Save,
+    SelectFolder
 };
 
 /// <summary>
