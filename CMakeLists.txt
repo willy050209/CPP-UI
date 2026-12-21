@@ -45,11 +45,16 @@ else()
 endif()
 
 # -----------------------------------------------------------------------------
+# LLVM 程式碼覆蓋率 (Source-Based Code Coverage - Clang)
+# -----------------------------------------------------------------------------
+option(CPPUI_ENABLE_COVERAGE "Enable LLVM source-based code coverage (Clang)" OFF)
+
+# -----------------------------------------------------------------------------
 # AddressSanitizer + UBSan 記憶體安全檢查
 # 注意：VS 18 Insiders (MSVC 14.52) /fsanitize=address 存在 DLL_PROCESS_DETACH 死結，
-# 因此僅在 Clang 非 Release 工具鏈預設啟用 ASan+UBSan；Release 建置保留完整 LTO 與配置追蹤。
+# 因此僅在 Clang 非 Release 且未啟用覆蓋率的工具鏈預設啟用 ASan+UBSan；Release 建置保留完整 LTO 與配置追蹤。
 # -----------------------------------------------------------------------------
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT CPPUI_ENABLE_COVERAGE)
     set(_CPPUI_ASAN_DEFAULT ON)
 else()
     set(_CPPUI_ASAN_DEFAULT OFF)
@@ -58,11 +63,17 @@ option(CPPUI_ENABLE_ASAN "Enable AddressSanitizer/UBSan (Default ON for non-Rele
 set(ASAN_DLL "" CACHE INTERNAL "AddressSanitizer runtime DLL")
 set(ASAN_DLL_DIR "" CACHE INTERNAL "AddressSanitizer runtime DLL directory")
 
+if(CPPUI_ENABLE_COVERAGE)
+    set(_CPPUI_ASAN_ACTIVE OFF)
+else()
+    set(_CPPUI_ASAN_ACTIVE ${CPPUI_ENABLE_ASAN})
+endif()
+
 # -----------------------------------------------------------------------------
-# 跨編譯單元最佳化 (LTO / Whole Program Optimization) - 僅於非 ASan Release 啟用
+# 跨編譯單元最佳化 (LTO / Whole Program Optimization) - 僅於非 ASan/非覆蓋率 Release 啟用
 # -----------------------------------------------------------------------------
 option(CPPUI_ENABLE_LTO "Enable Link-Time Optimization (MSVC /GL+/LTCG, Clang -flto=thin) for Release builds" ON)
-if(CPPUI_ENABLE_LTO AND NOT CPPUI_ENABLE_ASAN)
+if(CPPUI_ENABLE_LTO AND NOT _CPPUI_ASAN_ACTIVE AND NOT CPPUI_ENABLE_COVERAGE)
     if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         add_compile_options($<$<CONFIG:Release>:/GL>)
         add_link_options($<$<CONFIG:Release>:/LTCG>)
@@ -78,7 +89,7 @@ if(MINGW)
     add_link_options(-static -static-libgcc -static-libstdc++)
 endif()
 
-if(CPPUI_ENABLE_ASAN)
+if(_CPPUI_ASAN_ACTIVE)
     if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         add_compile_options(/fsanitize=address /Z7)
         add_link_options(/INCREMENTAL:NO /DEBUG)
@@ -160,6 +171,34 @@ if(CPPUI_ENABLE_ASAN)
     endif()
 endif()
 
+if(CPPUI_ENABLE_COVERAGE)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        if(MSVC)
+            add_compile_options(/clang:-fprofile-instr-generate /clang:-fcoverage-mapping /Od /Z7)
+            add_link_options(/INCREMENTAL:NO /DEBUG)
+            if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+                set(_CLANG_COV_ARCH "x86_64")
+            else()
+                set(_CLANG_COV_ARCH "i386")
+            endif()
+            execute_process(
+                COMMAND ${CMAKE_CXX_COMPILER} /clang:-print-file-name=clang_rt.profile-${_CLANG_COV_ARCH}.lib
+                OUTPUT_VARIABLE _CLANG_PROFILE_LIB
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+            )
+            if(EXISTS "${_CLANG_PROFILE_LIB}")
+                link_libraries("${_CLANG_PROFILE_LIB}")
+                message(STATUS "LLVM coverage profile runtime linked: ${_CLANG_PROFILE_LIB}")
+            endif()
+        else()
+            add_compile_options(-fprofile-instr-generate -fcoverage-mapping -O0 -g)
+            add_link_options(-fprofile-instr-generate)
+        endif()
+    else()
+        message(WARNING "CPPUI_ENABLE_COVERAGE is currently supported only with Clang toolchains.")
+    endif()
+endif()
+
 # -----------------------------------------------------------------------------
 # 相依函式庫：CPP-Compat (向下相容層)
 # -----------------------------------------------------------------------------
@@ -175,6 +214,20 @@ FetchContent_Declare(
     GIT_TAG        master
 )
 FetchContent_MakeAvailable(compat)
+
+# 防止 CPP-Compat 傳入之 -Wall/-Wextra 在 clang-cl 上被解析為 -Weverything，並將外部相容標頭標記為 SYSTEM
+if(TARGET compat)
+    if(MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        set_target_properties(compat PROPERTIES
+            INTERFACE_COMPILE_OPTIONS ""
+        )
+    endif()
+    if(DEFINED compat_SOURCE_DIR AND EXISTS "${compat_SOURCE_DIR}/include")
+        set_property(TARGET compat APPEND PROPERTY
+            INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${compat_SOURCE_DIR}/include>"
+        )
+    endif()
+endif()
 
 # -----------------------------------------------------------------------------
 # 核心公共標頭檔介面 (Interface Library)

@@ -60,6 +60,31 @@
         "lhs": "${hostSystemName}",
         "rhs": "Windows"
       }
+    },
+    {
+      "name": "clang-coverage",
+      "displayName": "LLVM Clang Coverage (C++23, Line & Branch)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/clang-coverage",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang.exe",
+        "CMAKE_CXX_COMPILER": "clang++.exe",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_STANDARD": "23",
+        "CPPUI_ENABLE_COVERAGE": "ON",
+        "CPPUI_ENABLE_ASAN": "OFF",
+        "CPPUI_ENABLE_LTO": "OFF",
+        "CPPUI_BUILD_EXAMPLES": "OFF",
+        "CPPUI_BUILD_DESIGNER_TOOL": "OFF"
+      },
+      "environment": {
+        "PATH": "C:\\Program Files\\LLVM\\bin;$penv{PATH}"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
     }
   ],
   "buildPresets": [
@@ -74,6 +99,10 @@
     {
       "name": "clang-asan",
       "configurePreset": "clang-asan"
+    },
+    {
+      "name": "clang-coverage",
+      "configurePreset": "clang-coverage"
     }
   ],
   "testPresets": [
@@ -93,6 +122,14 @@
       "output": { "outputOnFailure": true },
       "environment": {
         "PATH": "C:\\Program Files\\LLVM\\lib\\clang\\23\\lib\\windows;C:\\Program Files\\LLVM\\bin;$penv{PATH}"
+      }
+    },
+    {
+      "name": "clang-coverage",
+      "configurePreset": "clang-coverage",
+      "output": { "outputOnFailure": true },
+      "environment": {
+        "PATH": "C:\\Program Files\\LLVM\\bin;$penv{PATH}"
       }
     }
   ]
