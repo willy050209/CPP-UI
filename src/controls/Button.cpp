@@ -208,6 +208,13 @@ auto Button::SetCommand(std::shared_ptr<mvvm::ICommand> command) -> void {
 }
 
 auto Button::RaiseClick() -> void {
+    // Pin lifetime across click callbacks in case handlers detach or destroy this button
+    // 在點擊回呼期間鎖定實例生命週期，避免事件回呼移除或釋放按鈕
+    std::shared_ptr<Button> self;
+    try {
+        self = std::dynamic_pointer_cast<Button>(shared_from_this());
+    } catch (...) {}
+
     ClickEventArgs args(this);
     RaiseEvent(args);
     if (m_command && m_command->CanExecute()) {

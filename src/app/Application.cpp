@@ -83,7 +83,7 @@ static auto RunInternal(std::shared_ptr<Form> mainForm) -> std::int32_t {
         // Poll events on a snapshot to tolerate mutations during callbacks / 使用表單清單快照輪詢事件，避免回呼期間修改清單
         auto currentForms = s_openForms;
         for (auto& f : currentForms) {
-            if (f && !f->IsDisposed()) {
+            if (!f->IsDisposed()) {
                 if (const auto win = f->GetPlatformWindow()) {
                     if (!win->IsClosed()) {
                         win->PollEvents();
@@ -98,10 +98,9 @@ static auto RunInternal(std::shared_ptr<Form> mainForm) -> std::int32_t {
             break;
         }
 
-        for (const auto& idleHandler : s_idleHandlers) {
-            if (idleHandler) {
-                idleHandler();
-            }
+        const auto idleHandlers = s_idleHandlers;
+        for (const auto& idleHandler : idleHandlers) {
+            idleHandler();
         }
 
         // Wait for next window event on main form or first available open form / 於主表單或任一開啟表單等待下次視窗事件
@@ -110,7 +109,7 @@ static auto RunInternal(std::shared_ptr<Form> mainForm) -> std::int32_t {
         } else if (!s_openForms.empty()) {
             bool waited = false;
             for (auto& f : s_openForms) {
-                if (f && !f->IsDisposed() && f->GetPlatformWindow() && !f->GetPlatformWindow()->IsClosed()) {
+                if (!f->IsDisposed() && f->GetPlatformWindow() && !f->GetPlatformWindow()->IsClosed()) {
                     f->GetPlatformWindow()->WaitEvents(16);
                     waited = true;
                     break;
@@ -159,7 +158,7 @@ auto Application::Exit() -> void {
     // Close all open forms on a snapshot / 依快照關閉所有已開啟之表單
     auto formsCopy = s_openForms;
     for (auto& f : formsCopy) {
-        if (f && !f->IsDisposed()) {
+        if (!f->IsDisposed()) {
             f->Close();
         }
     }
@@ -169,9 +168,7 @@ auto Application::Exit() -> void {
     const auto exitHandlers = std::move(s_exitHandlers);
     s_exitHandlers.clear();
     for (const auto& handler : exitHandlers) {
-        if (handler) {
-            handler();
-        }
+        handler();
     }
     s_idleHandlers.clear();
     s_dispatcher.Clear();
@@ -194,10 +191,9 @@ auto Application::DoEvents() -> void {
         }
     }
     s_dispatcher.DrainTasks();
-    for (const auto& idleHandler : s_idleHandlers) {
-        if (idleHandler) {
-            idleHandler();
-        }
+    const auto idleHandlers = s_idleHandlers;
+    for (const auto& idleHandler : idleHandlers) {
+        idleHandler();
     }
 }
 
@@ -360,7 +356,7 @@ auto Application::GetDispatcher() noexcept -> Dispatcher& {
 
 auto Application::WakeUpUIThread() -> void {
     for (auto& f : s_openForms) {
-        if (f && !f->IsDisposed() && f->GetPlatformWindow() && !f->GetPlatformWindow()->IsClosed()) {
+        if (!f->IsDisposed() && f->GetPlatformWindow() && !f->GetPlatformWindow()->IsClosed()) {
             f->GetPlatformWindow()->WakeUp();
             return;
         }

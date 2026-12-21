@@ -32,6 +32,17 @@ constexpr float PI = 3.14159265358979323846f;
 constexpr float KAPPA = 0.5522847498307933984f;
 
 /// <summary>
+/// Advances a SlotMap generation counter while skipping the reserved sentinel value 0.
+/// 遞增 SlotMap 世代計數器並無分支跳過保留值 0。
+/// </summary>
+/// <param name="current">Current generation counter. / 當前世代計數器。</param>
+/// <returns>Next non-zero generation counter. / 下一個非零世代計數器。</returns>
+COMPAT_NODISCARD static auto NextGeneration(const std::uint32_t current) noexcept -> std::uint32_t {
+    const std::uint32_t next = current + 1U;
+    return next | static_cast<std::uint32_t>(next == 0U);
+}
+
+/// <summary>
 /// Computes squared shortest distance from point p to line segment [a, b].
 /// 計算點 p 至線段 [a, b] 之最短平方距離。
 /// </summary>
@@ -226,19 +237,6 @@ struct PathSlot final {
     FillMode                     fillMode{ FillMode::Alternate };
     bool                         isFigureOpen{ false };
 
-    // Cached bounds and flattened polyline to eliminate per-frame allocations
-    // 快取外接矩形與平整化折線以消除每幀配置
-    core::Rect                   cachedBounds{};
-    bool                         boundsDirty{ true };
-    std::vector<core::Point>     cachedFlatPoints;
-    float                        cachedFlatness{ -1.0f };
-    bool                         flatDirty{ true };
-
-    auto MarkDirty() noexcept -> void {
-        boundsDirty = true;
-        flatDirty = true;
-    }
-
     auto AppendBezier(
         const core::Point p1,
         const core::Point c1,
@@ -256,7 +254,6 @@ struct PathSlot final {
         points.push_back(p2);
         types.push_back(static_cast<std::uint8_t>(PathPointType::Bezier));
         isFigureOpen = true;
-        MarkDirty();
     }
 
     auto AppendPolygon(const compat::span<const core::Point> polyPoints) -> void {
@@ -275,7 +272,6 @@ struct PathSlot final {
             static_cast<std::uint8_t>(PathPointType::CloseSubpath)
         );
         isFigureOpen = false;
-        MarkDirty();
     }
 };
 
@@ -357,9 +353,7 @@ auto GraphicsResourcePool::CreateGradient(const LinearGradientDesc& desc) -> std
     }
 
     GradientSlot& slot = m_impl->gradientSlots[idx];
-    if (slot.generation == 0) {
-        slot.generation = 1;
-    }
+    slot.generation |= static_cast<std::uint32_t>(slot.generation == 0U);
     slot.active = true;
     slot.desc = desc;
     return ResourceHandle::Pack(idx, slot.generation).raw;
@@ -413,10 +407,7 @@ auto GraphicsResourcePool::ReleaseGradient(const std::uint64_t handle) noexcept 
     GradientSlot& slot = m_impl->gradientSlots[idx];
     if (slot.active && slot.generation == h.GetGeneration()) {
         slot.active = false;
-        ++slot.generation;
-        if (slot.generation == 0) {
-            slot.generation = 1;
-        }
+        slot.generation = NextGeneration(slot.generation);
         m_impl->gradientFreeList.push_back(idx);
     }
 }
@@ -440,9 +431,7 @@ auto GraphicsResourcePool::CreateTexture(std::shared_ptr<Bitmap> image) -> std::
     }
 
     TextureSlot& slot = m_impl->textureSlots[idx];
-    if (slot.generation == 0) {
-        slot.generation = 1;
-    }
+    slot.generation |= static_cast<std::uint32_t>(slot.generation == 0U);
     slot.active = true;
     slot.image = std::move(image);
     return ResourceHandle::Pack(idx, slot.generation).raw;
@@ -479,10 +468,7 @@ auto GraphicsResourcePool::ReleaseTexture(const std::uint64_t handle) noexcept -
     if (slot.active && slot.generation == h.GetGeneration()) {
         slot.active = false;
         slot.image.reset();
-        ++slot.generation;
-        if (slot.generation == 0) {
-            slot.generation = 1;
-        }
+        slot.generation = NextGeneration(slot.generation);
         m_impl->textureFreeList.push_back(idx);
     }
 }
@@ -504,17 +490,12 @@ auto GraphicsResourcePool::CreatePath(const FillMode fillMode) -> std::uint64_t 
 
     PathSlot& slot = m_impl->pathSlots[idx];
     const std::unique_lock<compat::shared_mutex> slotLock(slot.mutex);
-    if (slot.generation == 0) {
-        slot.generation = 1;
-    }
+    slot.generation |= static_cast<std::uint32_t>(slot.generation == 0U);
     slot.active = true;
     slot.points.clear();
     slot.types.clear();
     slot.fillMode = fillMode;
     slot.isFigureOpen = false;
-    slot.cachedFlatPoints.clear();
-    slot.cachedFlatness = -1.0f;
-    slot.MarkDirty();
     return ResourceHandle::Pack(idx, slot.generation).raw;
 }
 
@@ -535,29 +516,31 @@ auto GraphicsResourcePool::ClonePath(const std::uint64_t handle) -> std::uint64_
     FillMode modeCopy = FillMode::Alternate;
     bool openCopy = false;
 
+    bool found = false;
     {
         const compat::shared_lock<compat::shared_mutex> tableLock(m_impl->pathMutex);
         const PathSlot* const src = m_impl->FindPathSlot(handle);
-        if (!src) {
-            return CreatePath(FillMode::Alternate);
+        if (src) {
+            const compat::shared_lock<compat::shared_mutex> srcLock(src->mutex);
+            pointsCopy = src->points;
+            typesCopy = src->types;
+            modeCopy = src->fillMode;
+            openCopy = src->isFigureOpen;
+            found = true;
         }
-        const compat::shared_lock<compat::shared_mutex> srcLock(src->mutex);
-        pointsCopy = src->points;
-        typesCopy = src->types;
-        modeCopy = src->fillMode;
-        openCopy = src->isFigureOpen;
+    }
+
+    if (!found) {
+        return CreatePath(FillMode::Alternate);
     }
 
     const std::uint64_t newHandle = CreatePath(modeCopy);
     const compat::shared_lock<compat::shared_mutex> tableLock(m_impl->pathMutex);
     PathSlot* const dst = m_impl->FindPathSlot(newHandle);
-    if (dst) {
-        const std::unique_lock<compat::shared_mutex> dstLock(dst->mutex);
-        dst->points = std::move(pointsCopy);
-        dst->types = std::move(typesCopy);
-        dst->isFigureOpen = openCopy;
-        dst->MarkDirty();
-    }
+    const std::unique_lock<compat::shared_mutex> dstLock(dst->mutex);
+    dst->points = std::move(pointsCopy);
+    dst->types = std::move(typesCopy);
+    dst->isFigureOpen = openCopy;
     return newHandle;
 }
 
@@ -577,13 +560,8 @@ auto GraphicsResourcePool::ReleasePath(const std::uint64_t handle) noexcept -> v
         slot.active = false;
         slot.points.clear();
         slot.types.clear();
-        slot.cachedFlatPoints.clear();
         slot.isFigureOpen = false;
-        slot.MarkDirty();
-        ++slot.generation;
-        if (slot.generation == 0) {
-            slot.generation = 1;
-        }
+        slot.generation = NextGeneration(slot.generation);
         m_impl->pathFreeList.push_back(idx);
     }
 }
@@ -602,7 +580,6 @@ auto GraphicsResourcePool::PathAddLine(const std::uint64_t handle, const core::P
     slot->points.push_back(p2);
     slot->types.push_back(static_cast<std::uint8_t>(PathPointType::Line));
     slot->isFigureOpen = true;
-    slot->MarkDirty();
 }
 
 auto GraphicsResourcePool::PathAddLines(const std::uint64_t handle, const compat::span<const core::Point> points) -> void {
@@ -624,7 +601,6 @@ auto GraphicsResourcePool::PathAddLines(const std::uint64_t handle, const compat
         slot->types.push_back(static_cast<std::uint8_t>(PathPointType::Line));
     }
     slot->isFigureOpen = true;
-    slot->MarkDirty();
 }
 
 auto GraphicsResourcePool::PathAddRectangle(const std::uint64_t handle, const core::Rect& rect) -> void {
@@ -649,7 +625,6 @@ auto GraphicsResourcePool::PathAddRectangle(const std::uint64_t handle, const co
         static_cast<std::uint8_t>(PathPointType::CloseSubpath)
     );
     slot->isFigureOpen = false;
-    slot->MarkDirty();
 }
 
 auto GraphicsResourcePool::PathAddRoundedRectangle(
@@ -720,7 +695,6 @@ auto GraphicsResourcePool::PathAddRoundedRectangle(
         static_cast<std::uint8_t>(PathPointType::CloseSubpath)
     );
     slot->isFigureOpen = false;
-    slot->MarkDirty();
 }
 
 auto GraphicsResourcePool::PathAddEllipse(const std::uint64_t handle, const core::Rect& rect) -> void {
@@ -775,7 +749,6 @@ auto GraphicsResourcePool::PathAddEllipse(const std::uint64_t handle, const core
         static_cast<std::uint8_t>(PathPointType::CloseSubpath)
     );
     slot->isFigureOpen = false;
-    slot->MarkDirty();
 }
 
 auto GraphicsResourcePool::PathAddArc(
@@ -834,7 +807,6 @@ auto GraphicsResourcePool::PathAddArc(
         currentAngle += segSweep;
     }
     slot->isFigureOpen = true;
-    slot->MarkDirty();
 }
 
 auto GraphicsResourcePool::PathAddBezier(
@@ -928,7 +900,6 @@ auto GraphicsResourcePool::PathAddPath(
             dst->types.push_back(type);
         }
         dst->isFigureOpen = wasOpen;
-        dst->MarkDirty();
         return;
     }
 
@@ -949,7 +920,6 @@ auto GraphicsResourcePool::PathAddPath(
         dst->types.push_back(type);
     }
     dst->isFigureOpen = src->isFigureOpen;
-    dst->MarkDirty();
 }
 
 auto GraphicsResourcePool::PathCloseFigure(const std::uint64_t handle) -> void {
@@ -962,7 +932,6 @@ auto GraphicsResourcePool::PathCloseFigure(const std::uint64_t handle) -> void {
     if (!slot->types.empty()) {
         slot->types.back() |= static_cast<std::uint8_t>(PathPointType::CloseSubpath);
         slot->isFigureOpen = false;
-        slot->flatDirty = true;
     }
 }
 
@@ -981,7 +950,6 @@ auto GraphicsResourcePool::PathCloseAllFigures(const std::uint64_t handle) -> vo
         }
     }
     slot->isFigureOpen = false;
-    slot->flatDirty = true;
 }
 
 auto GraphicsResourcePool::PathStartFigure(const std::uint64_t handle) -> void {
@@ -1003,9 +971,7 @@ auto GraphicsResourcePool::PathReset(const std::uint64_t handle) -> void {
     const std::unique_lock<compat::shared_mutex> slotLock(slot->mutex);
     slot->points.clear();
     slot->types.clear();
-    slot->cachedFlatPoints.clear();
     slot->isFigureOpen = false;
-    slot->MarkDirty();
 }
 
 auto GraphicsResourcePool::PathGetFillMode(const std::uint64_t handle) const noexcept -> FillMode {
@@ -1035,9 +1001,6 @@ auto GraphicsResourcePool::PathGetBounds(const std::uint64_t handle) const noexc
         return core::Rect(0.0f, 0.0f, 0.0f, 0.0f);
     }
     const compat::shared_lock<compat::shared_mutex> slotLock(slot->mutex);
-    if (!slot->boundsDirty) {
-        return slot->cachedBounds;
-    }
     return ComputeBoundsFromPoints(slot->points);
 }
 
@@ -1089,10 +1052,6 @@ auto GraphicsResourcePool::PathFlattenInto(
         return;
     }
     const compat::shared_lock<compat::shared_mutex> slotLock(slot->mutex);
-    if (!slot->flatDirty && slot->cachedFlatness == flatness) {
-        outPoints.assign(slot->cachedFlatPoints.begin(), slot->cachedFlatPoints.end());
-        return;
-    }
     FlattenRawPath(slot->points, slot->types, flatness, outPoints);
 }
 
@@ -1103,9 +1062,6 @@ auto GraphicsResourcePool::PathIsVisible(const std::uint64_t handle, const core:
         return false;
     }
     const compat::shared_lock<compat::shared_mutex> slotLock(slot->mutex);
-    if (!slot->flatDirty && slot->cachedFlatness == 0.5f) {
-        return RayCastInside(slot->cachedFlatPoints, pt);
-    }
     std::vector<core::Point> flat;
     FlattenRawPath(slot->points, slot->types, 0.5f, flat);
     return RayCastInside(flat, pt);
@@ -1122,9 +1078,6 @@ auto GraphicsResourcePool::PathIsOutlineVisible(
         return false;
     }
     const compat::shared_lock<compat::shared_mutex> slotLock(slot->mutex);
-    if (!slot->flatDirty && slot->cachedFlatness == 0.5f) {
-        return HitTestOutline(slot->cachedFlatPoints, pt, penWidth);
-    }
     std::vector<core::Point> flat;
     FlattenRawPath(slot->points, slot->types, 0.5f, flat);
     return HitTestOutline(flat, pt, penWidth);
@@ -1151,7 +1104,6 @@ auto GraphicsResourcePool::PathTransform(
         pt.x = nx;
         pt.y = ny;
     }
-    slot->MarkDirty();
 }
 
 auto GraphicsResourcePool::GetActiveResourceCount() const noexcept -> std::size_t {

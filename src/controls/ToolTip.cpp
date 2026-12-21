@@ -93,9 +93,13 @@ auto ToolTipService::SetToolTip(core::UIElement* const element, std::shared_ptr<
     element->OnPointerExited([element](input::PointerEventArgs&) -> void {
         HideToolTip(element);
     });
-    element->OnPointerPressed([element](input::PointerEventArgs&) -> void {
-        HideToolTip(element);
-    });
+    element->AddHandler(
+        input::StandardEvents::PointerPressed,
+        [element](input::RoutedEventArgs&) -> void {
+            HideToolTip(element);
+        },
+        true
+    );
 }
 
 auto ToolTipService::GetToolTip(core::UIElement* const element) -> std::shared_ptr<ToolTip> {

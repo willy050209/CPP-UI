@@ -220,9 +220,7 @@ auto AddChildrenTailRec(
     if (idx >= node.GetChildCount()) {
         return;
     }
-    if (auto child = LiveFormRunner::CreateWidget(*node.GetChild(idx), eventCallback)) {
-        panel->AddChild(std::move(child));
-    }
+    panel->AddChild(LiveFormRunner::CreateWidget(*node.GetChild(idx), eventCallback));
     AddChildrenTailRec(node, panel, eventCallback, idx + 1);
 }
 
@@ -289,9 +287,7 @@ auto LiveFormRunner::CreateWidget(
                 if (p->Is<core::Thickness>()) border->SetPadding(p->Get<core::Thickness>().value());
             }
             if (node.GetChildCount() > 0) {
-                if (const auto child = CreateWidget(*node.GetChild(0), eventCallback)) {
-                    border->SetChild(child);
-                }
+                border->SetChild(CreateWidget(*node.GetChild(0), eventCallback));
             }
             element = border;
             break;
@@ -315,7 +311,10 @@ auto LiveFormRunner::CreateWidget(
             if (const auto p = node.GetProperty("Text")) {
                 if (p->Is<std::string>()) text = p->Get<std::string>().value();
             }
-            auto tb = std::make_shared<controls::TextBox>(text);
+            auto tb = std::make_shared<controls::TextBox>();
+            if (!text.empty()) {
+                tb->SetText(text);
+            }
             if (const auto p = node.GetProperty("Placeholder")) {
                 if (p->Is<std::string>()) tb->SetPlaceholder(p->Get<std::string>().value());
             }
@@ -437,9 +436,7 @@ auto LiveFormRunner::CreateWidget(
         case NodeType::ScrollViewer: {
             auto sv = std::make_shared<controls::ScrollViewer>();
             if (node.GetChildCount() > 0) {
-                if (const auto child = CreateWidget(*node.GetChild(0), eventCallback)) {
-                    sv->SetContent(child);
-                }
+                sv->SetContent(CreateWidget(*node.GetChild(0), eventCallback));
             }
             element = sv;
             break;
@@ -452,9 +449,7 @@ auto LiveFormRunner::CreateWidget(
         default: {
             auto cc = std::make_shared<controls::ContentControl>();
             if (node.GetChildCount() > 0) {
-                if (const auto child = CreateWidget(*node.GetChild(0), eventCallback)) {
-                    cc->SetContent(child);
-                }
+                cc->SetContent(CreateWidget(*node.GetChild(0), eventCallback));
             }
             element = cc;
             break;
@@ -491,9 +486,7 @@ auto LiveFormRunner::CreateForm(
     }
 
     if (const auto* const rootNode = doc.GetRoot()) {
-        if (const auto rootElement = CreateWidget(*rootNode, std::move(eventCallback))) {
-            form->SetContent(rootElement);
-        }
+        form->SetContent(CreateWidget(*rootNode, std::move(eventCallback)));
         if (const auto p = rootNode->GetProperty("Background")) {
             form->SetBackground(ParseColorHelper(*p));
         }
