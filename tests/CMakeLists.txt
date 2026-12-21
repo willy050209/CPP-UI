@@ -192,6 +192,23 @@ add_executable(usability_integration_test usability_integration_test.cpp)
 target_link_libraries(usability_integration_test PRIVATE cppui_core)
 add_test(NAME UsabilityIntegrationTest COMMAND usability_integration_test)
 
+# 覆蓋率補強單元測試 (Controls / Graphics & Text / Platform & App)
+add_executable(controls_coverage_test controls_coverage_test.cpp)
+target_link_libraries(controls_coverage_test PRIVATE cppui_core)
+add_test(NAME ControlsCoverageTest COMMAND controls_coverage_test)
+
+add_executable(graphics_text_coverage_test graphics_text_coverage_test.cpp)
+target_link_libraries(graphics_text_coverage_test PRIVATE cppui_core)
+add_test(NAME GraphicsTextCoverageTest COMMAND graphics_text_coverage_test)
+
+add_executable(platform_app_coverage_test platform_app_coverage_test.cpp)
+target_link_libraries(platform_app_coverage_test PRIVATE cppui_core)
+add_test(NAME PlatformAppCoverageTest COMMAND platform_app_coverage_test)
+
+add_executable(dialogs_coverage_test dialogs_coverage_test.cpp)
+target_link_libraries(dialogs_coverage_test PRIVATE cppui_core)
+add_test(NAME DialogsCoverageTest COMMAND dialogs_coverage_test)
+
 # -----------------------------------------------------------------------------
 # CPPUI Visual Form Designer 核心領域模型單元測試套件
 # -----------------------------------------------------------------------------
@@ -227,6 +244,14 @@ if(CPPUI_BUILD_DESIGNER)
     add_executable(designer_e2e_integration_test designer_e2e_integration_test.cpp)
     target_link_libraries(designer_e2e_integration_test PRIVATE cppui_designer_core cppui_core)
     add_test(NAME DesignerE2eIntegrationTest COMMAND designer_e2e_integration_test)
+
+    add_executable(designer_core_coverage_test designer_core_coverage_test.cpp)
+    target_link_libraries(designer_core_coverage_test PRIVATE cppui_designer_core cppui_core)
+    add_test(NAME DesignerCoreCoverageTest COMMAND designer_core_coverage_test)
+
+    add_executable(designer_ui_coverage_test designer_ui_coverage_test.cpp)
+    target_link_libraries(designer_ui_coverage_test PRIVATE cppui_designer_core cppui_core)
+    add_test(NAME DesignerUiCoverageTest COMMAND designer_ui_coverage_test)
 endif()
 
 # -----------------------------------------------------------------------------
@@ -251,6 +276,7 @@ if(ASAN_DLL_DIR)
         ThemeTest ImageProcessingTest DialogsTest TimerTest ImeTest PopupTest
         ClipboardTest VirtualizationTest TreeViewTest DataGridTest DiagnosticsTest
         KeyTest AutoSizeTest SecuritySafetyTest ReliabilityStabilityTest UsabilityIntegrationTest
+        ControlsCoverageTest GraphicsTextCoverageTest PlatformAppCoverageTest DialogsCoverageTest
     )
     if(CPPUI_HAS_X11)
         list(APPEND CPPUI_ALL_TESTS PalX11Test)
@@ -260,7 +286,7 @@ if(ASAN_DLL_DIR)
             DesignerAstModelTest DesignerPropertySignalTest
             DesignerCommandUndoTest DesignerSerializationTest
             DesignerCodegenTest DesignerSurfaceTest DesignerInspectorTest
-            DesignerE2eIntegrationTest
+            DesignerE2eIntegrationTest DesignerCoreCoverageTest DesignerUiCoverageTest
         )
     endif()
     set_tests_properties(${CPPUI_ALL_TESTS} PROPERTIES
