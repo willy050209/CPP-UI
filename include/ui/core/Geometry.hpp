@@ -482,9 +482,6 @@ struct Color {
         const float minVal = std::min({rf, gf, bf});
         const float maxVal = std::max({rf, gf, bf});
         const float delta = maxVal - minVal;
-        if (delta <= 0.0f) {
-            return 0.0f;
-        }
 
         const float rawHue = (rf == maxVal)
             ? (gf - bf) / delta
@@ -508,9 +505,6 @@ struct Color {
         const float minVal = std::min({rf, gf, bf});
         const float maxVal = std::max({rf, gf, bf});
         const float delta = maxVal - minVal;
-        if (delta <= 0.0f) {
-            return 0.0f;
-        }
 
         const float lightness = (minVal + maxVal) / 2.0f;
         if (lightness <= 0.5f) {

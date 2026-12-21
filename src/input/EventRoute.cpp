@@ -55,14 +55,12 @@ auto EventRoute::Dispatch(
         }
     }
 
-    // 2. Bubbling phase (Target -> Root)
-    // 2. 冒泡階段 (Bubbling: Target -> Root)
-    if (!args.IsHandled()) {
-        args.SetRoutedEvent(bubbleEvent);
-        for (const auto& node : m_branch) {
-            if (node.token.IsAlive() && node.element) {
-                node.element->RaiseEventInternal(bubbleEvent, args);
-            }
+    // 2. Bubbling phase (Target -> Root); tunnel phase returns immediately when handled
+    // 2. 冒泡階段 (Bubbling: Target -> Root)；隧道階段若已處理即提早返回
+    args.SetRoutedEvent(bubbleEvent);
+    for (const auto& node : m_branch) {
+        if (node.token.IsAlive() && node.element) {
+            node.element->RaiseEventInternal(bubbleEvent, args);
         }
     }
 }

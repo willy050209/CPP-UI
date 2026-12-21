@@ -22,6 +22,82 @@ class Form;
 
 namespace dialogs {
 
+namespace detail {
+
+#if defined(_WIN32)
+/// <summary>
+/// Internal Win32 OS API hook table for deterministic headless testing of Win32DialogService.
+/// When any callback pointer is nullptr, the real Win32/COM API is invoked directly.
+/// 供單元測試確定性無頭驗證 Win32DialogService 之內部 Win32 API 掛鉤表。
+/// 當任何回呼指標為 nullptr 時，直接呼叫真實 Win32/COM 原生 API。
+/// </summary>
+struct Win32DialogHooks {
+    using IsAvailableFn = auto (*)() noexcept -> bool;
+    using CoInitializeExFn = auto (*)(void* reserved, std::uint32_t coInit) noexcept -> std::int32_t;
+    using CoUninitializeFn = auto (*)() noexcept -> void;
+    using CoCreateInstanceFn = auto (*)(const void* rclsid,
+                                        void* pUnkOuter,
+                                        std::uint32_t dwClsContext,
+                                        const void* riid,
+                                        void** ppv) noexcept -> std::int32_t;
+    using SHCreateItemFromParsingNameFn = auto (*)(const wchar_t* pszPath,
+                                                   void* pbc,
+                                                   const void* riid,
+                                                   void** ppv) noexcept -> std::int32_t;
+    using CoTaskMemFreeFn = auto (*)(void* pv) noexcept -> void;
+    using MessageBoxWFn = auto (*)(void* hwnd,
+                                   const wchar_t* text,
+                                   const wchar_t* caption,
+                                   std::uint32_t type) noexcept -> std::int32_t;
+
+    // Optional override for Win32DialogService::IsAvailable / 可選之 IsAvailable 覆寫掛鉤
+    IsAvailableFn isAvailable = nullptr;
+    // Optional override for ::CoInitializeEx / 可選之 CoInitializeEx 覆寫掛鉤
+    CoInitializeExFn coInitializeEx = nullptr;
+    // Optional override for ::CoUninitialize / 可選之 CoUninitialize 覆寫掛鉤
+    CoUninitializeFn coUninitialize = nullptr;
+    // Optional override for ::CoCreateInstance / 可選之 CoCreateInstance 覆寫掛鉤
+    CoCreateInstanceFn coCreateInstance = nullptr;
+    // Optional override for ::SHCreateItemFromParsingName / 可選之 SHCreateItemFromParsingName 覆寫掛鉤
+    SHCreateItemFromParsingNameFn shCreateItemFromParsingName = nullptr;
+    // Optional override for ::CoTaskMemFree / 可選之 CoTaskMemFree 覆寫掛鉤
+    CoTaskMemFreeFn coTaskMemFree = nullptr;
+    // Optional override for ::MessageBoxW / 可選之 MessageBoxW 覆寫掛鉤
+    MessageBoxWFn messageBoxW = nullptr;
+};
+
+/// <summary>
+/// RAII scope guard that installs Win32DialogHooks for the current thread and restores the previous hooks on exit.
+/// 在當前執行緒暫時安裝 Win32DialogHooks 並於離開作用域時自動還原先前掛鉤之 RAII 守護類別。
+/// </summary>
+class ScopedWin32DialogHooks final {
+public:
+    /// <summary>
+    /// Installs the given hook table for the lifetime of this guard.
+    /// 安裝指定之掛鉤表直至本守護物件解構。
+    /// </summary>
+    /// <param name="hooks">Hook table to activate on the current thread. / 要於當前執行緒啟用之掛鉤表。</param>
+    explicit ScopedWin32DialogHooks(const Win32DialogHooks& hooks) noexcept;
+
+    /// <summary>
+    /// Restores the previously active hook table.
+    /// 還原先前啟用之掛鉤表。
+    /// </summary>
+    ~ScopedWin32DialogHooks();
+
+    ScopedWin32DialogHooks(const ScopedWin32DialogHooks&) = delete;
+    auto operator=(const ScopedWin32DialogHooks&) -> ScopedWin32DialogHooks& = delete;
+    ScopedWin32DialogHooks(ScopedWin32DialogHooks&&) = delete;
+    auto operator=(ScopedWin32DialogHooks&&) -> ScopedWin32DialogHooks& = delete;
+
+private:
+    // Saved hook table restored upon destruction / 解構時還原的先前掛鉤表
+    Win32DialogHooks m_previous;
+};
+#endif // defined(_WIN32)
+
+} // namespace detail
+
 /// <summary>
 /// Win32 native COM dialog service encapsulating IFileOpenDialog, IFileSaveDialog, and MessageBoxW.
 /// Win32 原生 COM 對話框服務類別 (Win32DialogService)，封裝 IFileOpenDialog、IFileSaveDialog 與 MessageBoxW 原生呼叫。

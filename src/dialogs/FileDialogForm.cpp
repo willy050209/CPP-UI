@@ -87,15 +87,11 @@ auto FileDialogForm::NavigateTo(const compat::filesystem::path& path) -> void {
         if (ec) {
             m_currentDir = path;
         }
-        if (m_pathBox) {
-            m_pathBox->SetText(m_currentDir.string());
-        }
-        if (m_mode == FileDialogFormMode::SelectFolder && m_fileNameBox) {
+        m_pathBox->SetText(m_currentDir.string());
+        if (m_mode == FileDialogFormMode::SelectFolder) {
             m_fileNameBox->SetText(m_currentDir.string());
         }
-        if (m_scrollViewer) {
-            m_scrollViewer->SetVerticalOffset(0.0f);
-        }
+        m_scrollViewer->SetVerticalOffset(0.0f);
         RefreshDirectory();
     }
 }
@@ -105,9 +101,7 @@ auto FileDialogForm::RefreshDirectory() -> void {
 }
 
 auto FileDialogForm::SimulateConfirm(const compat::string_view fileName) -> app::DialogResult {
-    if (m_fileNameBox) {
-        m_fileNameBox->SetText(fileName);
-    }
+    m_fileNameBox->SetText(fileName);
     OnConfirmAction();
     return GetDialogResult();
 }
@@ -215,16 +209,14 @@ auto FileDialogForm::BuildUI() -> void {
     bottomRow1->AddChild(m_fileNameBox);
 
     if (m_mode != FileDialogFormMode::SelectFolder) {
-        const std::string filterLabel = m_filterItems.empty() ? "*.*" : m_filterItems[m_currentFilterIndex].description;
+        const std::string filterLabel = m_filterItems[m_currentFilterIndex].description;
         m_filterButton = std::make_shared<controls::Button>(filterLabel);
         m_filterButton->SetWidth(210.0f);
         m_filterButton->SetHeight(30.0f);
         m_filterButton->OnClick([this]() -> void {
-            if (!m_filterItems.empty()) {
-                m_currentFilterIndex = (m_currentFilterIndex + 1) % m_filterItems.size();
-                m_filterButton->SetContent(m_filterItems[m_currentFilterIndex].description);
-                RefreshDirectory();
-            }
+            m_currentFilterIndex = (m_currentFilterIndex + 1) % m_filterItems.size();
+            m_filterButton->SetContent(m_filterItems[m_currentFilterIndex].description);
+            RefreshDirectory();
         });
         bottomRow1->AddChild(m_filterButton);
     }
@@ -267,10 +259,6 @@ auto FileDialogForm::BuildUI() -> void {
 }
 
 auto FileDialogForm::PopulateDirectoryItems() -> void {
-    if (!m_fileListPanel) {
-        return;
-    }
-
     m_fileListPanel->ClearChildren();
     const auto& theme = theme::ThemeManager::Get().GetCurrentTheme();
     const auto& colors = theme.Colors();
@@ -294,7 +282,7 @@ auto FileDialogForm::PopulateDirectoryItems() -> void {
                     const bool isFile = entry.is_regular_file(statusEc);
                     if (!statusEc && isFile) {
                         const std::string fname = entry.path().filename().string();
-                        if (m_filterItems.empty() || DialogUtilities::MatchesFilter(fname, m_filterItems[m_currentFilterIndex])) {
+                        if (DialogUtilities::MatchesFilter(fname, m_filterItems[m_currentFilterIndex])) {
                             files.push_back(entry);
                         }
                     }
@@ -338,9 +326,7 @@ auto FileDialogForm::PopulateDirectoryItems() -> void {
         btn->SetBackground(colors.surfaceBackground);
         btn->SetHoverBackground(colors.controlHoverBackground);
         btn->OnClick([this, fname, fullPath = f.path()]() -> void {
-            if (m_fileNameBox) {
-                m_fileNameBox->SetText(fname);
-            }
+            m_fileNameBox->SetText(fname);
             m_selectedFileName = fullPath.string();
             m_selectedFileNames = { m_selectedFileName };
         });
@@ -349,7 +335,7 @@ auto FileDialogForm::PopulateDirectoryItems() -> void {
 }
 
 auto FileDialogForm::OnConfirmAction() -> void {
-    const std::string text(m_fileNameBox ? m_fileNameBox->GetText() : "");
+    const std::string text(m_fileNameBox->GetText());
     std::error_code ec;
 
     if (m_mode == FileDialogFormMode::SelectFolder) {

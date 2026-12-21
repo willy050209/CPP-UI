@@ -60,7 +60,7 @@ ComboBox::ComboBox() {
 }
 
 ComboBox::~ComboBox() {
-    if (m_dropdownPopup && m_dropdownPopup->IsOpen()) {
+    if (m_dropdownPopup->IsOpen()) {
         m_dropdownPopup->Close();
     }
 }
@@ -122,9 +122,7 @@ auto ComboBox::SetSelectedIndex(const std::int32_t index) -> void {
         m_selectedIndex = index;
         InvalidateVisual();
         for (const auto& handler : m_selectionHandlers) {
-            if (handler) {
-                handler(*this, m_selectedIndex);
-            }
+            handler(*this, m_selectedIndex);
         }
     }
 }
@@ -137,13 +135,10 @@ auto ComboBox::GetSelectedItem() const -> compat::string_view {
 }
 
 auto ComboBox::IsDropDownOpen() const noexcept -> bool {
-    return m_dropdownPopup && m_dropdownPopup->IsOpen();
+    return m_dropdownPopup->IsOpen();
 }
 
 auto ComboBox::SetIsDropDownOpen(const bool open) -> void {
-    if (!m_dropdownPopup) {
-        return;
-    }
     if (m_dropdownPopup->IsOpen() != open) {
         if (open) {
             RebuildDropdownItems();
@@ -162,9 +157,6 @@ auto ComboBox::AddSelectionChangedHandler(SelectionChangedHandler handler) -> vo
 }
 
 auto ComboBox::RebuildDropdownItems() -> void {
-    if (!m_dropdownPanel) {
-        return;
-    }
     m_dropdownPanel->ClearChildren();
 
     const auto token = GetLifetimeToken();

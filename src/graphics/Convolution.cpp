@@ -41,7 +41,7 @@ COMPAT_ALWAYS_INLINE static auto ReflectCoord(std::int32_t val, const std::int32
     while (val < 0 || val >= limit) {
         if (val < 0) {
             val = -val;
-        } else if (val >= limit) {
+        } else {
             val = 2 * limit - 2 - val;
         }
     }
@@ -121,7 +121,7 @@ auto ValidateConvolutionBitmaps(
     const std::uint32_t width = src.GetWidth();
     const std::uint32_t height = src.GetHeight();
 
-    if (width == 0 || height == 0) {
+    if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
         throw std::invalid_argument(std::string(callerName) + ": source bitmap has zero dimensions");
     }
     if (width > Bitmap::MAX_DIMENSION || height > Bitmap::MAX_DIMENSION ||
@@ -143,9 +143,6 @@ static auto DispatchRowSlices(
     const ParallelOptions& options,
     TaskFn&& task
 ) -> void {
-    if (height == 0) {
-        return;
-    }
     if (options.mode == ExecutionMode::SingleThread || options.threadCount <= 1 || height <= 1) {
         task(std::uint32_t{0}, height);
         return;
@@ -192,9 +189,7 @@ static auto DispatchRowSlices(
     worker();
 
     compat::ranges::for_each(threads, [](std::thread& th) -> void {
-        if (th.joinable()) {
-            th.join();
-        }
+        th.join();
     });
 }
 

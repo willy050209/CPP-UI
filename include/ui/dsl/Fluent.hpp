@@ -338,11 +338,9 @@ public:
     /// <param name="bg">Background Color structure. / 背景色彩 Color 結構。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Background(core::Color bg) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetBackground(bg);
-        } else if (auto* const b = dynamic_cast<layout::Border*>(m_element.get())) {
-            b->SetBackground(bg);
-        }
+        WithFirst<controls::Control, layout::Border>([bg](auto* const target) -> void {
+            target->SetBackground(bg);
+        });
         return *this;
     }
 
@@ -353,11 +351,9 @@ public:
     /// <param name="fg">Foreground Color structure. / 前景色彩 Color 結構。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Foreground(core::Color fg) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetForeground(fg);
-        } else if (auto* const tb = dynamic_cast<controls::TextBlock*>(m_element.get())) {
-            tb->SetForeground(fg);
-        }
+        WithFirst<controls::Control, controls::TextBlock>([fg](auto* const target) -> void {
+            target->SetForeground(fg);
+        });
         return *this;
     }
 
@@ -368,11 +364,9 @@ public:
     /// <param name="brush">Border brush color. / 邊框筆刷色彩。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto BorderBrush(core::Color brush) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetBorderBrush(brush);
-        } else if (auto* const b = dynamic_cast<layout::Border*>(m_element.get())) {
-            b->SetBorderBrush(brush);
-        }
+        WithFirst<controls::Control, layout::Border>([brush](auto* const target) -> void {
+            target->SetBorderBrush(brush);
+        });
         return *this;
     }
 
@@ -383,11 +377,9 @@ public:
     /// <param name="th">Thickness border width. / Thickness 邊框粗細。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto BorderThickness(const core::Thickness& th) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetBorderThickness(th);
-        } else if (auto* const b = dynamic_cast<layout::Border*>(m_element.get())) {
-            b->SetBorderThickness(th);
-        }
+        WithFirst<controls::Control, layout::Border>([&th](auto* const target) -> void {
+            target->SetBorderThickness(th);
+        });
         return *this;
     }
 
@@ -426,11 +418,9 @@ public:
     /// <param name="r">Corner radius in pixels. / 圓角半徑像素。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto CornerRadius(float r) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetCornerRadius(r);
-        } else if (auto* const b = dynamic_cast<layout::Border*>(m_element.get())) {
-            b->SetCornerRadius(r);
-        }
+        WithFirst<controls::Control, layout::Border>([r](auto* const target) -> void {
+            target->SetCornerRadius(r);
+        });
         return *this;
     }
 
@@ -441,11 +431,9 @@ public:
     /// <param name="p">Thickness padding structure. / Thickness 內距結構。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Padding(const core::Thickness& p) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetPadding(p);
-        } else if (auto* const b = dynamic_cast<layout::Border*>(m_element.get())) {
-            b->SetPadding(p);
-        }
+        WithFirst<controls::Control, layout::Border>([&p](auto* const target) -> void {
+            target->SetPadding(p);
+        });
         return *this;
     }
 
@@ -486,11 +474,9 @@ public:
     /// <param name="size">Font size (pt/px). / 字級大小 (pt/px)。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto FontSize(float size) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetFontSize(size);
-        } else if (auto* const tb = dynamic_cast<controls::TextBlock*>(m_element.get())) {
-            tb->SetFontSize(size);
-        }
+        WithFirst<controls::Control, controls::TextBlock>([size](auto* const target) -> void {
+            target->SetFontSize(size);
+        });
         return *this;
     }
 
@@ -501,11 +487,9 @@ public:
     /// <param name="family">Font family string view (e.g. "Segoe UI"). / 字型家族字串 (如 "Segoe UI")。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto FontFamily(compat::string_view family) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetFontFamily(family);
-        } else if (auto* const tb = dynamic_cast<controls::TextBlock*>(m_element.get())) {
-            tb->SetFontFamily(family);
-        }
+        WithFirst<controls::Control, controls::TextBlock>([family](auto* const target) -> void {
+            target->SetFontFamily(family);
+        });
         return *this;
     }
 
@@ -516,11 +500,9 @@ public:
     /// <param name="weight">FontWeight enum value. / FontWeight 列舉值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto FontWeight(text::FontWeight weight) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetFontWeight(weight);
-        } else if (auto* const tb = dynamic_cast<controls::TextBlock*>(m_element.get())) {
-            tb->SetFontWeight(weight);
-        }
+        WithFirst<controls::Control, controls::TextBlock>([weight](auto* const target) -> void {
+            target->SetFontWeight(weight);
+        });
         return *this;
     }
 
@@ -531,11 +513,9 @@ public:
     /// <param name="style">FontStyle enum value. / FontStyle 列舉值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto FontStyle(text::FontStyle style) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetFontStyle(style);
-        } else if (auto* const tb = dynamic_cast<controls::TextBlock*>(m_element.get())) {
-            tb->SetFontStyle(style);
-        }
+        WithFirst<controls::Control, controls::TextBlock>([style](auto* const target) -> void {
+            target->SetFontStyle(style);
+        });
         return *this;
     }
 
@@ -548,9 +528,9 @@ public:
     /// <param name="s">Spacing value in pixels. / 間距像素值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Spacing(float s) -> UIBuilder& {
-        if (auto* const sp = dynamic_cast<layout::StackPanel*>(m_element.get())) {
+        WithFirst<layout::StackPanel>([s](layout::StackPanel* const sp) -> void {
             sp->SetSpacing(s);
-        }
+        });
         return *this;
     }
 
@@ -561,15 +541,9 @@ public:
     /// <param name="o">Orientation enum value (Horizontal or Vertical). / Orientation 列舉值 (Horizontal 或 Vertical)。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Orientation(layout::Orientation o) -> UIBuilder& {
-        if (auto* const sp = dynamic_cast<layout::StackPanel*>(m_element.get())) {
-            sp->SetOrientation(o);
-        } else if (auto* const pb = dynamic_cast<controls::ProgressBar*>(m_element.get())) {
-            pb->SetOrientation(o);
-        } else if (auto* const sl = dynamic_cast<controls::Slider*>(m_element.get())) {
-            sl->SetOrientation(o);
-        } else if (auto* const sep = dynamic_cast<controls::Separator*>(m_element.get())) {
-            sep->SetOrientation(o);
-        }
+        WithFirst<layout::StackPanel, controls::ProgressBar, controls::Slider, controls::Separator>([o](auto* const target) -> void {
+            target->SetOrientation(o);
+        });
         return *this;
     }
 
@@ -584,9 +558,9 @@ public:
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     template <typename Handler>
     auto OnClick(Handler&& handler) -> UIBuilder& {
-        if (auto* const btn = dynamic_cast<controls::Button*>(m_element.get())) {
+        WithFirst<controls::Button>([&handler](controls::Button* const btn) -> void {
             btn->OnClick(std::forward<Handler>(handler));
-        }
+        });
         return *this;
     }
 
@@ -599,11 +573,9 @@ public:
     /// <param name="isChecked">True if checked/selected. / true 表示已勾選/選取。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Checked(bool isChecked) -> UIBuilder& {
-        if (auto* const cb = dynamic_cast<controls::CheckBox*>(m_element.get())) {
-            cb->SetChecked(isChecked);
-        } else if (auto* const rb = dynamic_cast<controls::RadioButton*>(m_element.get())) {
-            rb->SetChecked(isChecked);
-        }
+        WithFirst<controls::CheckBox, controls::RadioButton>([isChecked](auto* const target) -> void {
+            target->SetChecked(isChecked);
+        });
         return *this;
     }
 
@@ -616,11 +588,9 @@ public:
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     template <typename Handler>
     auto OnCheckedChanged(Handler&& handler) -> UIBuilder& {
-        if (auto* const cb = dynamic_cast<controls::CheckBox*>(m_element.get())) {
-            cb->OnCheckedChanged(std::forward<Handler>(handler));
-        } else if (auto* const rb = dynamic_cast<controls::RadioButton*>(m_element.get())) {
-            rb->OnCheckedChanged(std::forward<Handler>(handler));
-        }
+        WithFirst<controls::CheckBox, controls::RadioButton>([&handler](auto* const target) -> void {
+            target->OnCheckedChanged(std::forward<Handler>(handler));
+        });
         return *this;
     }
 
@@ -633,9 +603,9 @@ public:
     /// <param name="name">Name string view. / 名稱字串視圖。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Name(compat::string_view name) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
+        WithFirst<controls::Control>([name](controls::Control* const ctrl) -> void {
             ctrl->SetName(name);
-        }
+        });
         return *this;
     }
 
@@ -646,9 +616,9 @@ public:
     /// <param name="tag">Custom data shared_ptr. / 自訂資料 shared_ptr。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Tag(std::shared_ptr<void> tag) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
+        WithFirst<controls::Control>([&tag](controls::Control* const ctrl) -> void {
             ctrl->SetTag(std::move(tag));
-        }
+        });
         return *this;
     }
 
@@ -659,9 +629,9 @@ public:
     /// <param name="enabled">True to enable, false to disable. / true 啟用，false 停用。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Enabled(bool enabled) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
+        WithFirst<controls::Control>([enabled](controls::Control* const ctrl) -> void {
             ctrl->SetEnabled(enabled);
-        }
+        });
         return *this;
     }
 
@@ -672,9 +642,9 @@ public:
     /// <param name="cursor">CursorType enum value. / CursorType 列舉值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Cursor(controls::CursorType cursor) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
+        WithFirst<controls::Control>([cursor](controls::Control* const ctrl) -> void {
             ctrl->SetCursor(cursor);
-        }
+        });
         return *this;
     }
 
@@ -685,9 +655,9 @@ public:
     /// <param name="anchor">AnchorStyles enum value. / AnchorStyles 列舉值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Anchor(controls::AnchorStyles anchor) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
+        WithFirst<controls::Control>([anchor](controls::Control* const ctrl) -> void {
             ctrl->SetAnchor(anchor);
-        }
+        });
         return *this;
     }
 
@@ -698,9 +668,9 @@ public:
     /// <param name="dock">DockStyle enum value. / DockStyle 列舉值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Dock(controls::DockStyle dock) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
+        WithFirst<controls::Control>([dock](controls::Control* const ctrl) -> void {
             ctrl->SetDock(dock);
-        }
+        });
         return *this;
     }
 
@@ -714,9 +684,9 @@ public:
     /// <param name="height">Height in pixels. / 高度像素。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Bounds(float x, float y, float width, float height) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
+        WithFirst<controls::Control>([x, y, width, height](controls::Control* const ctrl) -> void {
             ctrl->SetBounds(x, y, width, height);
-        }
+        });
         return *this;
     }
 
@@ -727,9 +697,9 @@ public:
     /// <param name="font">FontDescriptor reference. / FontDescriptor 引用。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Font(const text::FontDescriptor& font) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
+        WithFirst<controls::Control>([&font](controls::Control* const ctrl) -> void {
             ctrl->SetFont(font);
-        }
+        });
         return *this;
     }
 
@@ -740,9 +710,9 @@ public:
     /// <param name="handler">Paint callback function. / 繪圖回呼函式。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto OnPaint(std::function<void(graphics::Graphics&)> handler) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
+        WithFirst<controls::Control>([&handler](controls::Control* const ctrl) -> void {
             ctrl->OnPaintHandler(std::move(handler));
-        }
+        });
         return *this;
     }
 
@@ -755,11 +725,9 @@ public:
     /// <param name="text">Text string view to set. / 欲設定之字串視圖。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Text(compat::string_view text) -> UIBuilder& {
-        if (auto* const ctrl = dynamic_cast<controls::Control*>(m_element.get())) {
-            ctrl->SetText(text);
-        } else if (auto* const tb = dynamic_cast<controls::TextBlock*>(m_element.get())) {
-            tb->SetText(text);
-        }
+        WithFirst<controls::Control, controls::TextBlock>([text](auto* const target) -> void {
+            target->SetText(text);
+        });
         return *this;
     }
 
@@ -770,9 +738,9 @@ public:
     /// <param name="placeholder">Placeholder string view. / 佔位提示字串視圖。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Placeholder(compat::string_view placeholder) -> UIBuilder& {
-        if (auto* const tbox = dynamic_cast<controls::TextBox*>(m_element.get())) {
+        WithFirst<controls::TextBox>([placeholder](controls::TextBox* const tbox) -> void {
             tbox->SetPlaceholder(placeholder);
-        }
+        });
         return *this;
     }
 
@@ -785,9 +753,9 @@ public:
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     template <typename Handler>
     auto OnTextChanged(Handler&& handler) -> UIBuilder& {
-        if (auto* const tbox = dynamic_cast<controls::TextBox*>(m_element.get())) {
+        WithFirst<controls::TextBox>([&handler](controls::TextBox* const tbox) -> void {
             tbox->OnTextChanged(std::forward<Handler>(handler));
-        }
+        });
         return *this;
     }
 
@@ -804,17 +772,13 @@ public:
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     template <typename ValType, typename Formatter>
     auto BindText(reactive::Signal<ValType>& sig, Formatter formatter) -> UIBuilder& {
-        if (dynamic_cast<controls::TextBlock*>(m_element.get())) {
-            auto sharedTb = std::dynamic_pointer_cast<controls::TextBlock>(m_element);
-            sig.Bind(sharedTb, [formatter](controls::TextBlock& t, const ValType& val) -> void {
+        WithFirst<controls::TextBlock, controls::Control>([this, &sig, &formatter](auto* const target) -> void {
+            using TargetType = std::remove_pointer_t<std::decay_t<decltype(target)>>;
+            auto sharedTarget = std::shared_ptr<TargetType>(m_element, target);
+            sig.Bind(sharedTarget, [formatter](TargetType& t, const ValType& val) -> void {
                 t.SetText(formatter(val));
             });
-        } else if (dynamic_cast<controls::Control*>(m_element.get())) {
-            auto sharedCtrl = std::dynamic_pointer_cast<controls::Control>(m_element);
-            sig.Bind(sharedCtrl, [formatter](controls::Control& c, const ValType& val) -> void {
-                c.SetText(formatter(val));
-            });
-        }
+        });
         return *this;
     }
 
@@ -827,9 +791,9 @@ public:
     /// <param name="cmd">ICommand instance shared pointer. / ICommand 命令實例指標。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Command(std::shared_ptr<mvvm::ICommand> cmd) -> UIBuilder& {
-        if (auto* const btn = dynamic_cast<controls::Button*>(m_element.get())) {
+        WithFirst<controls::Button>([&cmd](controls::Button* const btn) -> void {
             btn->SetCommand(std::move(cmd));
-        }
+        });
         return *this;
     }
 
@@ -855,9 +819,9 @@ public:
     /// <param name="bmp">Bitmap shared pointer. / Bitmap 共享指標。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Image(std::shared_ptr<graphics::Bitmap> bmp) -> UIBuilder& {
-        if (auto* const pic = dynamic_cast<controls::PictureBox*>(m_element.get())) {
+        WithFirst<controls::PictureBox>([&bmp](controls::PictureBox* const pic) -> void {
             pic->SetImage(std::move(bmp));
-        }
+        });
         return *this;
     }
 
@@ -868,9 +832,9 @@ public:
     /// <param name="mode">PictureBoxSizeMode enum value. / PictureBoxSizeMode 列舉值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto SizeMode(graphics::PictureBoxSizeMode mode) -> UIBuilder& {
-        if (auto* const pic = dynamic_cast<controls::PictureBox*>(m_element.get())) {
+        WithFirst<controls::PictureBox>([mode](controls::PictureBox* const pic) -> void {
             pic->SetSizeMode(mode);
-        }
+        });
         return *this;
     }
 
@@ -881,14 +845,13 @@ public:
     /// <param name="sig">Signal reference holding a Bitmap shared pointer. / Bitmap 共享指標信號引用。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto BindImage(reactive::Signal<std::shared_ptr<graphics::Bitmap>>& sig) -> UIBuilder& {
-        if (auto* const pic = dynamic_cast<controls::PictureBox*>(m_element.get())) {
+        WithFirst<controls::PictureBox>([this, &sig](controls::PictureBox* const pic) -> void {
+            auto sharedPic = std::shared_ptr<controls::PictureBox>(m_element, pic);
             pic->SetImage(sig.Get());
-            sig.Subscribe([elem = m_element](const std::shared_ptr<graphics::Bitmap>& val) -> void {
-                if (auto* const p = dynamic_cast<controls::PictureBox*>(elem.get())) {
-                    p->SetImage(val);
-                }
+            sig.Subscribe([sharedPic](const std::shared_ptr<graphics::Bitmap>& val) -> void {
+                sharedPic->SetImage(val);
             });
-        }
+        });
         return *this;
     }
 
@@ -901,9 +864,9 @@ public:
     /// <param name="name">Group identifier string view. / 群組識別字串視圖。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto GroupName(compat::string_view name) -> UIBuilder& {
-        if (auto* const rb = dynamic_cast<controls::RadioButton*>(m_element.get())) {
+        WithFirst<controls::RadioButton>([name](controls::RadioButton* const rb) -> void {
             rb->SetGroupName(name);
-        }
+        });
         return *this;
     }
 
@@ -916,11 +879,9 @@ public:
     /// <param name="val">Target value. / 目標數值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Value(float val) -> UIBuilder& {
-        if (auto* const pb = dynamic_cast<controls::ProgressBar*>(m_element.get())) {
-            pb->SetValue(val);
-        } else if (auto* const sl = dynamic_cast<controls::Slider*>(m_element.get())) {
-            sl->SetValue(val);
-        }
+        WithFirst<controls::ProgressBar, controls::Slider>([val](auto* const target) -> void {
+            target->SetValue(val);
+        });
         return *this;
     }
 
@@ -931,11 +892,9 @@ public:
     /// <param name="min">Minimum value. / 最小值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Minimum(float min) -> UIBuilder& {
-        if (auto* const pb = dynamic_cast<controls::ProgressBar*>(m_element.get())) {
-            pb->SetMinimum(min);
-        } else if (auto* const sl = dynamic_cast<controls::Slider*>(m_element.get())) {
-            sl->SetMinimum(min);
-        }
+        WithFirst<controls::ProgressBar, controls::Slider>([min](auto* const target) -> void {
+            target->SetMinimum(min);
+        });
         return *this;
     }
 
@@ -946,11 +905,9 @@ public:
     /// <param name="max">Maximum value. / 最大值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Maximum(float max) -> UIBuilder& {
-        if (auto* const pb = dynamic_cast<controls::ProgressBar*>(m_element.get())) {
-            pb->SetMaximum(max);
-        } else if (auto* const sl = dynamic_cast<controls::Slider*>(m_element.get())) {
-            sl->SetMaximum(max);
-        }
+        WithFirst<controls::ProgressBar, controls::Slider>([max](auto* const target) -> void {
+            target->SetMaximum(max);
+        });
         return *this;
     }
 
@@ -961,9 +918,9 @@ public:
     /// <param name="step">Step increment value. / 步進值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Step(float step) -> UIBuilder& {
-        if (auto* const pb = dynamic_cast<controls::ProgressBar*>(m_element.get())) {
+        WithFirst<controls::ProgressBar>([step](controls::ProgressBar* const pb) -> void {
             pb->SetStep(step);
-        }
+        });
         return *this;
     }
 
@@ -974,9 +931,9 @@ public:
     /// <param name="change">Small change amount. / 微調量。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto SmallChange(float change) -> UIBuilder& {
-        if (auto* const sl = dynamic_cast<controls::Slider*>(m_element.get())) {
+        WithFirst<controls::Slider>([change](controls::Slider* const sl) -> void {
             sl->SetSmallChange(change);
-        }
+        });
         return *this;
     }
 
@@ -987,9 +944,9 @@ public:
     /// <param name="change">Large change amount. / 大調整量。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto LargeChange(float change) -> UIBuilder& {
-        if (auto* const sl = dynamic_cast<controls::Slider*>(m_element.get())) {
+        WithFirst<controls::Slider>([change](controls::Slider* const sl) -> void {
             sl->SetLargeChange(change);
-        }
+        });
         return *this;
     }
 
@@ -1000,9 +957,9 @@ public:
     /// <param name="indeterminate">True for indeterminate mode. / true 為未定狀態。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Indeterminate(bool indeterminate) -> UIBuilder& {
-        if (auto* const pb = dynamic_cast<controls::ProgressBar*>(m_element.get())) {
+        WithFirst<controls::ProgressBar>([indeterminate](controls::ProgressBar* const pb) -> void {
             pb->SetIndeterminate(indeterminate);
-        }
+        });
         return *this;
     }
 
@@ -1015,11 +972,9 @@ public:
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     template <typename Handler>
     auto OnValueChanged(Handler&& handler) -> UIBuilder& {
-        if (auto* const pb = dynamic_cast<controls::ProgressBar*>(m_element.get())) {
-            pb->OnValueChanged(std::forward<Handler>(handler));
-        } else if (auto* const sl = dynamic_cast<controls::Slider*>(m_element.get())) {
-            sl->OnValueChanged(std::forward<Handler>(handler));
-        }
+        WithFirst<controls::ProgressBar, controls::Slider>([&handler](auto* const target) -> void {
+            target->OnValueChanged(std::forward<Handler>(handler));
+        });
         return *this;
     }
 
@@ -1032,9 +987,9 @@ public:
     /// <param name="thickness">Thickness in pixels. / 厚度像素。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Thickness(float thickness) -> UIBuilder& {
-        if (auto* const sep = dynamic_cast<controls::Separator*>(m_element.get())) {
+        WithFirst<controls::Separator>([thickness](controls::Separator* const sep) -> void {
             sep->SetThickness(thickness);
-        }
+        });
         return *this;
     }
 
@@ -1047,9 +1002,9 @@ public:
     /// <param name="target">Target control pointer. / 目標控制項指標。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Target(controls::Control* target) -> UIBuilder& {
-        if (auto* const lbl = dynamic_cast<controls::Label*>(m_element.get())) {
+        WithFirst<controls::Label>([target](controls::Label* const lbl) -> void {
             lbl->SetTarget(target);
-        }
+        });
         return *this;
     }
 
@@ -1062,11 +1017,11 @@ public:
     /// <param name="items">Initializer list of item string views. / 字串項目初始化清單。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto Items(std::initializer_list<compat::string_view> items) -> UIBuilder& {
-        if (auto* const lb = dynamic_cast<controls::ListBox*>(m_element.get())) {
+        WithFirst<controls::ListBox>([&items](controls::ListBox* const lb) -> void {
             for (const auto& item : items) {
                 lb->AddItem(item);
             }
-        }
+        });
         return *this;
     }
 
@@ -1077,9 +1032,9 @@ public:
     /// <param name="index">Selected index value. / 選取之索引數值。</param>
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     auto SelectedIndex(std::int32_t index) -> UIBuilder& {
-        if (auto* const lb = dynamic_cast<controls::ListBox*>(m_element.get())) {
+        WithFirst<controls::ListBox>([index](controls::ListBox* const lb) -> void {
             lb->SetSelectedIndex(index);
-        }
+        });
         return *this;
     }
 
@@ -1092,13 +1047,44 @@ public:
     /// <returns>UIBuilder reference for method chaining. / UIBuilder 引用支援鏈式調用。</returns>
     template <typename Handler>
     auto OnSelectedIndexChanged(Handler&& handler) -> UIBuilder& {
-        if (auto* const lb = dynamic_cast<controls::ListBox*>(m_element.get())) {
+        WithFirst<controls::ListBox>([&handler](controls::ListBox* const lb) -> void {
             lb->OnSelectedIndexChanged(std::forward<Handler>(handler));
-        }
+        });
         return *this;
     }
 
 private:
+    /// <summary>
+    /// Invokes fn with the held element cast to the first compatible type in Target/Rest.
+    /// Uses compile-time static_cast when T derives from a target, dynamic_cast when T is a base class,
+    /// and discards unrelated targets via if constexpr to eliminate dead branches and unnecessary RTTI.
+    /// 依序尋找 Target/Rest 中第一個與 T 相容之型別並呼叫 fn。
+    /// 若 T 繼承自目標型別則採編譯期 static_cast，若 T 為基底類別則採 dynamic_cast，
+    /// 並透過 if constexpr 捨棄無關目標型別以消除無效分支與非必要 RTTI。
+    /// </summary>
+    /// <typeparam name="Target">Current candidate UI element type. / 當前候選之 UI 元件型別。</typeparam>
+    /// <typeparam name="Rest">Remaining candidate UI element types. / 其餘候選之 UI 元件型別。</typeparam>
+    /// <typeparam name="Fn">Callable accepting Target*. / 接受 Target* 之可呼叫物件型別。</typeparam>
+    /// <param name="fn">Callback invoked on the first non-null matching target. / 對第一個非空匹配目標執行之回呼。</param>
+    template <typename Target, typename... Rest, typename Fn>
+    auto WithFirst([[maybe_unused]] Fn&& fn) const -> void {
+        if constexpr (std::is_base_of<Target, T>::value) {
+            if (auto* const target = static_cast<Target*>(m_element.get())) {
+                fn(target);
+            }
+        } else if constexpr (std::is_base_of<T, Target>::value) {
+            if (auto* const target = dynamic_cast<Target*>(m_element.get())) {
+                fn(target);
+                return;
+            }
+            if constexpr (sizeof...(Rest) > 0) {
+                WithFirst<Rest...>(std::forward<Fn>(fn));
+            }
+        } else if constexpr (sizeof...(Rest) > 0) {
+            WithFirst<Rest...>(std::forward<Fn>(fn));
+        }
+    }
+
     // Held UI element smart pointer / 內部持有之 UI 元件智慧指標
     std::shared_ptr<T> m_element;
 };

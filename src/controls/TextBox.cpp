@@ -799,7 +799,7 @@ auto TextBox::GetCaretRect() const -> core::Rect {
         const float textBeforeW = (!m_text.empty() && m_caretIndex > 0)
             ? m_textLayout.HitTestTextPosition((std::min)(m_caretIndex, m_text.size())).x
             : 0.0f;
-        const float compCursorOffset = (m_compositionCursor > 0 && !m_compositionText.empty())
+        const float compCursorOffset = (m_compositionCursor > 0)
             ? m_compositionLayout.HitTestTextPosition(static_cast<std::size_t>(m_compositionCursor)).x
             : 0.0f;
         caretX += textBeforeW + compCursorOffset;
@@ -837,9 +837,6 @@ auto TextBox::NextCharIndex(const std::size_t index) const -> std::size_t {
 }
 
 auto TextBox::DeleteSelectedText() -> void {
-    if (m_isReadOnly) {
-        return;
-    }
     if (m_selectionLength > 0 && m_selectionStart < m_text.size()) {
         const std::size_t len = (std::min)(m_selectionLength, m_text.size() - m_selectionStart);
         m_text.erase(m_selectionStart, len);

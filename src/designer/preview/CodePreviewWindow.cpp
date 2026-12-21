@@ -209,7 +209,7 @@ auto TokenizeLine(const compat::string_view line, bool& inBlockComment) -> std::
         // 數值常數
         if (std::isdigit(static_cast<std::uint8_t>(line[i]))) {
             const std::size_t start = i++;
-            while (i < n && (std::isalnum(static_cast<std::uint8_t>(line[i])) || line[i] == '.' || line[i] == 'f')) {
+            while (i < n && (std::isalnum(static_cast<std::uint8_t>(line[i])) || line[i] == '.')) {
                 ++i;
             }
             tokens.push_back({ std::string(line.substr(start, i - start)), TokenType::Number });
@@ -392,7 +392,7 @@ struct CodePreviewWindow::Impl final {
             cachedResult = codegen::CodegenResult{};
             activeText.clear();
             lines.clear();
-            if (editorView) editorView->InvalidateVisual();
+            editorView->InvalidateVisual();
             return;
         }
 
@@ -435,7 +435,7 @@ struct CodePreviewWindow::Impl final {
         }
         // Reset scroll to top on tab switch / 切換分頁時重設捲動位置至頂部
         scrollY = 0.0f;
-        if (editorView) editorView->InvalidateVisual();
+        editorView->InvalidateVisual();
     }
 };
 

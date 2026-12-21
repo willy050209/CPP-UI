@@ -40,6 +40,8 @@ namespace text {
 
 namespace {
 
+thread_local bool s_forceFallbackTextLayout = false;
+
 /// <summary>
 /// Pure helper computing aligned horizontal X offset for a fallback text line.
 /// 純函數輔助方法，計算備援排版文字行依對齊方式調整後之起始 X 座標。
@@ -64,6 +66,23 @@ COMPAT_NODISCARD auto ComputeAlignedLineX(
 }
 
 } // anonymous namespace
+
+namespace detail {
+
+auto ShouldForceFallbackTextLayout() noexcept -> bool {
+    return s_forceFallbackTextLayout;
+}
+
+ScopedForceFallbackTextLayout::ScopedForceFallbackTextLayout(const bool enable) noexcept
+    : m_previous(s_forceFallbackTextLayout) {
+    s_forceFallbackTextLayout = enable;
+}
+
+ScopedForceFallbackTextLayout::~ScopedForceFallbackTextLayout() noexcept {
+    s_forceFallbackTextLayout = m_previous;
+}
+
+} // namespace detail
 
 /// <summary>
 /// Private Pimpl implementation of TextLayoutEngine.
@@ -96,6 +115,7 @@ struct TextLayoutEngine::Impl {
         layoutImpl->font = font;
 
 #ifdef _WIN32
+        if (!detail::ShouldForceFallbackTextLayout()) {
         IDWriteTextLayout* const nativeLayout = DirectWriteTextEngine::Get().CreateNativeTextLayout(
             text, font, maxWidth, maxHeight, alignment, wrapping, trimming
         );
@@ -154,6 +174,7 @@ struct TextLayoutEngine::Impl {
             }
             return TextLayout(std::move(layoutImpl));
         }
+        }
 #endif
 
         // Cross-platform pure-C++ text layout and multiline wrapping fallback (aligned with FallbackFontHelper)
@@ -200,9 +221,6 @@ struct TextLayoutEngine::Impl {
                         std::size_t bytes = 0;
                         const std::uint32_t cp = FallbackFontHelper::DecodeUtf8(
                             text.data() + chunkEnd, segEnd - chunkEnd, bytes);
-                        if (bytes == 0) {
-                            break;
-                        }
                         const float charAdvance = FallbackFontHelper::ComputeCharAdvance(cp, metrics);
                         if (chunkEnd > subOffset && currentChunkW + charAdvance > maxWidth) {
                             break;
@@ -298,10 +316,7 @@ auto TextLayoutEngine::CreateLayout(
     const TextWrapping wrapping,
     const TextTrimming trimming
 ) const -> TextLayout {
-    if (m_impl) {
-        return m_impl->CreateLayout(text, font, maxWidth, maxHeight, alignment, wrapping, trimming);
-    }
-    return TextLayout();
+    return m_impl->CreateLayout(text, font, maxWidth, maxHeight, alignment, wrapping, trimming);
 }
 
 auto TextLayoutEngine::MeasureText(
@@ -309,10 +324,7 @@ auto TextLayoutEngine::MeasureText(
     const FontDescriptor& font,
     const float maxWidth
 ) const -> core::Size {
-    if (m_impl) {
-        return m_impl->MeasureText(text, font, maxWidth);
-    }
-    return core::Size();
+    return m_impl->MeasureText(text, font, maxWidth);
 }
 
 } // namespace text

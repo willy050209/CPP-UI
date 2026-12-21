@@ -158,7 +158,7 @@ struct DesignSurface::Impl final {
             sl.hTrackRect = core::Rect(0.0f, sl.viewH, sl.viewW, SCROLLBAR_SIZE);
             const float thumbW = (std::max)(24.0f, sl.viewW * (sl.viewW / extent.width));
             const float travel = sl.viewW - thumbW;
-            const float thumbX = sl.hTrackRect.x + (sl.maxScrollX > 0.0f ? (scrollX / sl.maxScrollX) * travel : 0.0f);
+            const float thumbX = sl.hTrackRect.x + (scrollX / sl.maxScrollX) * travel;
             sl.hThumbRect = core::Rect(thumbX, sl.viewH + 2.0f, thumbW, SCROLLBAR_SIZE - 4.0f);
         }
 
@@ -166,7 +166,7 @@ struct DesignSurface::Impl final {
             sl.vTrackRect = core::Rect(sl.viewW, 0.0f, SCROLLBAR_SIZE, sl.viewH);
             const float thumbH = (std::max)(24.0f, sl.viewH * (sl.viewH / extent.height));
             const float travel = sl.viewH - thumbH;
-            const float thumbY = sl.vTrackRect.y + (sl.maxScrollY > 0.0f ? (scrollY / sl.maxScrollY) * travel : 0.0f);
+            const float thumbY = sl.vTrackRect.y + (scrollY / sl.maxScrollY) * travel;
             sl.vThumbRect = core::Rect(sl.viewW + 2.0f, thumbY, SCROLLBAR_SIZE - 4.0f, thumbH);
         }
 
@@ -321,11 +321,8 @@ auto DesignSurface::AddNewWidget(const NodeType type, const core::Point& positio
 
     // Automatically generate a unique identifier
     // 自動產生唯一的標識符 (Unique Identifier)
-    const std::string typeName(NodeTypeName(type));
-    std::string baseName = typeName;
-    if (!baseName.empty()) {
-        baseName[0] = static_cast<char>(std::tolower(static_cast<std::uint8_t>(baseName[0])));
-    }
+    std::string baseName(NodeTypeName(type));
+    baseName[0] = static_cast<char>(std::tolower(static_cast<std::uint8_t>(baseName[0])));
     std::string candidateName;
     std::int32_t counter = 1;
     while (true) {
@@ -751,10 +748,10 @@ auto DesignSurface::OnPostRender(rendering::DrawingContext& dc) -> void {
 
     // 1. Render selection boxes and handles for selected nodes
     // 1. 繪製所有被選取節點的飾條與 Handle
-    const auto primary = m_impl->selectionModel.GetPrimarySelection();
-    for (const auto& uuid : m_impl->selectionModel.GetSelectedUuids()) {
+    const auto& selectedUuids = m_impl->selectionModel.GetSelectedUuids();
+    for (const auto& uuid : selectedUuids) {
         const core::Rect r = GetNodeBounds(uuid);
-        const bool isPrimary = (primary.has_value() && *primary == uuid);
+        const bool isPrimary = (uuid == selectedUuids.back());
         AdornerOverlay::RenderSelection(dc, r, m_impl->options, isPrimary);
     }
 

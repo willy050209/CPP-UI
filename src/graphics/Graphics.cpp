@@ -245,7 +245,7 @@ struct Graphics::Impl final {
     /// 將離線 DisplayList 繪圖指令渲染至目標 Bitmap 並清空指令清單。
     /// </summary>
     auto Flush() -> void {
-        if (image && ownedList && ownedList->GetOpCount() > 0) {
+        if (image && ownedList->GetOpCount() > 0) {
             rendering::DisplayListRenderer renderer;
             SoftwareBitmapTarget target(*image);
             renderer.Render(*ownedList, &target);
@@ -366,9 +366,7 @@ auto Graphics::SetClip(const core::Rect& rect) -> void {
         return;
     }
     m_impl->currentState.clipRect = m_impl->TransformRect(rect);
-    if (m_impl->dc) {
-        m_impl->dc->PushClip(m_impl->currentState.clipRect);
-    }
+    m_impl->dc->PushClip(m_impl->currentState.clipRect);
 }
 
 auto Graphics::SetClip(const GraphicsPath& path) -> void {
@@ -389,9 +387,7 @@ auto Graphics::ResetClip() -> void {
     } else {
         m_impl->currentState.clipRect = core::Rect(0.0f, 0.0f, 100000.0f, 100000.0f);
     }
-    if (m_impl->dc) {
-        m_impl->dc->PopClip();
-    }
+    m_impl->dc->PopClip();
 }
 
 auto Graphics::GetClipBounds() const -> core::Rect {
@@ -421,14 +417,14 @@ auto Graphics::GetInterpolationMode() const -> InterpolationMode {
 }
 
 auto Graphics::Clear(const core::Color color) -> void {
-    if (!m_impl || !m_impl->dc) {
+    if (!m_impl) {
         return;
     }
     m_impl->dc->DrawRectangle(m_impl->currentState.clipRect, color);
 }
 
 auto Graphics::DrawLine(const Pen& pen, const core::Point pt1, const core::Point pt2) -> void {
-    if (!m_impl || !m_impl->dc) {
+    if (!m_impl) {
         return;
     }
     m_impl->dc->DrawLine(m_impl->TransformPoint(pt1), m_impl->TransformPoint(pt2), pen.GetColor(), pen.GetWidth());
@@ -448,7 +444,7 @@ auto Graphics::DrawLines(const Pen& pen, const compat::span<const core::Point> p
 }
 
 auto Graphics::DrawRectangle(const Pen& pen, const core::Rect& rect) -> void {
-    if (rect.IsEmpty() || !m_impl || !m_impl->dc) {
+    if (rect.IsEmpty() || !m_impl) {
         return;
     }
     const core::Point p1(rect.Left(), rect.Top());
@@ -473,7 +469,7 @@ auto Graphics::DrawRectangles(const Pen& pen, const compat::span<const core::Rec
 }
 
 auto Graphics::FillRectangle(const Brush& brush, const core::Rect& rect) -> void {
-    if (rect.IsEmpty() || !m_impl || !m_impl->dc) {
+    if (rect.IsEmpty() || !m_impl) {
         return;
     }
     m_impl->dc->DrawRectangle(m_impl->TransformRect(rect), GetBrushColor(brush));
@@ -500,14 +496,14 @@ auto Graphics::DrawRoundedRectangle(const Pen& pen, const core::Rect& rect, cons
 }
 
 auto Graphics::FillRoundedRectangle(const Brush& brush, const core::Rect& rect, const float radius) -> void {
-    if (!m_impl || !m_impl->dc || rect.IsEmpty()) {
+    if (!m_impl || rect.IsEmpty()) {
         return;
     }
     m_impl->dc->DrawRoundedRectangle(m_impl->TransformRect(rect), radius, GetBrushColor(brush));
 }
 
 auto Graphics::DrawEllipse(const Pen& pen, const core::Rect& rect) -> void {
-    if (!m_impl || !m_impl->dc || rect.IsEmpty()) {
+    if (!m_impl || rect.IsEmpty()) {
         return;
     }
     m_impl->dc->DrawEllipse(m_impl->TransformRect(rect), pen.GetColor(), pen.GetWidth());
@@ -518,7 +514,7 @@ auto Graphics::DrawEllipse(const Pen& pen, const float x, const float y, const f
 }
 
 auto Graphics::FillEllipse(const Brush& brush, const core::Rect& rect) -> void {
-    if (!m_impl || !m_impl->dc || rect.IsEmpty()) {
+    if (!m_impl || rect.IsEmpty()) {
         return;
     }
     m_impl->dc->FillEllipse(m_impl->TransformRect(rect), GetBrushColor(brush));
@@ -613,7 +609,7 @@ auto Graphics::DrawCurve(const Pen& pen, const compat::span<const core::Point> p
 }
 
 auto Graphics::DrawPath(const Pen& pen, const GraphicsPath& path) -> void {
-    if (!m_impl || !m_impl->dc) {
+    if (!m_impl) {
         return;
     }
     const GraphicsPath& activePath = ResolveTransformedPath(path, m_impl->transformedPath, m_impl->currentState);
@@ -621,7 +617,7 @@ auto Graphics::DrawPath(const Pen& pen, const GraphicsPath& path) -> void {
 }
 
 auto Graphics::FillPath(const Brush& brush, const GraphicsPath& path) -> void {
-    if (!m_impl || !m_impl->dc) {
+    if (!m_impl) {
         return;
     }
     const GraphicsPath& activePath = ResolveTransformedPath(path, m_impl->transformedPath, m_impl->currentState);
@@ -637,7 +633,7 @@ auto Graphics::DrawImage(std::shared_ptr<Bitmap> image, const core::Rect& destRe
 }
 
 auto Graphics::DrawImage(std::shared_ptr<Bitmap> image, const core::Rect& destRect, const core::Rect& srcRect) -> void {
-    if (!image || !m_impl || !m_impl->dc) {
+    if (!image || !m_impl) {
         return;
     }
     m_impl->dc->DrawImage(image.get(), m_impl->TransformRect(destRect), srcRect);
@@ -672,7 +668,7 @@ auto Graphics::DrawString(
     const Brush& brush,
     const core::Point origin
 ) -> void {
-    if (!m_impl || !m_impl->dc || text.empty()) {
+    if (!m_impl || text.empty()) {
         return;
     }
     m_impl->dc->DrawText(text, m_impl->TransformPoint(origin), font, GetBrushColor(brush));

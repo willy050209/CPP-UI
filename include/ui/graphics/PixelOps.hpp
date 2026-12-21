@@ -254,14 +254,11 @@ public:
     ) -> void {
         const std::uint32_t width = bmp.GetWidth();
         const std::uint32_t height = bmp.GetHeight();
-        if (width == 0 || height == 0) {
+        if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
             return;
         }
 
         const auto span = bmp.GetPixelSpanMut();
-        if (span.size() < static_cast<std::size_t>(static_cast<std::uint64_t>(width) * height)) {
-            return;
-        }
         std::uint32_t* const pixels = span.data();
 
         if (options.mode == ExecutionMode::SingleThread || options.threadCount <= 1 || height <= 1) {
@@ -290,14 +287,11 @@ public:
     ) -> void {
         const std::uint32_t width = bmp.GetWidth();
         const std::uint32_t height = bmp.GetHeight();
-        if (width == 0 || height == 0) {
+        if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
             return;
         }
 
         const auto span = bmp.GetPixelSpan();
-        if (span.size() < static_cast<std::size_t>(static_cast<std::uint64_t>(width) * height)) {
-            return;
-        }
         const std::uint32_t* const pixels = span.data();
 
         if (options.mode == ExecutionMode::SingleThread || options.threadCount <= 1 || height <= 1) {
@@ -329,14 +323,11 @@ public:
     ) -> void {
         const std::uint32_t width = bmp.GetWidth();
         const std::uint32_t height = bmp.GetHeight();
-        if (width == 0 || height == 0) {
+        if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
             return;
         }
 
         const auto span = bmp.GetPixelSpanMut();
-        if (span.size() < static_cast<std::size_t>(static_cast<std::uint64_t>(width) * height)) {
-            return;
-        }
         std::uint32_t* const pixels = span.data();
 
         if (options.mode == ExecutionMode::SingleThread || options.threadCount <= 1 || height <= 1) {
@@ -368,14 +359,11 @@ public:
     ) -> void {
         const std::uint32_t width = bmp.GetWidth();
         const std::uint32_t height = bmp.GetHeight();
-        if (width == 0 || height == 0) {
+        if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
             return;
         }
 
         const auto span = bmp.GetPixelSpan();
-        if (span.size() < static_cast<std::size_t>(static_cast<std::uint64_t>(width) * height)) {
-            return;
-        }
         const std::uint32_t* const pixels = span.data();
 
         if (options.mode == ExecutionMode::SingleThread || options.threadCount <= 1 || height <= 1) {
@@ -452,9 +440,7 @@ private:
         worker();
 
         compat::ranges::for_each(threads, [](std::thread& th) -> void {
-            if (th.joinable()) {
-                th.join();
-            }
+            th.join();
         });
     }
 };

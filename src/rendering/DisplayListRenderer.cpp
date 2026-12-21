@@ -165,7 +165,7 @@ struct InlineStateStack final {
             return;
         }
         --depth;
-        if (COMPAT_UNLIKELY(depth >= N) && !overflowItems.empty()) {
+        if (COMPAT_UNLIKELY(depth >= N)) {
             overflowItems.pop_back();
         }
     }
@@ -702,9 +702,6 @@ auto DisplayListRenderer::Render(const DisplayList& displayList, IRenderTarget* 
                 const float cy = physRect.y + physRect.height * 0.5f;
                 const float rx = physRect.width * 0.5f;
                 const float ry = physRect.height * 0.5f;
-                if (rx <= 0.0f || ry <= 0.0f) {
-                    break;
-                }
 
                 const std::int32_t y0 = static_cast<std::int32_t>(visibleRect.Top());
                 const std::int32_t y1 = static_cast<std::int32_t>(visibleRect.Bottom());

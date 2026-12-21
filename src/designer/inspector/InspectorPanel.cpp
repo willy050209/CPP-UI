@@ -56,7 +56,6 @@ auto ToLower(std::string s) -> std::string {
 }
 
 auto ContainsIgnoreCase(const compat::string_view haystack, const compat::string_view needle) -> bool {
-    if (needle.empty()) return true;
     const std::string h = ToLower(std::string(haystack));
     const std::string n = ToLower(std::string(needle));
     return h.find(n) != std::string::npos;
@@ -93,7 +92,6 @@ auto FormatValueString(const PropertyValue& val, const compat::string_view propN
             case layout::Orientation::Vertical:   return "Vertical";
         }
     }
-    if (const auto b = val.Get<bool>()) return *b ? "True" : "False";
     if (const auto i = val.Get<std::int32_t>()) {
         if (propName == "FontWeight") {
             switch (*i) {
@@ -216,13 +214,9 @@ struct InspectorPanel::Impl final {
 
     auto CancelInlineEdit() -> void {
         editingPropName.clear();
-        if (inlineEditor) {
-            inlineEditor->SetVisible(false);
-        }
+        inlineEditor->SetVisible(false);
         activeDropdown = compat::nullopt;
-        if (owner) {
-            owner->InvalidateVisual();
-        }
+        owner->InvalidateVisual();
     }
 
     DesignerEvent<PropertyChangePayload> propertyChangedSignal;
@@ -248,9 +242,6 @@ struct InspectorPanel::Impl final {
         const bool attached,
         const PropertyValue& val
     ) const -> void {
-        if (!owner) {
-            return;
-        }
         if (attached) {
             [[maybe_unused]] const bool ok = owner->ChangeAttachedProperty(name, val);
         } else {
@@ -304,7 +295,7 @@ InspectorPanel::InspectorPanel(
     m_impl->inlineEditor->SetPadding(core::Thickness(4.0f, 2.0f, 4.0f, 2.0f));
     m_impl->inlineEditor->OnKeyDown([this](input::KeyEventArgs& e) -> void {
         const auto k = e.GetKey();
-        if (k == input::Key::Enter || k == input::Key::Return) {
+        if (k == input::Key::Enter) {
             m_impl->CommitInlineEdit();
             e.SetHandled(true);
         } else if (k == input::Key::Escape) {
@@ -376,7 +367,7 @@ auto InspectorPanel::GetCurrentTab() const noexcept -> InspectorTab {
 
 auto InspectorPanel::SetFilterText(const compat::string_view filter) -> void {
     m_impl->filterText = std::string(filter);
-    if (m_impl->searchTextBox && m_impl->searchTextBox->GetText() != filter) {
+    if (m_impl->searchTextBox->GetText() != filter) {
         m_impl->searchTextBox->SetText(std::string(filter));
     }
     m_impl->scrollY = 0.0f;
@@ -389,12 +380,8 @@ auto InspectorPanel::GetFilterText() const noexcept -> const std::string& {
 
 auto InspectorPanel::SetFontScale(const float scale) -> void {
     m_impl->fontScale = compat::clamp(scale, 0.5f, 5.0f);
-    if (m_impl->searchTextBox) {
-        m_impl->searchTextBox->SetFontSize(12.0f * m_impl->fontScale);
-    }
-    if (m_impl->inlineEditor) {
-        m_impl->inlineEditor->SetFontSize(11.5f * m_impl->fontScale);
-    }
+    m_impl->searchTextBox->SetFontSize(12.0f * m_impl->fontScale);
+    m_impl->inlineEditor->SetFontSize(11.5f * m_impl->fontScale);
     InvalidateVisual();
 }
 
@@ -407,32 +394,24 @@ auto InspectorPanel::MeasureOverride(const core::Size availableSize) -> core::Si
     if (std::isinf(w) || w <= 0.0f) {
         w = (GetWidth() > 0.0f) ? GetWidth() : 310.0f;
     }
-    if (m_impl->searchTextBox) {
-        m_impl->searchTextBox->Measure(core::Size((std::max)(0.0f, w - 16.0f), 26.0f));
-    }
-    if (m_impl->inlineEditor && m_impl->inlineEditor->IsVisible()) {
+    m_impl->searchTextBox->Measure(core::Size((std::max)(0.0f, w - 16.0f), 26.0f));
+    if (m_impl->inlineEditor->IsVisible()) {
         m_impl->inlineEditor->Measure(m_impl->editingRect.GetSize());
     }
     return availableSize;
 }
 
 auto InspectorPanel::ArrangeOverride(const core::Size finalSize) -> void {
-    if (m_impl->searchTextBox) {
-        m_impl->searchTextBox->Arrange(core::Rect(8.0f, 74.0f, (std::max)(0.0f, finalSize.width - 16.0f), 26.0f));
-    }
-    if (m_impl->inlineEditor && m_impl->inlineEditor->IsVisible()) {
+    m_impl->searchTextBox->Arrange(core::Rect(8.0f, 74.0f, (std::max)(0.0f, finalSize.width - 16.0f), 26.0f));
+    if (m_impl->inlineEditor->IsVisible()) {
         m_impl->inlineEditor->Arrange(m_impl->editingRect);
     }
 }
 
 auto InspectorPanel::ApplyTheme(const theme::Theme& theme) -> void {
     Control::ApplyTheme(theme);
-    if (m_impl->searchTextBox) {
-        m_impl->searchTextBox->ApplyTheme(theme);
-    }
-    if (m_impl->inlineEditor) {
-        m_impl->inlineEditor->ApplyTheme(theme);
-    }
+    m_impl->searchTextBox->ApplyTheme(theme);
+    m_impl->inlineEditor->ApplyTheme(theme);
 }
 
 auto InspectorPanel::Impl::StartInlineEdit(
@@ -445,30 +424,23 @@ auto InspectorPanel::Impl::StartInlineEdit(
     editingPropName = name;
     isEditingAttached = isAttached;
     editingRect = rect;
-    if (inlineEditor) {
-        inlineEditor->SetText(initialText);
-        inlineEditor->SetVisible(true);
-        inlineEditor->Measure(rect.GetSize());
-        inlineEditor->Arrange(rect);
-        input::FocusManager::Get().SetFocus(inlineEditor.get());
-        inlineEditor->SelectAll();
-    }
-    if (owner) {
-        owner->InvalidateVisual();
-    }
+    inlineEditor->SetText(initialText);
+    inlineEditor->SetVisible(true);
+    inlineEditor->Measure(rect.GetSize());
+    inlineEditor->Arrange(rect);
+    input::FocusManager::Get().SetFocus(inlineEditor.get());
+    inlineEditor->SelectAll();
+    owner->InvalidateVisual();
 }
 
 auto InspectorPanel::Impl::CommitInlineEdit() -> void {
-    if (editingPropName.empty() || !owner) {
+    if (editingPropName.empty()) {
         return;
     }
     const std::string name = editingPropName;
     const bool attached = isEditingAttached;
-    std::string buf;
-    if (inlineEditor) {
-        buf = inlineEditor->GetText();
-        inlineEditor->SetVisible(false);
-    }
+    const std::string buf(inlineEditor->GetText());
+    inlineEditor->SetVisible(false);
     editingPropName.clear();
 
     const auto p = owner->FindProperty(name);
@@ -1172,22 +1144,18 @@ auto InspectorPanel::OnRender(rendering::DrawingContext& dc) -> void {
                         if (p->IsMixed()) {
                             dc.DrawText("<Mixed Values>", core::Point(valRect.x + 6.0f, valRect.y + 4.0f * m_impl->fontScale),
                                         text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textDisabled);
-                        } else if (p->currentValue.Is<core::Color>()) {
-                            const auto c = p->currentValue.Get<core::Color>();
-                            if (c.has_value()) {
-                                // Color preview swatch / 顏色預覽色塊
-                                const core::Rect swatch(valRect.x + 4.0f, valRect.y + 4.0f, 16.0f, 16.0f);
-                                dc.DrawRectangle(swatch, *c);
-                                DrawRectOutline(dc, swatch, colors.controlBorder, 1.0f);
+                        } else if (const auto c = p->currentValue.Get<core::Color>()) {
+                            // Color preview swatch / 顏色預覽色塊
+                            const core::Rect swatch(valRect.x + 4.0f, valRect.y + 4.0f, 16.0f, 16.0f);
+                            dc.DrawRectangle(swatch, *c);
+                            DrawRectOutline(dc, swatch, colors.controlBorder, 1.0f);
 
-                                std::array<char, 16> hexBuf{};
-                                std::snprintf(hexBuf.data(), hexBuf.size(), "#%02X%02X%02X", c->r, c->g, c->b);
-                                dc.DrawText(hexBuf.data(), core::Point(valRect.x + 26.0f, valRect.y + 4.0f * m_impl->fontScale),
-                                            text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textPrimary);
-                            }
-                        } else if (p->currentValue.Is<bool>()) {
-                            const auto b = p->currentValue.Get<bool>();
-                            const bool val = b.has_value() && *b;
+                            std::array<char, 16> hexBuf{};
+                            std::snprintf(hexBuf.data(), hexBuf.size(), "#%02X%02X%02X", c->r, c->g, c->b);
+                            dc.DrawText(hexBuf.data(), core::Point(valRect.x + 26.0f, valRect.y + 4.0f * m_impl->fontScale),
+                                        text::FontDescriptor("Segoe UI", 11.5f * m_impl->fontScale), colors.textPrimary);
+                        } else if (const auto b = p->currentValue.Get<bool>()) {
+                            const bool val = *b;
                             const core::Rect checkSquare(valRect.x + 6.0f, valRect.y + 5.0f, 14.0f, 14.0f);
                             DrawRectOutline(dc, checkSquare, colors.controlBorder, 1.0f);
                             if (val) {
@@ -1594,7 +1562,7 @@ auto InspectorPanel::OnKeyDownCore(input::KeyEventArgs& e) -> void {
             e.SetHandled(true);
             return;
         }
-    } else if (e.GetKey() == input::Key::Enter || e.GetKey() == input::Key::Return) {
+    } else if (e.GetKey() == input::Key::Enter) {
         if (!m_impl->editingPropName.empty()) {
             m_impl->CommitInlineEdit();
             InvalidateVisual();

@@ -83,10 +83,8 @@ auto Form::SetFormSize(const std::uint32_t width, const std::uint32_t height) ->
         core::UIElement::SetWidth(static_cast<float>(width));
         core::UIElement::SetHeight(static_cast<float>(height));
     }
-    if (m_overlayLayer) {
-        m_overlayLayer->SetWidth(static_cast<float>(width));
-        m_overlayLayer->SetHeight(static_cast<float>(height));
-    }
+    m_overlayLayer->SetWidth(static_cast<float>(width));
+    m_overlayLayer->SetHeight(static_cast<float>(height));
     if (m_window) {
         m_window->SetSize(width, height);
         HandleWindowResize(width, height);
@@ -203,10 +201,8 @@ auto Form::FitContentSize() -> void {
     if (targetW != m_width || targetH != m_height) {
         m_width = targetW;
         m_height = targetH;
-        if (m_overlayLayer) {
-            m_overlayLayer->SetWidth(static_cast<float>(targetW));
-            m_overlayLayer->SetHeight(static_cast<float>(targetH));
-        }
+        m_overlayLayer->SetWidth(static_cast<float>(targetW));
+        m_overlayLayer->SetHeight(static_cast<float>(targetH));
         if (m_window) {
             m_window->SetSize(targetW, targetH);
             HandleWindowResize(targetW, targetH);
@@ -237,7 +233,7 @@ auto Form::SetWindowState(const WindowState state) -> void {
             ::ShowWindow(hwnd, SW_MAXIMIZE);
         } else if (state == WindowState::Minimized) {
             ::ShowWindow(hwnd, SW_MINIMIZE);
-        } else if (state == WindowState::Normal) {
+        } else {
             ::ShowWindow(hwnd, SW_RESTORE);
         }
     }
@@ -258,29 +254,27 @@ auto Form::Show() -> void {
         OnLoad();
     }
 
-    if (m_window) {
 #if defined(_WIN32)
-        if (m_windowState == WindowState::Maximized) {
-            const HWND hwnd = static_cast<HWND>(m_window->GetNativeHandle());
-            if (hwnd) {
-                ::ShowWindow(hwnd, SW_MAXIMIZE);
-            } else {
-                m_window->Show();
-            }
-        } else if (m_windowState == WindowState::Minimized) {
-            const HWND hwnd = static_cast<HWND>(m_window->GetNativeHandle());
-            if (hwnd) {
-                ::ShowWindow(hwnd, SW_MINIMIZE);
-            } else {
-                m_window->Show();
-            }
+    if (m_windowState == WindowState::Maximized) {
+        const HWND hwnd = static_cast<HWND>(m_window->GetNativeHandle());
+        if (hwnd) {
+            ::ShowWindow(hwnd, SW_MAXIMIZE);
         } else {
             m_window->Show();
         }
-#else
+    } else if (m_windowState == WindowState::Minimized) {
+        const HWND hwnd = static_cast<HWND>(m_window->GetNativeHandle());
+        if (hwnd) {
+            ::ShowWindow(hwnd, SW_MINIMIZE);
+        } else {
+            m_window->Show();
+        }
+    } else {
         m_window->Show();
-#endif
     }
+#else
+    m_window->Show();
+#endif
 
     if (!m_isShown) {
         m_isShown = true;
@@ -315,9 +309,7 @@ auto Form::Close() -> void {
 
     OnFormClosing(closingArgs);
     for (const auto& handler : m_closingHandlers) {
-        if (handler) {
-            handler(*this, closingArgs);
-        }
+        handler(*this, closingArgs);
     }
 
     if (closingArgs.Cancel) {
@@ -342,9 +334,7 @@ auto Form::Close() -> void {
 
     OnFormClosed(closedArgs);
     for (const auto& handler : m_closedHandlers) {
-        if (handler) {
-            handler(*this, closedArgs);
-        }
+        handler(*this, closedArgs);
     }
 
     Application::UnregisterForm(this);
@@ -363,7 +353,7 @@ auto Form::ShowDialog(std::shared_ptr<Form> owner) -> DialogResult {
     Show();
     m_inModalLoop = true;
 
-    while (m_inModalLoop && !m_isDisposed && m_window && !m_window->IsClosed()) {
+    while (m_inModalLoop && !m_isDisposed && !m_window->IsClosed()) {
         m_window->WaitEvents(16);
         if (m_dialogResult != DialogResult::None) {
             Close();
@@ -431,12 +421,10 @@ auto Form::CaptureToBitmap() -> std::shared_ptr<graphics::Bitmap> {
 
     const core::Size avail(static_cast<float>(w), static_cast<float>(h));
     layout::LayoutManager::Get().UpdateLayout(*this, avail);
-    if (m_overlayLayer) {
-        m_overlayLayer->SetWidth(avail.width);
-        m_overlayLayer->SetHeight(avail.height);
-        layout::LayoutManager::Get().UpdateLayout(*m_overlayLayer, avail);
-        BringVisualChildToFront(m_overlayLayer.get());
-    }
+    m_overlayLayer->SetWidth(avail.width);
+    m_overlayLayer->SetHeight(avail.height);
+    layout::LayoutManager::Get().UpdateLayout(*m_overlayLayer, avail);
+    BringVisualChildToFront(m_overlayLayer.get());
 
     rendering::SoftwareRenderTarget target;
     target.Resize(w, h);
@@ -489,9 +477,7 @@ auto Form::EnsurePlatformWindow() -> void {
         skiaCtx->Init(m_window->GetNativeHandle(), fbW, fbH);
         m_renderContext = std::move(skiaCtx);
     } else {
-        if (!m_renderTarget) {
-            m_renderTarget = std::make_unique<rendering::SoftwareRenderTarget>();
-        }
+        m_renderTarget = std::make_unique<rendering::SoftwareRenderTarget>();
         m_renderTarget->Resize(fbW, fbH);
         m_renderTarget->SetDpiScale(dpiScale);
     }
@@ -530,12 +516,10 @@ auto Form::RenderFrame() -> void {
 
     const core::Size avail(static_cast<float>(m_width), static_cast<float>(m_height));
     layout::LayoutManager::Get().UpdateLayout(*this, avail);
-    if (m_overlayLayer) {
-        m_overlayLayer->SetWidth(avail.width);
-        m_overlayLayer->SetHeight(avail.height);
-        layout::LayoutManager::Get().UpdateLayout(*m_overlayLayer, avail);
-        BringVisualChildToFront(m_overlayLayer.get());
-    }
+    m_overlayLayer->SetWidth(avail.width);
+    m_overlayLayer->SetHeight(avail.height);
+    layout::LayoutManager::Get().UpdateLayout(*m_overlayLayer, avail);
+    BringVisualChildToFront(m_overlayLayer.get());
 
     const core::Size fbSize = m_window->GetFramebufferSize();
     const std::uint32_t fbW = static_cast<std::uint32_t>(fbSize.width);
@@ -599,10 +583,8 @@ auto Form::HandleWindowResize(const std::uint32_t width, const std::uint32_t hei
         core::UIElement::SetWidth(logW);
         core::UIElement::SetHeight(logH);
     }
-    if (m_overlayLayer) {
-        m_overlayLayer->SetWidth(logW);
-        m_overlayLayer->SetHeight(logH);
-    }
+    m_overlayLayer->SetWidth(logW);
+    m_overlayLayer->SetHeight(logH);
     if (m_renderContext) {
         m_renderContext->Resize(width, height);
     }

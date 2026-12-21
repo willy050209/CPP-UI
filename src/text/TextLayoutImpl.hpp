@@ -23,6 +23,45 @@
 namespace cppui {
 namespace text {
 
+namespace detail {
+
+/// <summary>
+/// Returns whether the current thread forces the pure-C++ fallback text layout path.
+/// 傳回目前執行緒是否強制走純 C++ 備援文字排版路徑。
+/// </summary>
+/// <returns>True when forced fallback layout is active. / 若啟用強制備援排版則傳回 true。</returns>
+COMPAT_NODISCARD auto ShouldForceFallbackTextLayout() noexcept -> bool;
+
+/// <summary>
+/// RAII guard enabling the pure-C++ fallback text layout path on the current thread.
+/// 於目前執行緒作用域內啟用純 C++ 備援文字排版路徑之 RAII 守衛。
+/// </summary>
+class ScopedForceFallbackTextLayout final {
+public:
+    /// <summary>
+    /// Saves the previous thread-local flag state and sets forced fallback layout.
+    /// 儲存先前執行緒區域旗標狀態並設定強制備援排版。
+    /// </summary>
+    /// <param name="enable">Whether to force fallback layout in this scope. / 是否於此作用域強制備援排版。</param>
+    explicit ScopedForceFallbackTextLayout(bool enable = true) noexcept;
+
+    /// <summary>
+    /// Restores the previous thread-local fallback flag state.
+    /// 還原先前的執行緒區域備援旗標狀態。
+    /// </summary>
+    ~ScopedForceFallbackTextLayout() noexcept;
+
+    ScopedForceFallbackTextLayout(const ScopedForceFallbackTextLayout&) = delete;
+    auto operator=(const ScopedForceFallbackTextLayout&) -> ScopedForceFallbackTextLayout& = delete;
+    ScopedForceFallbackTextLayout(ScopedForceFallbackTextLayout&&) = delete;
+    auto operator=(ScopedForceFallbackTextLayout&&) -> ScopedForceFallbackTextLayout& = delete;
+
+private:
+    bool m_previous = false;
+};
+
+} // namespace detail
+
 /// <summary>
 /// Internal shared implementation state for TextLayout.
 /// TextLayout 之內部共享實作狀態結構。

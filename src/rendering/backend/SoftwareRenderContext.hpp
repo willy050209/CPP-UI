@@ -29,6 +29,45 @@
 namespace cppui {
 namespace rendering {
 
+namespace detail {
+
+/// <summary>
+/// Returns whether the current thread forces the pure-C++ fallback text rendering path.
+/// 傳回目前執行緒是否強制走純 C++ 備援文字渲染路徑。
+/// </summary>
+/// <returns>True when forced fallback rendering is active. / 若啟用強制備援渲染則傳回 true。</returns>
+COMPAT_NODISCARD auto ShouldForceFallbackTextRender() noexcept -> bool;
+
+/// <summary>
+/// RAII guard enabling the pure-C++ fallback text rendering path on the current thread.
+/// 於目前執行緒作用域內啟用純 C++ 備援文字渲染路徑之 RAII 守衛。
+/// </summary>
+class ScopedForceFallbackTextRender final {
+public:
+    /// <summary>
+    /// Saves the previous thread-local flag state and sets forced fallback rendering.
+    /// 儲存先前執行緒區域旗標狀態並設定強制備援渲染。
+    /// </summary>
+    /// <param name="enable">Whether to force fallback rendering in this scope. / 是否於此作用域強制備援渲染。</param>
+    explicit ScopedForceFallbackTextRender(bool enable = true) noexcept;
+
+    /// <summary>
+    /// Restores the previous thread-local fallback flag state.
+    /// 還原先前的執行緒區域備援旗標狀態。
+    /// </summary>
+    ~ScopedForceFallbackTextRender() noexcept;
+
+    ScopedForceFallbackTextRender(const ScopedForceFallbackTextRender&) = delete;
+    auto operator=(const ScopedForceFallbackTextRender&) -> ScopedForceFallbackTextRender& = delete;
+    ScopedForceFallbackTextRender(ScopedForceFallbackTextRender&&) = delete;
+    auto operator=(ScopedForceFallbackTextRender&&) -> ScopedForceFallbackTextRender& = delete;
+
+private:
+    bool m_previous = false;
+};
+
+} // namespace detail
+
 /// <summary>
 /// CPU software framebuffer implementation of IRenderTarget (SoftwareRenderTarget).
 /// Maintains a 32-bit BGRA pixel array for direct rasterization and text rendering.

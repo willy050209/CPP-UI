@@ -24,6 +24,64 @@ namespace dialogs {
 
 namespace {
 
+// Thread-local Win32 OS API hook table (all nullptr in production) / 執行緒區域 Win32 API 掛鉤表 (正式環境全為 nullptr)
+thread_local detail::Win32DialogHooks g_win32DialogHooks{};
+
+// Calls hooked or real ::CoInitializeEx / 呼叫掛鉤或真實 ::CoInitializeEx
+static auto CallCoInitializeEx(const std::uint32_t coInit) noexcept -> HRESULT {
+    if (g_win32DialogHooks.coInitializeEx != nullptr) {
+        return static_cast<HRESULT>(g_win32DialogHooks.coInitializeEx(nullptr, coInit));
+    }
+    return ::CoInitializeEx(nullptr, static_cast<DWORD>(coInit));
+}
+
+// Calls hooked or real ::CoUninitialize / 呼叫掛鉤或真實 ::CoUninitialize
+static auto CallCoUninitialize() noexcept -> void {
+    if (g_win32DialogHooks.coUninitialize != nullptr) {
+        g_win32DialogHooks.coUninitialize();
+        return;
+    }
+    ::CoUninitialize();
+}
+
+// Calls hooked or real ::CoCreateInstance / 呼叫掛鉤或真實 ::CoCreateInstance
+static auto CallCoCreateInstance(const CLSID& clsid, const IID& iid, void** const ppv) noexcept -> HRESULT {
+    if (g_win32DialogHooks.coCreateInstance != nullptr) {
+        return static_cast<HRESULT>(
+            g_win32DialogHooks.coCreateInstance(&clsid, nullptr, static_cast<std::uint32_t>(CLSCTX_INPROC_SERVER), &iid, ppv));
+    }
+    return ::CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, iid, ppv);
+}
+
+// Calls hooked or real ::SHCreateItemFromParsingName / 呼叫掛鉤或真實 ::SHCreateItemFromParsingName
+static auto CallSHCreateItemFromParsingName(const wchar_t* const pszPath, void** const ppv) noexcept -> HRESULT {
+    if (g_win32DialogHooks.shCreateItemFromParsingName != nullptr) {
+        return static_cast<HRESULT>(
+            g_win32DialogHooks.shCreateItemFromParsingName(pszPath, nullptr, &IID_IShellItem, ppv));
+    }
+    return ::SHCreateItemFromParsingName(pszPath, nullptr, IID_IShellItem, ppv);
+}
+
+// Calls hooked or real ::CoTaskMemFree / 呼叫掛鉤或真實 ::CoTaskMemFree
+static auto CallCoTaskMemFree(void* const pv) noexcept -> void {
+    if (g_win32DialogHooks.coTaskMemFree != nullptr) {
+        g_win32DialogHooks.coTaskMemFree(pv);
+        return;
+    }
+    ::CoTaskMemFree(pv);
+}
+
+// Calls hooked or real ::MessageBoxW / 呼叫掛鉤或真實 ::MessageBoxW
+static auto CallMessageBoxW(const HWND hwnd,
+                            const wchar_t* const text,
+                            const wchar_t* const caption,
+                            const UINT type) noexcept -> std::int32_t {
+    if (g_win32DialogHooks.messageBoxW != nullptr) {
+        return g_win32DialogHooks.messageBoxW(hwnd, text, caption, static_cast<std::uint32_t>(type));
+    }
+    return static_cast<std::int32_t>(::MessageBoxW(hwnd, text, caption, type));
+}
+
 // Converts a UTF-8 string view to UTF-16 std::wstring / UTF-8 轉 Wide String
 static auto Utf8ToWide(const compat::string_view utf8) -> std::wstring {
     if (utf8.empty()) {
@@ -61,11 +119,11 @@ static auto WideToUtf8(const wchar_t* const wide) -> std::string {
 struct ScopedCom final {
     HRESULT hr = E_FAIL;
     ScopedCom() noexcept {
-        hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        hr = CallCoInitializeEx(static_cast<std::uint32_t>(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
     }
     ~ScopedCom() {
         if (SUCCEEDED(hr)) {
-            ::CoUninitialize();
+            CallCoUninitialize();
         }
     }
 };
@@ -80,7 +138,23 @@ static auto ExtractHwnd(const std::shared_ptr<app::Form>& owner) -> HWND {
 
 } // namespace
 
+namespace detail {
+
+ScopedWin32DialogHooks::ScopedWin32DialogHooks(const Win32DialogHooks& hooks) noexcept
+    : m_previous(g_win32DialogHooks) {
+    g_win32DialogHooks = hooks;
+}
+
+ScopedWin32DialogHooks::~ScopedWin32DialogHooks() {
+    g_win32DialogHooks = m_previous;
+}
+
+} // namespace detail
+
 auto Win32DialogService::IsAvailable() noexcept -> bool {
+    if (g_win32DialogHooks.isAvailable != nullptr) {
+        return g_win32DialogHooks.isAvailable();
+    }
     return true;
 }
 
@@ -152,7 +226,7 @@ auto Win32DialogService::ShowMessageBox(
     }
 
     const HWND hwnd = ExtractHwnd(owner);
-    const std::int32_t ret = static_cast<std::int32_t>(::MessageBoxW(hwnd, wText.c_str(), wCaption.c_str(), uType));
+    const std::int32_t ret = CallMessageBoxW(hwnd, wText.c_str(), wCaption.c_str(), uType);
 
     switch (ret) {
     case IDOK:     return app::DialogResult::OK;
@@ -181,8 +255,7 @@ auto Win32DialogService::ShowOpenFileDialog(
 
     const ScopedCom com;
     void* rawFileOpen{};
-    HRESULT hr = ::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                    IID_IFileOpenDialog, &rawFileOpen);
+    HRESULT hr = CallCoCreateInstance(CLSID_FileOpenDialog, IID_IFileOpenDialog, &rawFileOpen);
     auto* const pFileOpen = static_cast<IFileOpenDialog*>(rawFileOpen);
     if (FAILED(hr) || !pFileOpen) {
         return app::DialogResult::Cancel;
@@ -224,7 +297,7 @@ auto Win32DialogService::ShowOpenFileDialog(
     if (!initialDir.empty()) {
         const std::wstring wDir = Utf8ToWide(initialDir);
         void* rawFolder{};
-        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, &rawFolder)) && rawFolder != nullptr) {
+        if (SUCCEEDED(CallSHCreateItemFromParsingName(wDir.c_str(), &rawFolder)) && rawFolder != nullptr) {
             auto* const pFolder = static_cast<IShellItem*>(rawFolder);
             pFileOpen->SetFolder(pFolder);
             pFolder->Release();
@@ -281,7 +354,7 @@ auto Win32DialogService::ShowOpenFileDialog(
                         if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath))) {
                             const std::string pathUtf8 = WideToUtf8(pszPath);
                             outSelectedFiles.push_back(pathUtf8);
-                            ::CoTaskMemFree(pszPath);
+                            CallCoTaskMemFree(pszPath);
                         }
                         pItem->Release();
                     }
@@ -298,7 +371,7 @@ auto Win32DialogService::ShowOpenFileDialog(
                 if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath))) {
                     outSelectedFile = WideToUtf8(pszPath);
                     outSelectedFiles.push_back(outSelectedFile);
-                    ::CoTaskMemFree(pszPath);
+                    CallCoTaskMemFree(pszPath);
                 }
                 pItem->Release();
             }
@@ -325,8 +398,7 @@ auto Win32DialogService::ShowSaveFileDialog(
 
     const ScopedCom com;
     void* rawFileSave{};
-    HRESULT hr = ::CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                    IID_IFileSaveDialog, &rawFileSave);
+    HRESULT hr = CallCoCreateInstance(CLSID_FileSaveDialog, IID_IFileSaveDialog, &rawFileSave);
     auto* const pFileSave = static_cast<IFileSaveDialog*>(rawFileSave);
     if (FAILED(hr) || !pFileSave) {
         return app::DialogResult::Cancel;
@@ -368,7 +440,7 @@ auto Win32DialogService::ShowSaveFileDialog(
     if (!initialDir.empty()) {
         const std::wstring wDir = Utf8ToWide(initialDir);
         void* rawFolder{};
-        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, &rawFolder)) && rawFolder != nullptr) {
+        if (SUCCEEDED(CallSHCreateItemFromParsingName(wDir.c_str(), &rawFolder)) && rawFolder != nullptr) {
             auto* const pFolder = static_cast<IShellItem*>(rawFolder);
             pFileSave->SetFolder(pFolder);
             pFolder->Release();
@@ -416,7 +488,7 @@ auto Win32DialogService::ShowSaveFileDialog(
             PWSTR pszPath = nullptr;
             if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath))) {
                 outSelectedFile = WideToUtf8(pszPath);
-                ::CoTaskMemFree(pszPath);
+                CallCoTaskMemFree(pszPath);
             }
             pItem->Release();
         }
@@ -437,8 +509,7 @@ auto Win32DialogService::ShowFolderBrowserDialog(
 
     const ScopedCom com;
     void* rawFolderDlg{};
-    HRESULT hr = ::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                    IID_IFileOpenDialog, &rawFolderDlg);
+    HRESULT hr = CallCoCreateInstance(CLSID_FileOpenDialog, IID_IFileOpenDialog, &rawFolderDlg);
     auto* const pFolderDlg = static_cast<IFileOpenDialog*>(rawFolderDlg);
     if (FAILED(hr) || !pFolderDlg) {
         return app::DialogResult::Cancel;
@@ -460,7 +531,7 @@ auto Win32DialogService::ShowFolderBrowserDialog(
     if (!initialDir.empty()) {
         const std::wstring wDir = Utf8ToWide(initialDir);
         void* rawFolder{};
-        if (SUCCEEDED(::SHCreateItemFromParsingName(wDir.c_str(), nullptr, IID_IShellItem, &rawFolder)) && rawFolder != nullptr) {
+        if (SUCCEEDED(CallSHCreateItemFromParsingName(wDir.c_str(), &rawFolder)) && rawFolder != nullptr) {
             auto* const pFolder = static_cast<IShellItem*>(rawFolder);
             pFolderDlg->SetFolder(pFolder);
             pFolder->Release();
@@ -476,7 +547,7 @@ auto Win32DialogService::ShowFolderBrowserDialog(
             PWSTR pszPath = nullptr;
             if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath))) {
                 outSelectedPath = WideToUtf8(pszPath);
-                ::CoTaskMemFree(pszPath);
+                CallCoTaskMemFree(pszPath);
             }
             pItem->Release();
         }

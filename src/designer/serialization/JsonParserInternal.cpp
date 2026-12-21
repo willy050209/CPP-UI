@@ -325,7 +325,7 @@ auto JsonValue::ToString(const std::int32_t indentLevel) const -> std::string {
         case JsonType::Boolean:
             return m_bool ? "true" : "false";
         case JsonType::Number: {
-            if (std::floor(m_number) == m_number && !std::isinf(m_number) && !std::isnan(m_number)) {
+            if (std::floor(m_number) == m_number && !std::isinf(m_number)) {
                 // Omit .0 for integral numbers within int64 range / 若為整數且範圍在 int64 內，避免輸出 .0
                 const std::int64_t i = static_cast<std::int64_t>(m_number);
                 return std::to_string(i);

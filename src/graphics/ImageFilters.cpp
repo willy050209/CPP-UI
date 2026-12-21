@@ -177,9 +177,7 @@ auto ImageFilters::ToGrayscale(
     const ParallelOptions& options
 ) -> std::shared_ptr<Bitmap> {
     auto clone = src.Clone();
-    if (clone) {
-        Grayscale(*clone, method, options);
-    }
+    Grayscale(*clone, method, options);
     return clone;
 }
 
@@ -296,7 +294,7 @@ auto ImageFilters::AdaptiveThreshold(
 
     const std::uint32_t width = bmp.GetWidth();
     const std::uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) {
+    if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
         return;
     }
 
@@ -447,7 +445,7 @@ auto ImageFilters::MedianBlur(
 
     const std::uint32_t width = bmp.GetWidth();
     const std::uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) {
+    if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
         return;
     }
 
@@ -555,7 +553,7 @@ auto ImageFilters::MotionBlur(
             ++count;
         }
     }
-    kernel.divisor = (count > 0) ? count : 1;
+    kernel.divisor = count;
 
     Bitmap dst(bmp.GetWidth(), bmp.GetHeight());
     ConvolutionEngine::Convolve2D(bmp, dst, kernel, BorderMode::Replicate, options);
@@ -576,7 +574,7 @@ auto ImageFilters::BilateralFilter(
 
     const std::uint32_t width = bmp.GetWidth();
     const std::uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) {
+    if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
         return;
     }
 
@@ -664,7 +662,7 @@ auto ImageFilters::DetectEdges(
 ) -> void {
     const std::uint32_t width = bmp.GetWidth();
     const std::uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) {
+    if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
         return;
     }
 
@@ -736,7 +734,7 @@ auto ImageFilters::Canny(
 
     const std::uint32_t width = bmp.GetWidth();
     const std::uint32_t height = bmp.GetHeight();
-    if (width == 0 || height == 0) {
+    if (static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) == std::uint64_t{0}) {
         return;
     }
 
@@ -776,11 +774,11 @@ auto ImageFilters::Canny(
                 angle += 180.0f;
             }
 
-            if ((angle >= 0.0f && angle < 22.5f) || (angle >= 157.5f && angle <= 180.0f)) {
+            if (angle < 22.5f || angle >= 157.5f) {
                 sector[idx] = 0; // Horizontal (0 deg) / 水平
-            } else if (angle >= 22.5f && angle < 67.5f) {
+            } else if (angle < 67.5f) {
                 sector[idx] = 1; // Diagonal (45 deg) / 對角
-            } else if (angle >= 67.5f && angle < 112.5f) {
+            } else if (angle < 112.5f) {
                 sector[idx] = 2; // Vertical (90 deg) / 垂直
             } else {
                 sector[idx] = 3; // Anti-diagonal (135 deg) / 反對角

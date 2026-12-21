@@ -700,6 +700,29 @@ static auto GetFreeTypeResources() -> FreeTypeRasterResources& {
 
 } // anonymous namespace
 
+namespace {
+
+thread_local bool s_forceFallbackTextRender = false;
+
+} // anonymous namespace
+
+namespace detail {
+
+auto ShouldForceFallbackTextRender() noexcept -> bool {
+    return s_forceFallbackTextRender;
+}
+
+ScopedForceFallbackTextRender::ScopedForceFallbackTextRender(const bool enable) noexcept
+    : m_previous(s_forceFallbackTextRender) {
+    s_forceFallbackTextRender = enable;
+}
+
+ScopedForceFallbackTextRender::~ScopedForceFallbackTextRender() noexcept {
+    s_forceFallbackTextRender = m_previous;
+}
+
+} // namespace detail
+
 auto SoftwareRenderTarget::DrawText(
     const compat::string_view text,
     const core::Point origin,
@@ -731,6 +754,7 @@ auto SoftwareRenderTarget::DrawText(
     }
 
 #ifdef _WIN32
+    if (!detail::ShouldForceFallbackTextRender()) {
     const std::int32_t wideLen = MultiByteToWideChar(
         CP_UTF8, 0, text.data(), static_cast<std::int32_t>(text.size()), nullptr, 0);
     if (wideLen > 0) {
@@ -839,6 +863,7 @@ auto SoftwareRenderTarget::DrawText(
             DeleteObject(hFont);
             DeleteDC(memDC);
         }
+    }
     }
 #endif
 
@@ -1046,6 +1071,7 @@ auto SoftwareRenderTarget::DrawTextLayout(
     }
 
 #ifdef _WIN32
+    if (!detail::ShouldForceFallbackTextRender()) {
     auto& dwriteRes = GetDWriteResources();
     if (dwriteRes.EnsureInitialized()) {
         auto* const pLayout = static_cast<IDWriteTextLayout*>(nativeLayoutHandle);
@@ -1143,6 +1169,7 @@ auto SoftwareRenderTarget::DrawTextLayout(
                 }
             }
         }
+    }
     }
 #endif
 
