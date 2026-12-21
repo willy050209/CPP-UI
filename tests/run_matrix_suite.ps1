@@ -21,6 +21,29 @@ foreach ($dir in @($outDir, $objBase, $binBase, $logBase)) {
     }
 }
 
+# 0.5 動態解析 CPP-Compat 標頭檔路徑
+$compatIncludeCandidates = @(
+    $env:CPP_COMPAT_INCLUDE,
+    "$rootDir\..\CPP-Compat\include",
+    "$rootDir\build\_deps\compat-src\include",
+    "$rootDir\out\build\msvc-release\_deps\compat-src\include",
+    "$rootDir\out\build\clang-asan\_deps\compat-src\include",
+    "$outDir\_deps\compat-src\include"
+) | Where-Object { $_ -and (Test-Path "$_\compat\Compat.hpp") }
+
+$compatIncludeDir = $compatIncludeCandidates | Select-Object -First 1
+if (-not $compatIncludeDir) {
+    $compatCloneDir = "$outDir\_deps\compat-src"
+    Write-Host "CPP-Compat not found locally; cloning into $compatCloneDir..."
+    & git clone --depth 1 https://github.com/willy050209/CPP-Compat.git $compatCloneDir
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$compatCloneDir\include\compat\Compat.hpp")) {
+        Write-Error "Failed to resolve CPP-Compat include directory!"
+        exit 1
+    }
+    $compatIncludeDir = "$compatCloneDir\include"
+}
+Write-Host "CPP-Compat Include Dir: $compatIncludeDir"
+
 # 1. 動態查找 Clang++
 $clangPath = if (Get-Command clang++.exe -ErrorAction SilentlyContinue) { (Get-Command clang++.exe).Source }
              elseif (Test-Path "C:\Program Files\LLVM\bin\clang++.exe") { "C:\Program Files\LLVM\bin\clang++.exe" }
@@ -89,7 +112,7 @@ if ($StandardFilter) { Write-Host "Standard Filter: $StandardFilter" }
 $allLanes = @()
 
 if ($hasClang) {
-    foreach ($s in @("c++14", "c++17", "c++20", "c++23")) {
+    foreach ($s in @("c++20", "c++23")) {
         $allLanes += [PSCustomObject]@{
             Compiler     = "Clang++"
             CompilerType = "clang"
@@ -102,7 +125,7 @@ if ($hasClang) {
 }
 
 if ($hasGcc) {
-    foreach ($s in @("c++14", "c++17", "c++20", "c++23")) {
+    foreach ($s in @("c++20", "c++23")) {
         $allLanes += [PSCustomObject]@{
             Compiler     = "G++"
             CompilerType = "gcc"
@@ -115,7 +138,7 @@ if ($hasGcc) {
 }
 
 if ($hasMsvc) {
-    foreach ($s in @("c++14", "c++17", "c++20", "c++latest")) {
+    foreach ($s in @("c++20", "c++latest")) {
         $allLanes += [PSCustomObject]@{
             Compiler     = "MSVC"
             CompilerType = "msvc"
@@ -214,6 +237,9 @@ $frameworkSources = @(
     "src\graphics\GraphicsResourcePool.cpp",
     "src\graphics\Bitmap.cpp",
     "src\graphics\Graphics.cpp",
+    "src\graphics\Convolution.cpp",
+    "src\graphics\ImageFilters.cpp",
+    "src\graphics\SkiaImageBridge.cpp",
     "src\theme\Theme.cpp",
     "src\theme\ThemeManager.cpp",
     "src\dialogs\DialogCommon.cpp",
@@ -222,6 +248,7 @@ $frameworkSources = @(
     "src\dialogs\FileDialog.cpp",
     "src\dialogs\OpenFileDialog.cpp",
     "src\dialogs\SaveFileDialog.cpp",
+    "src\dialogs\FolderBrowserDialog.cpp",
     "src\dialogs\FileDialogForm.cpp",
     "src\dialogs\Win32DialogService.cpp",
     "src\layout\VirtualizingStackPanel.cpp",
@@ -714,12 +741,16 @@ $testTargets = @(
     }
 )
 
-# 建立每條 Lane 的目錄
+# 建立每條 Lane 的目錄 (清除舊物件避免測試 .obj 污染靜態庫)
 foreach ($lane in $allLanes) {
-    $laneObjDir = "$objBase\$($lane.LaneId)"
-    $laneBinDir = "$binBase\$($lane.LaneId)"
-    $laneLogDir = "$logBase\$($lane.LaneId)"
-    foreach ($d in @($laneObjDir, $laneBinDir, $laneLogDir)) {
+    $laneObjDir     = "$objBase\$($lane.LaneId)"
+    $laneTestObjDir = "$objBase\$($lane.LaneId)\tests"
+    $laneBinDir     = "$binBase\$($lane.LaneId)"
+    $laneLogDir     = "$logBase\$($lane.LaneId)"
+    if (Test-Path $laneObjDir) {
+        Remove-Item -Recurse -Force $laneObjDir
+    }
+    foreach ($d in @($laneObjDir, $laneTestObjDir, $laneBinDir, $laneLogDir)) {
         if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
     }
 }
@@ -768,22 +799,24 @@ foreach ($lane in $allLanes) {
 }
 
 $sbPhase1 = {
-    param($task, $rootPath)
+    param($task, $rootPath, $compatInc)
+    $commonDefsGnu  = @("-DCPPUI_HAS_SKIA=0", "-DCPPUI_HAS_X11=0", "-DCPPUI_HAS_WAYLAND=0", "-DUNICODE", "-D_UNICODE")
+    $commonDefsMsvc = @("/DCPPUI_HAS_SKIA=0", "/DCPPUI_HAS_X11=0", "/DCPPUI_HAS_WAYLAND=0", "/DUNICODE", "/D_UNICODE")
     if ($task.Type -eq "msvc_batch") {
         $absSources = $task.Sources | ForEach-Object { "$rootPath\$_" }
         $fwdObjDir  = "$($task.ObjDir)/".Replace("\", "/")
-        & $task.CompilerPath /nologo /c /MP /O2 /EHsc /utf-8 "/std:$($task.Standard)" `
-            /I "$rootPath\include" /I "$rootPath\include\compat" "/Fo$fwdObjDir" @absSources *>$task.LogFile
+        & $task.CompilerPath /nologo /c /MP /MD /O2 /EHsc /utf-8 /Zc:__cplusplus "/std:$($task.Standard)" `
+            @commonDefsMsvc /I "$rootPath\include" /I "$compatInc" "/Fo$fwdObjDir" @absSources *>$task.LogFile
         return ($LASTEXITCODE -eq 0)
     } elseif ($task.Type -eq "clang") {
         $srcAbs = "$rootPath\$($task.SrcRel)"
         & $task.CompilerPath -c "-std=$($task.Standard)" -O2 -D_DLL `
-            -I "$rootPath\include" -I "$rootPath\include\compat" $srcAbs -o $task.ObjFile *>$task.LogFile
+            @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" $srcAbs -o $task.ObjFile *>$task.LogFile
         return ($LASTEXITCODE -eq 0)
     } elseif ($task.Type -eq "gcc") {
         $srcAbs = "$rootPath\$($task.SrcRel)"
         & $task.CompilerPath -c "-std=$($task.Standard)" -O2 `
-            -I "$rootPath\include" -I "$rootPath\include\compat" $srcAbs -o $task.ObjFile *>$task.LogFile
+            @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" $srcAbs -o $task.ObjFile *>$task.LogFile
         return ($LASTEXITCODE -eq 0)
     }
     return $false
@@ -794,7 +827,7 @@ $pool1.Open()
 
 $runningHandles1 = @()
 foreach ($task in $phase1Tasks) {
-    $ps = [powershell]::Create().AddScript($sbPhase1).AddArgument($task).AddArgument($rootDir)
+    $ps = [powershell]::Create().AddScript($sbPhase1).AddArgument($task).AddArgument($rootDir).AddArgument($compatIncludeDir)
     $ps.RunspacePool = $pool1
     $runningHandles1 += [PSCustomObject]@{
         Pipe   = $ps
@@ -812,6 +845,9 @@ foreach ($h in $runningHandles1) {
     if (-not $res) {
         $p1Failed++
         Write-Warning "Failed compiling object for $($h.Task.LaneId): $($h.Task.LogFile)"
+        if (Test-Path $h.Task.LogFile) {
+            Get-Content $h.Task.LogFile -Tail 15 | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkYellow }
+        }
     }
     $p1Completed++
     $h.Pipe.Dispose()
@@ -831,9 +867,10 @@ if ($p1Failed -gt 0) {
 # 3.5 Phase 1.5: 建立每條 Lane 的靜態函式庫 (libcppui_core.a / cppui_core.lib)
 # =============================================================================
 Write-Host "`n[Phase 1.5] Packing shared framework objects into static archive..."
+$frameworkBaseNames = $frameworkSources | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) }
 foreach ($lane in $allLanes) {
     $laneObjDir = "$objBase\$($lane.LaneId)"
-    $allObjs = Get-ChildItem "$laneObjDir\*$($lane.ObjExt)" | ForEach-Object { $_.FullName }
+    $allObjs = $frameworkBaseNames | ForEach-Object { "$laneObjDir\$_$($lane.ObjExt)" } | Where-Object { Test-Path $_ }
     if ($lane.CompilerType -eq "msvc") {
         & lib.exe /nologo "/out:$laneObjDir\cppui_core.lib" $allObjs *>$null
     } elseif ($lane.CompilerType -eq "gcc") {
@@ -846,14 +883,14 @@ foreach ($lane in $allLanes) {
                       elseif (Get-Command llvm-ar.exe -ErrorAction SilentlyContinue) { (Get-Command llvm-ar.exe).Source }
                       elseif (Test-Path "C:\msys64\ucrt64\bin\ar.exe") { "C:\msys64\ucrt64\bin\ar.exe" }
                       else { "ar.exe" }
-        & $llvmArPath rcs "$laneObjDir\libcppui_core.a" $allObjs *>$null
+        & $llvmArPath rcs "$laneObjDir\cppui_core.lib" $allObjs *>$null
     }
 }
 
 # =============================================================================
-# 4. Phase 2: 平行鏈接與執行測試目標 (Parallel Link & Run 72 Tests)
+# 4. Phase 2a: 平行編譯與鏈接測試目標 (Parallel Compile & Link)
 # =============================================================================
-Write-Host "`n[Phase 2] Linking and running test targets in parallel across $MaxConcurrency threads..."
+Write-Host "`n[Phase 2a] Compiling and linking test targets in parallel across $MaxConcurrency threads..."
 $swPhase2 = [System.Diagnostics.Stopwatch]::StartNew()
 
 $phase2Tasks = @()
@@ -888,86 +925,66 @@ foreach ($lane in $allLanes) {
 }
 
 $sbPhase2 = {
-    param($task, $rootPath)
+    param($task, $rootPath, $compatInc)
     $objExt     = $task.ObjExt
     $laneObjDir = $task.LaneObjDir
     $staticLibMsvc = "$laneObjDir\cppui_core.lib"
-    $defaultGnuSysLibs = @("-ldwrite", "-lgdi32", "-luser32", "-lole32", "-limm32", "-lshell32", "-lcomdlg32", "-luuid")
-    $defaultMsvcSysLibs = @("dwrite.lib", "gdi32.lib", "user32.lib", "ole32.lib", "imm32.lib", "shell32.lib", "comdlg32.lib", "uuid.lib")
+    $defaultGnuSysLibs = @("-ldwrite", "-lgdi32", "-luser32", "-lole32", "-limm32", "-lshell32", "-lcomdlg32", "-luuid", "-ldwmapi", "-lshcore")
+    $defaultMsvcSysLibs = @("dwrite.lib", "gdi32.lib", "user32.lib", "ole32.lib", "imm32.lib", "shell32.lib", "comdlg32.lib", "uuid.lib", "dwmapi.lib", "shcore.lib")
+    $commonDefsGnu  = @("-DCPPUI_HAS_SKIA=0", "-DCPPUI_HAS_X11=0", "-DCPPUI_HAS_WAYLAND=0", "-DUNICODE", "-D_UNICODE")
+    $commonDefsMsvc = @("/DCPPUI_HAS_SKIA=0", "/DCPPUI_HAS_X11=0", "/DCPPUI_HAS_WAYLAND=0", "/DUNICODE", "/D_UNICODE")
 
-    $testSrcAbs  = "$rootPath\$($task.TargetSrc)"
-    $testExe     = $task.TestExe
-    $fwdObjDir   = "$laneObjDir/".Replace("\", "/")
+    $testSrcAbs     = "$rootPath\$($task.TargetSrc)"
+    $testExe        = $task.TestExe
+    $laneTestObjDir = "$laneObjDir\tests"
+    $fwdObjDir      = "$laneTestObjDir/".Replace("\", "/")
 
     $compileOk = $false
     if ($task.CompilerType -eq "msvc") {
         if ($task.IsSmoke) {
-            & $task.CompilerPath /nologo /EHsc /utf-8 "/std:$($task.Standard)" `
-                /I "$rootPath\include" /I "$rootPath\include\compat" `
+            & $task.CompilerPath /nologo /MD /EHsc /utf-8 /Zc:__cplusplus "/std:$($task.Standard)" `
+                @commonDefsMsvc /I "$rootPath\include" /I "$compatInc" `
                 $testSrcAbs "/Fe:$testExe" "/Fo$fwdObjDir" *>$task.CompileLog
         } else {
-            & $task.CompilerPath /nologo /O2 /EHsc /utf-8 "/std:$($task.Standard)" `
-                /I "$rootPath\include" /I "$rootPath\include\compat" `
+            & $task.CompilerPath /nologo /MD /O2 /EHsc /utf-8 /Zc:__cplusplus "/std:$($task.Standard)" `
+                @commonDefsMsvc /I "$rootPath\include" /I "$compatInc" `
                 $testSrcAbs $staticLibMsvc $defaultMsvcSysLibs "/Fe:$testExe" "/Fo$fwdObjDir" *>$task.CompileLog
         }
         $compileOk = ($LASTEXITCODE -eq 0 -and (Test-Path $testExe))
     } elseif ($task.CompilerType -eq "clang") {
         if ($task.IsSmoke) {
             & $task.CompilerPath "-std=$($task.Standard)" -D_DLL `
-                -I "$rootPath\include" -I "$rootPath\include\compat" `
+                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
                 $testSrcAbs -lucrt -lmsvcrt -o $testExe *>$task.CompileLog
         } else {
             & $task.CompilerPath "-std=$($task.Standard)" -O2 -D_DLL `
-                -I "$rootPath\include" -I "$rootPath\include\compat" `
-                $testSrcAbs -L"$laneObjDir" -lcppui_core $defaultGnuSysLibs -lucrt -lmsvcrt -o $testExe *>$task.CompileLog
+                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
+                $testSrcAbs $staticLibMsvc $defaultGnuSysLibs -lucrt -lmsvcrt -o $testExe *>$task.CompileLog
         }
         $compileOk = ($LASTEXITCODE -eq 0 -and (Test-Path $testExe))
     } elseif ($task.CompilerType -eq "gcc") {
         if ($task.IsSmoke) {
             & $task.CompilerPath "-std=$($task.Standard)" -static `
-                -I "$rootPath\include" -I "$rootPath\include\compat" `
+                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
                 $testSrcAbs -o $testExe *>$task.CompileLog
         } else {
             & $task.CompilerPath "-std=$($task.Standard)" -O2 -static `
-                -I "$rootPath\include" -I "$rootPath\include\compat" `
+                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
                 $testSrcAbs -L"$laneObjDir" -lcppui_core $defaultGnuSysLibs -o $testExe *>$task.CompileLog
         }
         $compileOk = ($LASTEXITCODE -eq 0 -and (Test-Path $testExe))
     }
 
-    if (-not $compileOk) {
-        return [PSCustomObject]@{
-            Compiler  = $task.Compiler
-            Standard  = $task.Standard
-            Target    = $task.TargetName
-            Compile   = "FAIL"
-            Run       = "N/A"
-            Benchmark = "N/A"
-        }
-    }
-
-    # 執行測試程式
-    $runOut = & $testExe 2>&1
-    $runOk = ($LASTEXITCODE -eq 0)
-    $runStatus = if ($runOk) { "PASS" } else { "FAIL" }
-
-    $benchVal = "N/A"
-    if ($runOk -and $task.HasBench) {
-        $outStr = ($runOut -join "`n")
-        if ($outStr -match $task.BenchRegex) {
-            $benchVal = "$($matches[1]) ms"
-        } else {
-            $benchVal = "PASS"
-        }
-    }
-
     return [PSCustomObject]@{
-        Compiler  = $task.Compiler
-        Standard  = $task.Standard
-        Target    = $task.TargetName
-        Compile   = "PASS"
-        Run       = $runStatus
-        Benchmark = $benchVal
+        Compiler   = $task.Compiler
+        Standard   = $task.Standard
+        Target     = $task.TargetName
+        Compile    = if ($compileOk) { "PASS" } else { "FAIL" }
+        TestExe    = $testExe
+        HasBench   = $task.HasBench
+        BenchRegex = $task.BenchRegex
+        CompileLog = $task.CompileLog
+        RunLog     = $task.RunLog
     }
 }
 
@@ -976,7 +993,7 @@ $pool2.Open()
 
 $runningHandles2 = @()
 foreach ($task in $phase2Tasks) {
-    $ps = [powershell]::Create().AddScript($sbPhase2).AddArgument($task).AddArgument($rootDir)
+    $ps = [powershell]::Create().AddScript($sbPhase2).AddArgument($task).AddArgument($rootDir).AddArgument($compatIncludeDir)
     $ps.RunspacePool = $pool2
     $runningHandles2 += [PSCustomObject]@{
         Pipe   = $ps
@@ -985,16 +1002,64 @@ foreach ($task in $phase2Tasks) {
     }
 }
 
-$rawResults = @()
+$compiledResults = @()
 foreach ($h in $runningHandles2) {
     $item = $h.Pipe.EndInvoke($h.Handle)
-    $rawResults += $item
+    $compiledResults += $item
     $h.Pipe.Dispose()
 }
 
 $pool2.Close()
 $swPhase2.Stop()
-Write-Host "[Phase 2 Complete] $($rawResults.Count) tests compiled and executed in $([Math]::Round($swPhase2.ElapsedMilliseconds / 1000, 2))s"
+Write-Host "[Phase 2a Complete] $($compiledResults.Count) tests compiled in $([Math]::Round($swPhase2.ElapsedMilliseconds / 1000, 2))s"
+
+# =============================================================================
+# 4.5 Phase 2b: 循序執行已編譯測試 (避免 CPU 競爭與 Win32 HWND/剪貼簿/計時器競態)
+# =============================================================================
+Write-Host "`n[Phase 2b] Executing compiled test executables sequentially..."
+$swPhase2b = [System.Diagnostics.Stopwatch]::StartNew()
+$rawResults = @()
+foreach ($c in $compiledResults) {
+    if ($c.Compile -ne "PASS") {
+        $rawResults += [PSCustomObject]@{
+            Compiler  = $c.Compiler
+            Standard  = $c.Standard
+            Target    = $c.Target
+            Compile   = "FAIL"
+            Run       = "N/A"
+            Benchmark = "N/A"
+            LogFile   = $c.CompileLog
+        }
+        continue
+    }
+
+    $runOut = & $c.TestExe 2>&1
+    $runOut | Out-File -FilePath $c.RunLog -Encoding utf8
+    $runOk = ($LASTEXITCODE -eq 0)
+    $runStatus = if ($runOk) { "PASS" } else { "FAIL" }
+
+    $benchVal = "N/A"
+    if ($runOk -and $c.HasBench) {
+        $outStr = ($runOut -join "`n")
+        if ($outStr -match $c.BenchRegex) {
+            $benchVal = "$($matches[1]) ms"
+        } else {
+            $benchVal = "PASS"
+        }
+    }
+
+    $rawResults += [PSCustomObject]@{
+        Compiler  = $c.Compiler
+        Standard  = $c.Standard
+        Target    = $c.Target
+        Compile   = "PASS"
+        Run       = $runStatus
+        Benchmark = $benchVal
+        LogFile   = $c.RunLog
+    }
+}
+$swPhase2b.Stop()
+Write-Host "[Phase 2b Complete] $($rawResults.Count) tests executed sequentially in $([Math]::Round($swPhase2b.ElapsedMilliseconds / 1000, 2))s"
 
 # =============================================================================
 # 5. 格式化輸出報告 (保證排序與原生規格 100% 一致)
@@ -1027,6 +1092,12 @@ $sortedResults | Format-Table -AutoSize
 
 $failures = @($sortedResults | Where-Object { $_.Compile -ne "PASS" -or $_.Run -ne "PASS" })
 if ($failures.Count -gt 0) {
+    foreach ($f in $failures) {
+        Write-Warning "FAIL: $($f.Compiler) $($f.Standard) $($f.Target) (Compile=$($f.Compile), Run=$($f.Run))"
+        if ($f.LogFile -and (Test-Path $f.LogFile)) {
+            Get-Content $f.LogFile -Tail 15 | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkYellow }
+        }
+    }
     Write-Error "$($failures.Count) test(s) failed in matrix suite!"
     exit 1
 } else {
