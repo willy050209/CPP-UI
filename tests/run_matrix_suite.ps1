@@ -802,22 +802,32 @@ $sbPhase1 = {
     param($task, $rootPath, $compatInc)
     $commonDefsGnu  = @("-DCPPUI_HAS_SKIA=0", "-DCPPUI_HAS_X11=0", "-DCPPUI_HAS_WAYLAND=0", "-DUNICODE", "-D_UNICODE")
     $commonDefsMsvc = @("/DCPPUI_HAS_SKIA=0", "/DCPPUI_HAS_X11=0", "/DCPPUI_HAS_WAYLAND=0", "/DUNICODE", "/D_UNICODE")
-    if ($task.Type -eq "msvc_batch") {
-        $absSources = $task.Sources | ForEach-Object { "$rootPath\$_" }
-        $fwdObjDir  = "$($task.ObjDir)/".Replace("\", "/")
-        & $task.CompilerPath /nologo /c /MP /MD /O2 /EHsc /utf-8 /Zc:__cplusplus "/std:$($task.Standard)" `
-            @commonDefsMsvc /I "$rootPath\include" /I "$compatInc" "/Fo$fwdObjDir" @absSources *>$task.LogFile
-        return ($LASTEXITCODE -eq 0)
-    } elseif ($task.Type -eq "clang") {
-        $srcAbs = "$rootPath\$($task.SrcRel)"
-        & $task.CompilerPath -c "-std=$($task.Standard)" -O2 -D_DLL `
-            @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" $srcAbs -o $task.ObjFile *>$task.LogFile
-        return ($LASTEXITCODE -eq 0)
-    } elseif ($task.Type -eq "gcc") {
-        $srcAbs = "$rootPath\$($task.SrcRel)"
-        & $task.CompilerPath -c "-std=$($task.Standard)" -O2 `
-            @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" $srcAbs -o $task.ObjFile *>$task.LogFile
-        return ($LASTEXITCODE -eq 0)
+    $global:LASTEXITCODE = -1
+    $invokedOk = $false
+    try {
+        if ($task.Type -eq "msvc_batch") {
+            $absSources = $task.Sources | ForEach-Object { "$rootPath\$_" }
+            $fwdObjDir  = "$($task.ObjDir)/".Replace("\", "/")
+            & $task.CompilerPath /nologo /c /MP /MD /O2 /EHsc /utf-8 /Zc:__cplusplus "/std:$($task.Standard)" `
+                @commonDefsMsvc /I "$rootPath\include" /I "$compatInc" "/Fo$fwdObjDir" @absSources *>$task.LogFile
+            $invokedOk = $?
+            return ($invokedOk -and ($LASTEXITCODE -eq 0))
+        } elseif ($task.Type -eq "clang") {
+            $srcAbs = "$rootPath\$($task.SrcRel)"
+            & $task.CompilerPath -c "-std=$($task.Standard)" -O2 -D_DLL `
+                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" $srcAbs -o $task.ObjFile *>$task.LogFile
+            $invokedOk = $?
+            return ($invokedOk -and ($LASTEXITCODE -eq 0))
+        } elseif ($task.Type -eq "gcc") {
+            $srcAbs = "$rootPath\$($task.SrcRel)"
+            & $task.CompilerPath -c "-std=$($task.Standard)" -O2 `
+                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" $srcAbs -o $task.ObjFile *>$task.LogFile
+            $invokedOk = $?
+            return ($invokedOk -and ($LASTEXITCODE -eq 0))
+        }
+    } catch {
+        "[Invocation Error] $($_.Exception.Message)" | Out-File -FilePath $task.LogFile -Encoding utf8
+        return $false
     }
     return $false
 }
@@ -940,39 +950,49 @@ $sbPhase2 = {
     $fwdObjDir      = "$laneTestObjDir/".Replace("\", "/")
 
     $compileOk = $false
-    if ($task.CompilerType -eq "msvc") {
-        if ($task.IsSmoke) {
-            & $task.CompilerPath /nologo /MD /EHsc /utf-8 /Zc:__cplusplus "/std:$($task.Standard)" `
-                @commonDefsMsvc /I "$rootPath\include" /I "$compatInc" `
-                $testSrcAbs "/Fe:$testExe" "/Fo$fwdObjDir" *>$task.CompileLog
-        } else {
-            & $task.CompilerPath /nologo /MD /O2 /EHsc /utf-8 /Zc:__cplusplus "/std:$($task.Standard)" `
-                @commonDefsMsvc /I "$rootPath\include" /I "$compatInc" `
-                $testSrcAbs $staticLibMsvc $defaultMsvcSysLibs "/Fe:$testExe" "/Fo$fwdObjDir" *>$task.CompileLog
+    $global:LASTEXITCODE = -1
+    $invokedOk = $false
+    try {
+        if ($task.CompilerType -eq "msvc") {
+            if ($task.IsSmoke) {
+                & $task.CompilerPath /nologo /MD /EHsc /utf-8 /Zc:__cplusplus "/std:$($task.Standard)" `
+                    @commonDefsMsvc /I "$rootPath\include" /I "$compatInc" `
+                    $testSrcAbs "/Fe:$testExe" "/Fo$fwdObjDir" *>$task.CompileLog
+            } else {
+                & $task.CompilerPath /nologo /MD /O2 /EHsc /utf-8 /Zc:__cplusplus "/std:$($task.Standard)" `
+                    @commonDefsMsvc /I "$rootPath\include" /I "$compatInc" `
+                    $testSrcAbs $staticLibMsvc $defaultMsvcSysLibs "/Fe:$testExe" "/Fo$fwdObjDir" *>$task.CompileLog
+            }
+            $invokedOk = $?
+            $compileOk = ($invokedOk -and ($LASTEXITCODE -eq 0) -and (Test-Path $testExe))
+        } elseif ($task.CompilerType -eq "clang") {
+            if ($task.IsSmoke) {
+                & $task.CompilerPath "-std=$($task.Standard)" -D_DLL `
+                    @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
+                    $testSrcAbs -lucrt -lmsvcrt -o $testExe *>$task.CompileLog
+            } else {
+                & $task.CompilerPath "-std=$($task.Standard)" -O2 -D_DLL `
+                    @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
+                    $testSrcAbs $staticLibMsvc $defaultGnuSysLibs -lucrt -lmsvcrt -o $testExe *>$task.CompileLog
+            }
+            $invokedOk = $?
+            $compileOk = ($invokedOk -and ($LASTEXITCODE -eq 0) -and (Test-Path $testExe))
+        } elseif ($task.CompilerType -eq "gcc") {
+            if ($task.IsSmoke) {
+                & $task.CompilerPath "-std=$($task.Standard)" -static `
+                    @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
+                    $testSrcAbs -o $testExe *>$task.CompileLog
+            } else {
+                & $task.CompilerPath "-std=$($task.Standard)" -O2 -static `
+                    @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
+                    $testSrcAbs -L"$laneObjDir" -lcppui_core $defaultGnuSysLibs -o $testExe *>$task.CompileLog
+            }
+            $invokedOk = $?
+            $compileOk = ($invokedOk -and ($LASTEXITCODE -eq 0) -and (Test-Path $testExe))
         }
-        $compileOk = ($LASTEXITCODE -eq 0 -and (Test-Path $testExe))
-    } elseif ($task.CompilerType -eq "clang") {
-        if ($task.IsSmoke) {
-            & $task.CompilerPath "-std=$($task.Standard)" -D_DLL `
-                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
-                $testSrcAbs -lucrt -lmsvcrt -o $testExe *>$task.CompileLog
-        } else {
-            & $task.CompilerPath "-std=$($task.Standard)" -O2 -D_DLL `
-                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
-                $testSrcAbs $staticLibMsvc $defaultGnuSysLibs -lucrt -lmsvcrt -o $testExe *>$task.CompileLog
-        }
-        $compileOk = ($LASTEXITCODE -eq 0 -and (Test-Path $testExe))
-    } elseif ($task.CompilerType -eq "gcc") {
-        if ($task.IsSmoke) {
-            & $task.CompilerPath "-std=$($task.Standard)" -static `
-                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
-                $testSrcAbs -o $testExe *>$task.CompileLog
-        } else {
-            & $task.CompilerPath "-std=$($task.Standard)" -O2 -static `
-                @commonDefsGnu -I "$rootPath\include" -isystem "$compatInc" `
-                $testSrcAbs -L"$laneObjDir" -lcppui_core $defaultGnuSysLibs -o $testExe *>$task.CompileLog
-        }
-        $compileOk = ($LASTEXITCODE -eq 0 -and (Test-Path $testExe))
+    } catch {
+        "[Invocation Error] $($_.Exception.Message)" | Out-File -FilePath $task.CompileLog -Encoding utf8
+        $compileOk = $false
     }
 
     return [PSCustomObject]@{
@@ -1033,9 +1053,45 @@ foreach ($c in $compiledResults) {
         continue
     }
 
-    $runOut = & $c.TestExe 2>&1
-    $runOut | Out-File -FilePath $c.RunLog -Encoding utf8
-    $runOk = ($LASTEXITCODE -eq 0)
+    $maxAttempts = 3
+    $runOut = $null
+    $invokedOk = $false
+    $runExitCode = -1
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        $runOut = $null
+        $global:LASTEXITCODE = -1
+        $invokedOk = $false
+        try {
+            $runOut = & $c.TestExe 2>&1
+            $invokedOk = $?
+            $runExitCode = $LASTEXITCODE
+            $outText = if ($null -ne $runOut) { ($runOut -join "`n") } else { "" }
+            $isTransientLock = (-not $invokedOk) -and ($runExitCode -eq -1) -and
+                ($outText -match 'Access is denied|拒絕存取|being used by another process|另一個處理序')
+            if ($isTransientLock -and ($attempt -lt $maxAttempts)) {
+                Start-Sleep -Milliseconds (300 * $attempt)
+                continue
+            }
+            break
+        } catch {
+            $invokedOk = $false
+            $runExitCode = -1
+            $errMsg = $_.Exception.Message
+            $runOut = "[Invocation Error attempt $attempt/$maxAttempts] $errMsg"
+            $isTransientLock = ($errMsg -match 'Access is denied|拒絕存取|being used by another process|另一個處理序')
+            if ($isTransientLock -and ($attempt -lt $maxAttempts)) {
+                Start-Sleep -Milliseconds (300 * $attempt)
+                continue
+            }
+            break
+        }
+    }
+    if ($null -ne $runOut) {
+        $runOut | Out-File -FilePath $c.RunLog -Encoding utf8
+    } else {
+        "" | Out-File -FilePath $c.RunLog -Encoding utf8
+    }
+    $runOk = ($invokedOk -and ($runExitCode -eq 0))
     $runStatus = if ($runOk) { "PASS" } else { "FAIL" }
 
     $benchVal = "N/A"

@@ -267,30 +267,55 @@ if(ASAN_DLL)
     )
 endif()
 
-if(ASAN_DLL_DIR)
-    set(CPPUI_ALL_TESTS
-        SmokeTest PalTest DisplayListTest TextPipelineTest LayoutEngineTest
-        InputEventsTest CoordinateTransformTest DpiScalingTest ControlsTest FluentDslTest
-        PalCrossPlatformTest SkiaBackendTest IoCContainerTest MvvmTest
-        AppFormTest GraphicsGdiTest ExampleFeaturesTest ControlClassTest
-        ThemeTest ImageProcessingTest DialogsTest TimerTest ImeTest PopupTest
-        ClipboardTest VirtualizationTest TreeViewTest DataGridTest DiagnosticsTest
-        KeyTest AutoSizeTest SecuritySafetyTest ReliabilityStabilityTest UsabilityIntegrationTest
-        ControlsCoverageTest GraphicsTextCoverageTest PlatformAppCoverageTest DialogsCoverageTest
+set(CPPUI_ALL_TESTS
+    SmokeTest PalTest DisplayListTest TextPipelineTest LayoutEngineTest
+    InputEventsTest CoordinateTransformTest DpiScalingTest ControlsTest FluentDslTest
+    PalCrossPlatformTest SkiaBackendTest IoCContainerTest MvvmTest
+    AppFormTest GraphicsGdiTest ExampleFeaturesTest ControlClassTest
+    ThemeTest ImageProcessingTest DialogsTest TimerTest ImeTest PopupTest
+    ClipboardTest VirtualizationTest TreeViewTest DataGridTest DiagnosticsTest
+    KeyTest AutoSizeTest SecuritySafetyTest ReliabilityStabilityTest UsabilityIntegrationTest
+    ControlsCoverageTest GraphicsTextCoverageTest PlatformAppCoverageTest DialogsCoverageTest
+)
+if(CPPUI_HAS_X11)
+    list(APPEND CPPUI_ALL_TESTS PalX11Test)
+endif()
+if(CPPUI_BUILD_DESIGNER)
+    list(APPEND CPPUI_ALL_TESTS
+        DesignerAstModelTest DesignerPropertySignalTest
+        DesignerCommandUndoTest DesignerSerializationTest
+        DesignerCodegenTest DesignerSurfaceTest DesignerInspectorTest
+        DesignerE2eIntegrationTest DesignerCoreCoverageTest DesignerUiCoverageTest
     )
-    if(CPPUI_HAS_X11)
-        list(APPEND CPPUI_ALL_TESTS PalX11Test)
-    endif()
-    if(CPPUI_BUILD_DESIGNER)
-        list(APPEND CPPUI_ALL_TESTS
-            DesignerAstModelTest DesignerPropertySignalTest
-            DesignerCommandUndoTest DesignerSerializationTest
-            DesignerCodegenTest DesignerSurfaceTest DesignerInspectorTest
-            DesignerE2eIntegrationTest DesignerCoreCoverageTest DesignerUiCoverageTest
-        )
-    endif()
-    set_tests_properties(${CPPUI_ALL_TESTS} PROPERTIES
+endif()
+
+if(ASAN_DLL_DIR)
+    set_property(TEST ${CPPUI_ALL_TESTS} APPEND PROPERTY
         ENVIRONMENT "PATH=${ASAN_DLL_DIR};$ENV{PATH}"
+    )
+endif()
+
+# -----------------------------------------------------------------------------
+# Coverage 獨立 profraw 路徑隔離，避免並行執行覆寫根目錄 default.profraw
+# -----------------------------------------------------------------------------
+if(CPPUI_ENABLE_COVERAGE)
+    set_property(TEST ${CPPUI_ALL_TESTS} APPEND PROPERTY
+        ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/profraw/%p_%m.profraw"
+    )
+endif()
+
+# -----------------------------------------------------------------------------
+# Windows CTest 資源鎖定：避免並行測試競爭全域剪貼簿或 Win32 視窗資源
+# -----------------------------------------------------------------------------
+if(WIN32)
+    set_tests_properties(
+        ClipboardTest ControlsCoverageTest PlatformAppCoverageTest UsabilityIntegrationTest
+        PROPERTIES RESOURCE_LOCK "win32_clipboard;win32_gui"
+    )
+    set_tests_properties(
+        AppFormTest DialogsTest DialogsCoverageTest PalTest
+        ExampleFeaturesTest ImeTest TimerTest
+        PROPERTIES RESOURCE_LOCK "win32_gui"
     )
 endif()
 
