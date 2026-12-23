@@ -75,7 +75,7 @@ auto TextLayout::GetNativeHandle() const noexcept -> void* {
         return static_cast<void*>(m_impl->nativeLayout);
     }
 #else
-    if (m_impl) {
+    if (m_impl && (!m_impl->lines.empty() || !m_impl->text.empty())) {
         return static_cast<void*>(m_impl.get());
     }
 #endif

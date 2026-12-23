@@ -152,7 +152,7 @@ struct FontManager::Impl {
             };
             return std::ranges::any_of(kPaths, FileExists);
         }
-        return true;
+        return false;
     }
 #endif
 };
@@ -221,7 +221,7 @@ auto FontManager::GetDefaultMonospaceFont(const float size) const -> FontDescrip
 }
 
 auto FontManager::HasFontFamily(const compat::string_view familyName) const -> bool {
-    if (!m_impl) {
+    if (!m_impl || familyName.empty()) {
         return false;
     }
 
