@@ -1846,6 +1846,58 @@ static auto TestPlatformWindowWin32Coverage() -> void {
         Require(destroyedWin.GetHwnd() == nullptr, "HWND cleared after Close()");
     }
 
+    // Regression: PresentFramebuffer rejects undersized buffers and overflow dimensions safely
+    {
+        pal::WindowDesc fbDesc;
+        fbDesc.title = "Win32FbBoundsCov";
+        fbDesc.width = 160;
+        fbDesc.height = 120;
+        fbDesc.visible = false;
+        fbDesc.centerScreen = false;
+        pal::win32::PlatformWindowWin32 fbWin(fbDesc);
+        const compat::span<const std::uint32_t> tinySpan(smallBuf.data(), smallBuf.size());
+        fbWin.PresentFramebuffer(tinySpan, 100U, 100U);
+        fbWin.PresentFramebuffer(tinySpan, 0x10000000U, 0x10000000U);
+        const HWND fbHwnd = fbWin.GetHwnd();
+        Require(fbHwnd != nullptr, "Fb bounds test HWND created");
+        fbWin.Close();
+        Require(fbWin.GetHwnd() == nullptr, "HWND cleared after Close()");
+    }
+
+    // Regression: WM_NCDESTROY clears GWLP_USERDATA, m_hwnd, and marks window closed
+    {
+        pal::WindowDesc ncDesc;
+        ncDesc.title = "Win32NcDestroyCov";
+        ncDesc.width = 160;
+        ncDesc.height = 120;
+        ncDesc.visible = false;
+        ncDesc.centerScreen = false;
+        pal::win32::PlatformWindowWin32 ncWin(ncDesc);
+        const HWND ncHwnd = ncWin.GetHwnd();
+        const HDC ncHdc = ncWin.GetHdc();
+        Require(ncHwnd != nullptr, "NC destroy test HWND created");
+        ::SendMessageW(ncHwnd, WM_NCDESTROY, 0, 0);
+        Require(::GetWindowLongPtrW(ncHwnd, GWLP_USERDATA) == 0, "GWLP_USERDATA cleared on WM_NCDESTROY");
+        Require(ncWin.IsClosed(), "Window marked closed on WM_NCDESTROY");
+        Require(ncWin.GetHwnd() == nullptr, "HWND cleared on WM_NCDESTROY");
+        if (ncHdc != nullptr) {
+            ::ReleaseDC(ncHwnd, ncHdc);
+        }
+        ::DestroyWindow(ncHwnd);
+    }
+
+    // Regression: destroying an unclosed focused Form disconnects callbacks before DestroyWindow
+    {
+        cppui::app::Form unclosedFocusedForm;
+        unclosedFocusedForm.SetFormSize(160, 120);
+        unclosedFocusedForm.Show();
+        if (const auto focusWin = unclosedFocusedForm.GetPlatformWindow()) {
+            if (const auto focusHwnd = static_cast<HWND>(focusWin->GetNativeHandle())) {
+                ::SetFocus(focusHwnd);
+            }
+        }
+    }
+
     compat::println("[PASS] TestPlatformWindowWin32Coverage");
 }
 #endif

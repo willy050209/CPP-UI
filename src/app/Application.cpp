@@ -8,7 +8,9 @@
 #include "ui/app/Application.hpp"
 #include "ui/app/AppBuilder.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -32,8 +34,9 @@ namespace app {
 namespace {
 
 // Global application lifecycle state / 全域應用程式生命週期狀態
-bool s_isRunning = false;
-bool s_exitRequested = false;
+std::mutex s_formsMutex;
+std::atomic<bool> s_isRunning{ false };
+std::atomic<bool> s_exitRequested{ false };
 ShutdownMode s_shutdownMode = ShutdownMode::OnMainWindowClose;
 std::vector<std::shared_ptr<Form>> s_openForms;
 std::weak_ptr<Form> s_activeForm;
@@ -55,9 +58,12 @@ Dispatcher s_dispatcher;
 
 // Internal message pump loop shared by Run overloads / 由各 Run 多載共享的內部訊息泵迴圈
 static auto RunInternal(std::shared_ptr<Form> mainForm) -> std::int32_t {
-    s_mainForm = mainForm;
-    s_isRunning = true;
-    s_exitRequested = false;
+    {
+        std::lock_guard<std::mutex> lock(s_formsMutex);
+        s_mainForm = mainForm;
+        s_isRunning = true;
+        s_exitRequested = false;
+    }
     s_dispatcher.SetMainThreadId(std::this_thread::get_id());
 
     if (mainForm) {
@@ -70,20 +76,26 @@ static auto RunInternal(std::shared_ptr<Form> mainForm) -> std::int32_t {
         // Drain cross-thread asynchronous tasks first / 先行處理並執行跨執行緒投遞的非同步任務
         s_dispatcher.DrainTasks();
 
-        if (s_shutdownMode == ShutdownMode::OnMainWindowClose) {
-            if (s_mainForm && s_mainForm->IsDisposed()) {
-                break;
+        std::vector<std::shared_ptr<Form>> currentForms;
+        std::shared_ptr<Form> currentMain;
+        {
+            std::lock_guard<std::mutex> lock(s_formsMutex);
+            currentMain = s_mainForm;
+            if (s_shutdownMode == ShutdownMode::OnMainWindowClose) {
+                if (currentMain && currentMain->IsDisposed()) {
+                    break;
+                }
+            } else if (s_shutdownMode == ShutdownMode::OnLastWindowClose) {
+                if (s_openForms.empty()) {
+                    break;
+                }
             }
-        } else if (s_shutdownMode == ShutdownMode::OnLastWindowClose) {
-            if (s_openForms.empty()) {
-                break;
-            }
+            // Poll events on a snapshot to tolerate mutations during callbacks / 使用表單清單快照輪詢事件，避免回呼期間修改清單
+            currentForms = s_openForms;
         }
 
-        // Poll events on a snapshot to tolerate mutations during callbacks / 使用表單清單快照輪詢事件，避免回呼期間修改清單
-        auto currentForms = s_openForms;
         for (auto& f : currentForms) {
-            if (!f->IsDisposed()) {
+            if (f && !f->IsDisposed()) {
                 if (const auto win = f->GetPlatformWindow()) {
                     if (!win->IsClosed()) {
                         win->PollEvents();
@@ -94,8 +106,31 @@ static auto RunInternal(std::shared_ptr<Form> mainForm) -> std::int32_t {
 
         s_dispatcher.DrainTasks();
 
-        if (s_openForms.empty()) {
-            break;
+        std::shared_ptr<pal::IPlatformWindow> waitWin;
+        {
+            std::lock_guard<std::mutex> lock(s_formsMutex);
+            if (s_openForms.empty()) {
+                break;
+            }
+            if (s_mainForm) {
+                if (const auto win = s_mainForm->GetPlatformWindow()) {
+                    if (!win->IsClosed()) {
+                        waitWin = win;
+                    }
+                }
+            }
+            if (!waitWin) {
+                for (auto& f : s_openForms) {
+                    if (f && !f->IsDisposed()) {
+                        if (const auto win = f->GetPlatformWindow()) {
+                            if (!win->IsClosed()) {
+                                waitWin = win;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         const auto idleHandlers = s_idleHandlers;
@@ -104,20 +139,8 @@ static auto RunInternal(std::shared_ptr<Form> mainForm) -> std::int32_t {
         }
 
         // Wait for next window event on main form or first available open form / 於主表單或任一開啟表單等待下次視窗事件
-        if (s_mainForm && s_mainForm->GetPlatformWindow() && !s_mainForm->GetPlatformWindow()->IsClosed()) {
-            s_mainForm->GetPlatformWindow()->WaitEvents(16);
-        } else if (!s_openForms.empty()) {
-            bool waited = false;
-            for (auto& f : s_openForms) {
-                if (!f->IsDisposed() && f->GetPlatformWindow() && !f->GetPlatformWindow()->IsClosed()) {
-                    f->GetPlatformWindow()->WaitEvents(16);
-                    waited = true;
-                    break;
-                }
-            }
-            if (!waited) {
-                break;
-            }
+        if (waitWin) {
+            waitWin->WaitEvents(16);
         } else {
             break;
         }
@@ -149,21 +172,27 @@ auto Application::Run(std::shared_ptr<Form> mainForm) -> std::int32_t {
 }
 
 auto Application::Exit() -> void {
-    if (s_exitRequested) {
-        return;
+    std::vector<std::shared_ptr<Form>> formsCopy;
+    {
+        std::lock_guard<std::mutex> lock(s_formsMutex);
+        if (s_exitRequested) {
+            return;
+        }
+        s_exitRequested = true;
+        s_isRunning = false;
+        // Move open forms snapshot out and clear shared state under lock / 於持鎖下移出開啟表單快照並清空共用狀態
+        formsCopy = std::move(s_openForms);
+        s_openForms.clear();
+        s_mainForm.reset();
+        s_activeForm.reset();
     }
-    s_exitRequested = true;
-    s_isRunning = false;
 
-    // Close all open forms on a snapshot / 依快照關閉所有已開啟之表單
-    auto formsCopy = s_openForms;
+    // Close all open forms outside lock to prevent deadlock with UnregisterForm / 於解鎖後關閉表單避免與 UnregisterForm 死鎖
     for (auto& f : formsCopy) {
-        if (!f->IsDisposed()) {
+        if (f && !f->IsDisposed()) {
             f->Close();
         }
     }
-    s_openForms.clear();
-    s_mainForm.reset();
 
     const auto exitHandlers = std::move(s_exitHandlers);
     s_exitHandlers.clear();
@@ -180,7 +209,11 @@ auto Application::ExitThread() -> void {
 
 auto Application::DoEvents() -> void {
     s_dispatcher.DrainTasks();
-    auto currentForms = s_openForms;
+    std::vector<std::shared_ptr<Form>> currentForms;
+    {
+        std::lock_guard<std::mutex> lock(s_formsMutex);
+        currentForms = s_openForms;
+    }
     for (auto& f : currentForms) {
         if (f && !f->IsDisposed()) {
             if (const auto win = f->GetPlatformWindow()) {
@@ -198,14 +231,17 @@ auto Application::DoEvents() -> void {
 }
 
 auto Application::IsRunning() noexcept -> bool {
+    std::lock_guard<std::mutex> lock(s_formsMutex);
     return s_isRunning;
 }
 
 auto Application::GetActiveForm() noexcept -> std::shared_ptr<Form> {
+    std::lock_guard<std::mutex> lock(s_formsMutex);
     return s_activeForm.lock();
 }
 
 auto Application::GetOpenForms() -> std::vector<std::shared_ptr<Form>> {
+    std::lock_guard<std::mutex> lock(s_formsMutex);
     return s_openForms;
 }
 
@@ -286,6 +322,7 @@ auto Application::RegisterForm(std::shared_ptr<Form> form) -> void {
     if (!form) {
         throw std::invalid_argument("Application::RegisterForm: form cannot be null.");
     }
+    std::lock_guard<std::mutex> lock(s_formsMutex);
     for (const auto& existing : s_openForms) {
         if (existing.get() == form.get()) {
             return;
@@ -299,6 +336,7 @@ auto Application::UnregisterForm(Form* form) -> void {
     if (!form) {
         throw std::invalid_argument("Application::UnregisterForm: form cannot be null.");
     }
+    std::lock_guard<std::mutex> lock(s_formsMutex);
     s_openForms.erase(
         std::remove_if(s_openForms.begin(), s_openForms.end(),
             [form](const std::shared_ptr<Form>& item) -> bool {
@@ -317,6 +355,7 @@ auto Application::UnregisterForm(Form* form) -> void {
 }
 
 auto Application::SetActiveForm(std::shared_ptr<Form> form) -> void {
+    std::lock_guard<std::mutex> lock(s_formsMutex);
     s_activeForm = std::move(form);
 }
 
@@ -355,14 +394,29 @@ auto Application::GetDispatcher() noexcept -> Dispatcher& {
 }
 
 auto Application::WakeUpUIThread() -> void {
-    for (auto& f : s_openForms) {
-        if (!f->IsDisposed() && f->GetPlatformWindow() && !f->GetPlatformWindow()->IsClosed()) {
-            f->GetPlatformWindow()->WakeUp();
-            return;
+    std::shared_ptr<pal::IPlatformWindow> targetWin;
+    {
+        std::lock_guard<std::mutex> lock(s_formsMutex);
+        for (auto& f : s_openForms) {
+            if (f && !f->IsDisposed()) {
+                if (const auto win = f->GetPlatformWindow()) {
+                    if (!win->IsClosed()) {
+                        targetWin = win;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!targetWin && s_mainForm) {
+            if (const auto win = s_mainForm->GetPlatformWindow()) {
+                if (!win->IsClosed()) {
+                    targetWin = win;
+                }
+            }
         }
     }
-    if (s_mainForm && s_mainForm->GetPlatformWindow() && !s_mainForm->GetPlatformWindow()->IsClosed()) {
-        s_mainForm->GetPlatformWindow()->WakeUp();
+    if (targetWin) {
+        targetWin->WakeUp();
     }
 }
 

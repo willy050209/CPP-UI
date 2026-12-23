@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <poll.h>
 #include <stdexcept>
 #include <unistd.h>
@@ -280,6 +281,11 @@ auto PlatformWindowX11::PresentFramebuffer(
     const std::uint32_t height
 ) -> void {
     if (!m_display || !m_window || !m_gc || pixelBuffer.empty() || width == 0 || height == 0) {
+        return;
+    }
+    const std::size_t w = static_cast<std::size_t>(width);
+    const std::size_t h = static_cast<std::size_t>(height);
+    if (w > (std::numeric_limits<std::size_t>::max)() / h || pixelBuffer.size() < (w * h)) {
         return;
     }
 

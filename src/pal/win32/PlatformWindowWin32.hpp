@@ -19,6 +19,7 @@
 #endif
 #include <windows.h>
 
+#include <atomic>
 #include <chrono>
 #include <string>
 #include <utility>
@@ -77,7 +78,9 @@ public:
     /// 檢查視窗是否已關閉。
     /// </summary>
     /// <returns>True if closed. / 若已關閉傳回 true。</returns>
-    COMPAT_NODISCARD auto IsClosed() const noexcept -> bool override { return m_isClosed; }
+    COMPAT_NODISCARD auto IsClosed() const noexcept -> bool override {
+        return m_isClosed.load(std::memory_order_acquire);
+    }
 
     /// <summary>
     /// Gets the logical window size in DIPs.
@@ -121,7 +124,7 @@ public:
     /// </summary>
     /// <returns>Opaque HWND pointer. / 原生 HWND 指標。</returns>
     COMPAT_NODISCARD auto GetNativeHandle() const noexcept -> void* override {
-        return static_cast<void*>(m_hwnd);
+        return static_cast<void*>(m_hwnd.load(std::memory_order_acquire));
     }
 
     /// <summary>
@@ -193,7 +196,9 @@ public:
     /// 取得底層 Win32 HWND 控制代碼。
     /// </summary>
     /// <returns>Win32 HWND handle. / Win32 HWND 控制代碼。</returns>
-    COMPAT_NODISCARD auto GetHwnd() const noexcept -> HWND { return m_hwnd; }
+    COMPAT_NODISCARD auto GetHwnd() const noexcept -> HWND {
+        return m_hwnd.load(std::memory_order_acquire);
+    }
 
     /// <summary>
     /// Gets the cached Win32 HDC device context handle.
@@ -218,11 +223,12 @@ private:
     /// Instance Win32 message handler translating OS messages to RawInputEvent callbacks.
     /// 物件實例訊息處理函式，將系統訊息轉譯為 RawInputEvent 回呼。
     /// </summary>
+    /// <param name="hwnd">Window handle receiving the message. / 接收訊息之視窗控制代碼。</param>
     /// <param name="msg">Win32 message ID. / 訊息識別碼。</param>
     /// <param name="wParam">First message parameter. / 第一訊息參數。</param>
     /// <param name="lParam">Second message parameter. / 第二訊息參數。</param>
     /// <returns>Message processing result. / 訊息處理結果。</returns>
-    auto HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) -> LRESULT;
+    auto HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) -> LRESULT;
 
     /// <summary>
     /// Dispatches a translated raw input event to the registered callback.
@@ -251,12 +257,12 @@ private:
     /// </summary>
     auto UpdateDpiScale() -> void;
 
-    // Native Win32 window handle / 原生 Win32 視窗控制代碼
-    HWND                      m_hwnd = nullptr;
+    // Native Win32 window handle (atomic for cross-thread WakeUp safety) / 原生 Win32 視窗控制代碼（原子型別確保跨執行緒喚醒安全）
+    std::atomic<HWND>         m_hwnd{ nullptr };
     // Cached Win32 device context handle / 快取的裝置內容控制代碼
     HDC                       m_hdc = nullptr;
-    // Closed state flag / 關閉狀態旗標
-    bool                      m_isClosed = false;
+    // Closed state flag (atomic for cross-thread WakeUp safety) / 關閉狀態旗標（原子型別確保跨執行緒喚醒安全）
+    std::atomic<bool>         m_isClosed{ false };
     // Whether TrackMouseEvent(TME_LEAVE) is active / 是否正在追蹤滑鼠離開事件
     bool                      m_isTrackingMouse = false;
     // Current DPI scale factor / 目前 DPI 縮放比例

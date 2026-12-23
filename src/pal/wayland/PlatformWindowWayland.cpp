@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <poll.h>
 #include <stdexcept>
 #include <sys/mman.h>
@@ -405,7 +406,17 @@ auto PlatformWindowWayland::PresentFramebuffer(
     const std::uint32_t width,
     const std::uint32_t height
 ) -> void {
-    if (!m_surface || m_isClosed || pixelBuffer.empty()) {
+    if (!m_surface || m_isClosed || pixelBuffer.empty() || width == 0 || height == 0) {
+        return;
+    }
+    const std::size_t w = static_cast<std::size_t>(width);
+    const std::size_t h = static_cast<std::size_t>(height);
+    const std::size_t maxSize = (std::numeric_limits<std::size_t>::max)();
+    if (w > maxSize / h) {
+        return;
+    }
+    const std::size_t pixelCount = w * h;
+    if (pixelCount > maxSize / sizeof(std::uint32_t) || pixelBuffer.size() < pixelCount) {
         return;
     }
 
@@ -414,7 +425,7 @@ auto PlatformWindowWayland::PresentFramebuffer(
         return;
     }
 
-    std::memcpy(shmBuf->data, pixelBuffer.data(), static_cast<std::size_t>(width) * height * sizeof(std::uint32_t));
+    std::memcpy(shmBuf->data, pixelBuffer.data(), pixelCount * sizeof(std::uint32_t));
 
     wl_surface_attach(m_surface, shmBuf->buffer, 0, 0);
     wl_surface_damage_buffer(m_surface, 0, 0, static_cast<std::int32_t>(width), static_cast<std::int32_t>(height));

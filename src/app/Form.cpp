@@ -56,15 +56,23 @@ Form::Form() {
 }
 
 Form::~Form() {
+    const bool wasDisposed = m_isDisposed;
+    m_isDisposed = true;
     if (m_themeHandlerId != 0) {
         theme::ThemeManager::Get().RemoveThemeChangedHandler(m_themeHandlerId);
         m_themeHandlerId = 0;
+    }
+    if (m_window) {
+        m_window->SetEventCallback(nullptr);
+        m_window->SetPaintCallback(nullptr);
+        m_window->Close();
+        m_window.reset();
     }
     if (m_renderContext) {
         m_renderContext->Destroy();
         m_renderContext.reset();
     }
-    if (!m_isDisposed) {
+    if (!wasDisposed) {
         Application::UnregisterForm(this);
     }
 }
@@ -87,7 +95,11 @@ auto Form::SetFormSize(const std::uint32_t width, const std::uint32_t height) ->
     m_overlayLayer->SetHeight(static_cast<float>(height));
     if (m_window) {
         m_window->SetSize(width, height);
-        HandleWindowResize(width, height);
+        const core::Size fb = m_window->GetFramebufferSize();
+        HandleWindowResize(
+            static_cast<std::uint32_t>(fb.width),
+            static_cast<std::uint32_t>(fb.height)
+        );
     }
 }
 
@@ -326,6 +338,8 @@ auto Form::Close() -> void {
     }
 
     if (m_window) {
+        m_window->SetEventCallback(nullptr);
+        m_window->SetPaintCallback(nullptr);
         m_window->Close();
     }
 
@@ -524,6 +538,9 @@ auto Form::RenderFrame() -> void {
     const core::Size fbSize = m_window->GetFramebufferSize();
     const std::uint32_t fbW = static_cast<std::uint32_t>(fbSize.width);
     const std::uint32_t fbH = static_cast<std::uint32_t>(fbSize.height);
+    if (fbW == 0 || fbH == 0) {
+        return;
+    }
     const float dpiScale = m_window->GetDpiScale();
 
     if (Application::GetPlatformBackend() == PlatformBackend::Skia) {
@@ -531,6 +548,8 @@ auto Form::RenderFrame() -> void {
             auto skiaCtx = std::make_unique<rendering::SkiaRenderContext>();
             skiaCtx->Init(m_window->GetNativeHandle(), fbW, fbH);
             m_renderContext = std::move(skiaCtx);
+        } else {
+            m_renderContext->Resize(fbW, fbH);
         }
         auto* const target = m_renderContext->BeginFrame();
         if (target) {
@@ -546,16 +565,25 @@ auto Form::RenderFrame() -> void {
         }
         m_renderContext->EndFrame();
         if (target && target->GetPixelBuffer()) {
-            m_window->PresentFramebuffer(
-                compat::span<const std::uint32_t>(target->GetPixelBuffer(), static_cast<std::size_t>(fbW) * fbH),
-                fbW,
-                fbH);
+            const std::uint32_t targetW = target->GetWidth();
+            const std::uint32_t targetH = target->GetHeight();
+            if (targetW > 0 && targetH > 0) {
+                m_window->PresentFramebuffer(
+                    compat::span<const std::uint32_t>(
+                        target->GetPixelBuffer(),
+                        static_cast<std::size_t>(targetW) * static_cast<std::size_t>(targetH)
+                    ),
+                    targetW,
+                    targetH);
+            }
         }
     } else {
         if (!m_renderTarget) {
             auto swTarget = std::make_unique<rendering::SoftwareRenderTarget>();
             swTarget->Resize(fbW, fbH);
             m_renderTarget = std::move(swTarget);
+        } else if (m_renderTarget->GetWidth() != fbW || m_renderTarget->GetHeight() != fbH) {
+            m_renderTarget->Resize(fbW, fbH);
         }
 
         m_renderTarget->SetDpiScale(dpiScale);
@@ -568,7 +596,10 @@ auto Form::RenderFrame() -> void {
         m_renderer.Render(m_frameDisplayList, m_renderTarget.get());
         m_frameDisplayList.Clear();
 
-        m_window->PresentFramebuffer(m_renderTarget->GetPixelSpan(), fbW, fbH);
+        m_window->PresentFramebuffer(
+            m_renderTarget->GetPixelSpan(),
+            m_renderTarget->GetWidth(),
+            m_renderTarget->GetHeight());
     }
 }
 

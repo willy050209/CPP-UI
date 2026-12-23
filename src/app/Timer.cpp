@@ -217,6 +217,9 @@ private:
                     bool expected = false;
                     if (sp->m_tickPending.compare_exchange_strong(expected, true)) {
                         std::weak_ptr<Timer::Impl> weakImpl = sp;
+                        // Release scheduler lock before posting to avoid lock-order inversion
+                        // 派送前釋放排程器鎖，避免與 Application/Dispatcher 互斥鎖形成鎖序反轉
+                        lock.unlock();
                         try {
                             Application::Post([weakImpl]() -> void {
                                 if (const auto live = weakImpl.lock()) {
@@ -227,6 +230,8 @@ private:
                         } catch (...) {
                             sp->m_tickPending = false;
                         }
+                        lock.lock();
+                        continue;
                     }
                 } else {
                     m_items.erase(earliestIt);

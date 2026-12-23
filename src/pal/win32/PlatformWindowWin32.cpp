@@ -14,6 +14,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <mutex>
 #include <vector>
 #include <windowsx.h>
 #include <shellscalingapi.h>
@@ -29,20 +31,19 @@ namespace {
 constexpr const wchar_t* WINDOW_CLASS_NAME = L"CPPUI_PlatformWindowClass";
 // Custom message used to wake WaitEvents / 用於喚醒 WaitEvents 的自訂訊息
 constexpr UINT WM_APP_DISPATCH = WM_APP + 101;
-// Tracks whether the Win32 window class has been registered / 追蹤視窗類別是否已完成註冊
-bool g_classRegistered = false;
+// Tracks one-time Win32 window class registration safely across threads / 跨執行緒安全追蹤視窗類別單次註冊
+std::once_flag g_classOnce;
 
 /// <summary>
 /// Enables Per-Monitor V2 DPI awareness once per process.
 /// 每個行程執行一次以啟用 Per-Monitor V2 高 DPI 感知模式。
 /// </summary>
 static auto EnableHighDpiAwareness() -> void {
-    static bool s_dpiConfigured = false;
-    if (!s_dpiConfigured) {
-        s_dpiConfigured = true;
+    static std::once_flag s_dpiOnce;
+    std::call_once(s_dpiOnce, []() -> void {
         // Prefer Per-Monitor V2 DPI awareness / 優先嘗試 Per-Monitor V2
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    }
+    });
 }
 
 /// <summary>
@@ -99,7 +100,7 @@ PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
 
     const HINSTANCE hInstance = GetModuleHandleW(nullptr);
 
-    if (!g_classRegistered) {
+    std::call_once(g_classOnce, [hInstance]() -> void {
         WNDCLASSEXW wc = {};
         wc.cbSize = sizeof(WNDCLASSEXW);
         wc.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
@@ -112,8 +113,7 @@ PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
         wc.lpszClassName = WINDOW_CLASS_NAME;
 
         RegisterClassExW(&wc);
-        g_classRegistered = true;
-    }
+    });
 
     DWORD style = WS_OVERLAPPEDWINDOW;
     if (!desc.resizable) {
@@ -163,7 +163,7 @@ PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
 
     const std::wstring wideTitle = Utf8ToUtf16(desc.title);
 
-    m_hwnd = CreateWindowExW(
+    const HWND createdHwnd = CreateWindowExW(
         0,
         WINDOW_CLASS_NAME,
         wideTitle.c_str(),
@@ -175,14 +175,15 @@ PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
         hInstance,
         this
     );
+    m_hwnd.store(createdHwnd, std::memory_order_release);
 
-    if (m_hwnd) {
-        m_hdc = GetDC(m_hwnd);
-        SetWindowLongPtrW(m_hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    if (createdHwnd) {
+        m_hdc = GetDC(createdHwnd);
+        SetWindowLongPtrW(createdHwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
         UpdateDpiScale();
 
         RECT clientRc = {};
-        if (GetClientRect(m_hwnd, &clientRc)) {
+        if (GetClientRect(createdHwnd, &clientRc)) {
             m_width = static_cast<std::uint32_t>(clientRc.right - clientRc.left);
             m_height = static_cast<std::uint32_t>(clientRc.bottom - clientRc.top);
         }
@@ -198,30 +199,32 @@ PlatformWindowWin32::~PlatformWindowWin32() {
 }
 
 auto PlatformWindowWin32::Show() -> void {
-    if (m_hwnd && !m_isClosed) {
-        ShowWindow(m_hwnd, SW_SHOW);
-        UpdateWindow(m_hwnd);
+    const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (hwnd && !m_isClosed.load(std::memory_order_acquire)) {
+        ShowWindow(hwnd, SW_SHOW);
+        UpdateWindow(hwnd);
     }
 }
 
 auto PlatformWindowWin32::Hide() -> void {
-    if (m_hwnd && !m_isClosed) {
-        ShowWindow(m_hwnd, SW_HIDE);
+    const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (hwnd && !m_isClosed.load(std::memory_order_acquire)) {
+        ShowWindow(hwnd, SW_HIDE);
     }
 }
 
 auto PlatformWindowWin32::Close() -> void {
-    if (m_hwnd) {
-        m_isClosed = true;
+    m_isClosed.store(true, std::memory_order_release);
+    m_eventCallback = nullptr;
+    m_paintCallback = nullptr;
+    const HWND hwnd = m_hwnd.exchange(nullptr, std::memory_order_acq_rel);
+    if (hwnd) {
         if (m_hdc) {
-            ReleaseDC(m_hwnd, m_hdc);
+            ReleaseDC(hwnd, m_hdc);
             m_hdc = nullptr;
         }
-        const HWND hwnd = m_hwnd;
-        m_hwnd = nullptr;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         DestroyWindow(hwnd);
-    } else {
-        m_isClosed = true;
     }
 }
 
@@ -240,7 +243,8 @@ auto PlatformWindowWin32::GetFramebufferSize() const noexcept -> core::Size {
 }
 
 auto PlatformWindowWin32::SetSize(const std::uint32_t width, const std::uint32_t height) -> void {
-    if (!m_hwnd || m_isClosed) {
+    const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (!hwnd || m_isClosed.load(std::memory_order_acquire)) {
         return;
     }
     const std::uint32_t physW = static_cast<std::uint32_t>(std::round(static_cast<float>(width) * m_dpiScale));
@@ -249,12 +253,12 @@ auto PlatformWindowWin32::SetSize(const std::uint32_t width, const std::uint32_t
     m_height = physH;
 
     RECT rc = { 0, 0, static_cast<LONG>(physW), static_cast<LONG>(physH) };
-    const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(m_hwnd, GWL_STYLE));
-    const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(m_hwnd, GWL_EXSTYLE));
+    const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE));
+    const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
     AdjustWindowRectEx(&rc, style, FALSE, exStyle);
 
     SetWindowPos(
-        m_hwnd,
+        hwnd,
         nullptr,
         0, 0,
         rc.right - rc.left,
@@ -264,15 +268,16 @@ auto PlatformWindowWin32::SetSize(const std::uint32_t width, const std::uint32_t
 }
 
 auto PlatformWindowWin32::SetTitle(const compat::string_view title) -> void {
-    if (!m_hwnd || m_isClosed) {
+    const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (!hwnd || m_isClosed.load(std::memory_order_acquire)) {
         return;
     }
     const std::wstring wideTitle = Utf8ToUtf16(title);
-    SetWindowTextW(m_hwnd, wideTitle.c_str());
+    SetWindowTextW(hwnd, wideTitle.c_str());
 }
 
 auto PlatformWindowWin32::PollEvents() -> void {
-    if (!m_hwnd || m_isClosed) {
+    if (!m_hwnd.load(std::memory_order_acquire) || m_isClosed.load(std::memory_order_acquire)) {
         return;
     }
 
@@ -284,7 +289,7 @@ auto PlatformWindowWin32::PollEvents() -> void {
 }
 
 auto PlatformWindowWin32::WaitEvents(const std::int32_t timeoutMs) -> bool {
-    if (!m_hwnd || m_isClosed) {
+    if (!m_hwnd.load(std::memory_order_acquire) || m_isClosed.load(std::memory_order_acquire)) {
         return false;
     }
 
@@ -299,14 +304,16 @@ auto PlatformWindowWin32::WaitEvents(const std::int32_t timeoutMs) -> bool {
 }
 
 auto PlatformWindowWin32::WakeUp() -> void {
-    if (m_hwnd && !m_isClosed) {
-        PostMessageW(m_hwnd, WM_APP_DISPATCH, 0, 0);
+    const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (hwnd && !m_isClosed.load(std::memory_order_acquire)) {
+        PostMessageW(hwnd, WM_APP_DISPATCH, 0, 0);
     }
 }
 
 auto PlatformWindowWin32::RequestRedraw() -> void {
-    if (m_hwnd && !m_isClosed) {
-        InvalidateRect(m_hwnd, nullptr, FALSE);
+    const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (hwnd && !m_isClosed.load(std::memory_order_acquire)) {
+        InvalidateRect(hwnd, nullptr, FALSE);
     }
 }
 
@@ -315,10 +322,16 @@ auto PlatformWindowWin32::PresentFramebuffer(
     const std::uint32_t width,
     const std::uint32_t height
 ) -> void {
-    if (!m_hwnd || pixelBuffer.empty() || width == 0 || height == 0) {
+    const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (!hwnd || m_isClosed.load(std::memory_order_acquire) || pixelBuffer.empty() || width == 0 || height == 0) {
         return;
     }
-    const HDC hdc = ::GetDC(m_hwnd);
+    const std::size_t w = static_cast<std::size_t>(width);
+    const std::size_t h = static_cast<std::size_t>(height);
+    if (w > (std::numeric_limits<std::size_t>::max)() / h || pixelBuffer.size() < (w * h)) {
+        return;
+    }
+    const HDC hdc = ::GetDC(hwnd);
     if (!hdc) {
         return;
     }
@@ -340,14 +353,15 @@ auto PlatformWindowWin32::PresentFramebuffer(
         DIB_RGB_COLORS,
         SRCCOPY
     );
-    ::ReleaseDC(m_hwnd, hdc);
+    ::ReleaseDC(hwnd, hdc);
 }
 
 auto PlatformWindowWin32::SetImeCompositionWindow(const core::Rect& caretRect) -> void {
-    if (!m_hwnd || m_isClosed) {
+    const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (!hwnd || m_isClosed.load(std::memory_order_acquire)) {
         return;
     }
-    const HIMC hIMC = ImmGetContext(m_hwnd);
+    const HIMC hIMC = ImmGetContext(hwnd);
     if (hIMC) {
         COMPOSITIONFORM cf{};
         cf.dwStyle = CFS_POINT;
@@ -361,13 +375,14 @@ auto PlatformWindowWin32::SetImeCompositionWindow(const core::Rect& caretRect) -
         cdf.ptCurrentPos = cf.ptCurrentPos;
         ImmSetCandidateWindow(hIMC, &cdf);
 
-        ImmReleaseContext(m_hwnd, hIMC);
+        ImmReleaseContext(hwnd, hIMC);
     }
 }
 
 auto PlatformWindowWin32::UpdateDpiScale() -> void {
-    if (m_hwnd) {
-        const UINT dpi = GetDpiForWindow(m_hwnd);
+    const HWND hwnd = m_hwnd.load(std::memory_order_acquire);
+    if (hwnd) {
+        const UINT dpi = GetDpiForWindow(hwnd);
         m_dpiScale = (dpi > 0) ? (static_cast<float>(dpi) / 96.0f) : 1.0f;
         m_coordTransform.SetDpiScale(m_dpiScale);
     }
@@ -399,7 +414,7 @@ auto PlatformWindowWin32::GetCurrentTimestampMs() const noexcept -> std::uint64_
 }
 
 auto PlatformWindowWin32::DispatchEvent(const RawInputEvent& event) -> void {
-    if (m_eventCallback) {
+    if (!m_isClosed.load(std::memory_order_acquire) && m_eventCallback) {
         m_eventCallback(event);
     }
 }
@@ -415,17 +430,26 @@ auto CALLBACK PlatformWindowWin32::WndProcThunk(
         if (cs && cs->lpCreateParams) {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
             auto* const self = reinterpret_cast<PlatformWindowWin32*>(cs->lpCreateParams);
-            self->m_hwnd = hwnd;
+            self->m_hwnd.store(hwnd, std::memory_order_release);
         }
     }
     auto* const self = reinterpret_cast<PlatformWindowWin32*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (msg == WM_NCDESTROY) {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        if (self) {
+            self->m_isClosed.store(true, std::memory_order_release);
+            self->m_hwnd.store(nullptr, std::memory_order_release);
+        }
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
     if (self) {
-        return self->HandleMessage(msg, wParam, lParam);
+        return self->HandleMessage(hwnd, msg, wParam, lParam);
     }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 auto PlatformWindowWin32::HandleMessage(
+    HWND hwnd,
     const UINT msg,
     const WPARAM wParam,
     LPARAM lParam
@@ -442,7 +466,7 @@ auto PlatformWindowWin32::HandleMessage(
                 TRACKMOUSEEVENT tme = {};
                 tme.cbSize = sizeof(TRACKMOUSEEVENT);
                 tme.dwFlags = TME_LEAVE;
-                tme.hwndTrack = m_hwnd;
+                tme.hwndTrack = hwnd;
                 TrackMouseEvent(&tme);
                 m_isTrackingMouse = true;
 
@@ -472,7 +496,7 @@ auto PlatformWindowWin32::HandleMessage(
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
         case WM_MBUTTONDOWN: {
-            SetCapture(m_hwnd);
+            SetCapture(hwnd);
             const std::int32_t x = GET_X_LPARAM(lParam);
             const std::int32_t y = GET_Y_LPARAM(lParam);
             const core::Point physicalPos(static_cast<float>(x), static_cast<float>(y));
@@ -513,7 +537,7 @@ auto PlatformWindowWin32::HandleMessage(
 
         case WM_MOUSEWHEEL: {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-            ScreenToClient(m_hwnd, &pt);
+            ScreenToClient(hwnd, &pt);
             const core::Point physicalPos(static_cast<float>(pt.x), static_cast<float>(pt.y));
             const core::Point logicalPos = m_coordTransform.ToLogical(physicalPos);
             const core::Point clientPos = logicalPos;
@@ -559,15 +583,15 @@ auto PlatformWindowWin32::HandleMessage(
 
         case WM_IME_SETCONTEXT: {
             lParam &= ~ISC_SHOWUICOMPOSITIONWINDOW;
-            return DefWindowProcW(m_hwnd, msg, wParam, lParam);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
         }
 
         case WM_IME_STARTCOMPOSITION: {
-            return DefWindowProcW(m_hwnd, msg, wParam, lParam);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
         }
 
         case WM_IME_COMPOSITION: {
-            const HIMC hIMC = ImmGetContext(m_hwnd);
+            const HIMC hIMC = ImmGetContext(hwnd);
             if (hIMC) {
                 if (lParam & GCS_RESULTSTR) {
                     const LONG reqBytes = ImmGetCompositionStringW(hIMC, GCS_RESULTSTR, nullptr, 0);
@@ -599,21 +623,21 @@ auto PlatformWindowWin32::HandleMessage(
                     }
                     DispatchEvent(RawInputEvent::MakeImeComposition(utf8Comp, cursor, false, ts));
                 }
-                ImmReleaseContext(m_hwnd, hIMC);
+                ImmReleaseContext(hwnd, hIMC);
             }
             return 0;
         }
 
         case WM_IME_ENDCOMPOSITION: {
             DispatchEvent(RawInputEvent::MakeImeEndComposition(ts));
-            return DefWindowProcW(m_hwnd, msg, wParam, lParam);
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
         }
 
         case WM_SIZE: {
             m_width = static_cast<std::uint32_t>(LOWORD(lParam));
             m_height = static_cast<std::uint32_t>(HIWORD(lParam));
             DispatchEvent(RawInputEvent::MakeResize(m_width, m_height, m_dpiScale, ts));
-            if (m_paintCallback && m_width > 0 && m_height > 0) {
+            if (!m_isClosed.load(std::memory_order_acquire) && m_paintCallback && m_width > 0 && m_height > 0) {
                 m_paintCallback();
             }
             return 0;
@@ -623,7 +647,7 @@ auto PlatformWindowWin32::HandleMessage(
             UpdateDpiScale();
             const auto* const prc = reinterpret_cast<RECT*>(lParam);
             SetWindowPos(
-                m_hwnd,
+                hwnd,
                 nullptr,
                 prc->left, prc->top,
                 prc->right - prc->left,
@@ -631,13 +655,13 @@ auto PlatformWindowWin32::HandleMessage(
                 SWP_NOZORDER | SWP_NOACTIVATE
             );
             RECT clientRc = {};
-            if (GetClientRect(m_hwnd, &clientRc)) {
+            if (GetClientRect(hwnd, &clientRc)) {
                 m_width = static_cast<std::uint32_t>(clientRc.right - clientRc.left);
                 m_height = static_cast<std::uint32_t>(clientRc.bottom - clientRc.top);
             }
             DispatchEvent(RawInputEvent::MakeDpiChange(m_dpiScale, m_width, m_height, ts));
             DispatchEvent(RawInputEvent::MakeResize(m_width, m_height, m_dpiScale, ts));
-            if (m_paintCallback && m_width > 0 && m_height > 0) {
+            if (!m_isClosed.load(std::memory_order_acquire) && m_paintCallback && m_width > 0 && m_height > 0) {
                 m_paintCallback();
             }
             return 0;
@@ -661,11 +685,11 @@ auto PlatformWindowWin32::HandleMessage(
 
         case WM_PAINT: {
             PAINTSTRUCT ps;
-            [[maybe_unused]] const HDC hdc = BeginPaint(m_hwnd, &ps);
-            if (m_paintCallback && m_width > 0 && m_height > 0) {
+            [[maybe_unused]] const HDC hdc = BeginPaint(hwnd, &ps);
+            if (!m_isClosed.load(std::memory_order_acquire) && m_paintCallback && m_width > 0 && m_height > 0) {
                 m_paintCallback();
             }
-            EndPaint(m_hwnd, &ps);
+            EndPaint(hwnd, &ps);
             return 0;
         }
 
@@ -679,7 +703,7 @@ auto PlatformWindowWin32::HandleMessage(
         }
 
         case WM_DESTROY: {
-            m_isClosed = true;
+            m_isClosed.store(true, std::memory_order_release);
             return 0;
         }
 
@@ -691,7 +715,7 @@ auto PlatformWindowWin32::HandleMessage(
             break;
     }
 
-    return DefWindowProcW(m_hwnd, msg, wParam, lParam);
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 } // namespace win32
