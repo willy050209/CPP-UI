@@ -251,6 +251,11 @@ $frameworkSources = @(
     "src\dialogs\FolderBrowserDialog.cpp",
     "src\dialogs\FileDialogForm.cpp",
     "src\dialogs\Win32DialogService.cpp",
+    "src\io\IoTypes.cpp",
+    "src\io\SerialPort.cpp",
+    "src\io\BluetoothPort.cpp",
+    "src\io\win32\SerialTransportWin32.cpp",
+    "src\io\win32\BluetoothTransportWin32.cpp",
     "src\layout\VirtualizingStackPanel.cpp",
     "src\controls\TreeView.cpp",
     "src\controls\DataGrid.cpp",
@@ -939,8 +944,8 @@ $sbPhase2 = {
     $objExt     = $task.ObjExt
     $laneObjDir = $task.LaneObjDir
     $staticLibMsvc = "$laneObjDir\cppui_core.lib"
-    $defaultGnuSysLibs = @("-ldwrite", "-lgdi32", "-luser32", "-lole32", "-limm32", "-lshell32", "-lcomdlg32", "-luuid", "-ldwmapi", "-lshcore")
-    $defaultMsvcSysLibs = @("dwrite.lib", "gdi32.lib", "user32.lib", "ole32.lib", "imm32.lib", "shell32.lib", "comdlg32.lib", "uuid.lib", "dwmapi.lib", "shcore.lib")
+    $defaultGnuSysLibs = @("-ldwrite", "-lgdi32", "-luser32", "-lole32", "-limm32", "-lshell32", "-lcomdlg32", "-luuid", "-ldwmapi", "-lshcore", "-lws2_32", "-lbthprops")
+    $defaultMsvcSysLibs = @("dwrite.lib", "gdi32.lib", "user32.lib", "ole32.lib", "imm32.lib", "shell32.lib", "comdlg32.lib", "uuid.lib", "dwmapi.lib", "shcore.lib", "ws2_32.lib", "bthprops.lib")
     $commonDefsGnu  = @("-DCPPUI_HAS_SKIA=0", "-DCPPUI_HAS_X11=0", "-DCPPUI_HAS_WAYLAND=0", "-DUNICODE", "-D_UNICODE")
     $commonDefsMsvc = @("/DCPPUI_HAS_SKIA=0", "/DCPPUI_HAS_X11=0", "/DCPPUI_HAS_WAYLAND=0", "/DUNICODE", "/D_UNICODE")
 

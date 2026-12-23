@@ -328,6 +328,9 @@ set(CPPUI_SOURCES
     src/dialogs/FolderBrowserDialog.cpp
     src/dialogs/FileDialogForm.cpp
     src/dialogs/Win32DialogService.cpp
+    src/io/IoTypes.cpp
+    src/io/SerialPort.cpp
+    src/io/BluetoothPort.cpp
 )
 
 if(WIN32)
@@ -337,8 +340,14 @@ if(WIN32)
         src/pal/win32/PlatformWindowWin32.cpp
         src/pal/win32/ClipboardWin32.cpp
         src/text/DirectWriteTextEngine.cpp
+        src/io/win32/SerialTransportWin32.cpp
+        src/io/win32/BluetoothTransportWin32.cpp
     )
 else()
+    list(APPEND CPPUI_SOURCES
+        src/io/linux/SerialTransportLinux.cpp
+        src/io/linux/BluetoothTransportLinux.cpp
+    )
     option(CPPUI_ENABLE_X11 "Enable X11 window backend on Linux" ON)
     set(CPPUI_HAS_X11 0)
     if(CPPUI_ENABLE_X11)
@@ -412,6 +421,8 @@ if(WIN32)
         shell32
         comdlg32
         imm32
+        ws2_32
+        bthprops
     )
 else()
     find_package(Threads REQUIRED)
