@@ -9,9 +9,9 @@
 #include "ui/layout/Border.hpp"
 #include "ui/layout/StackPanel.hpp"
 #include <algorithm>
+#include <cstdint>
 #include <ranges>
 #include <stdexcept>
-#include <unordered_map>
 #include <utility>
 
 namespace cppui {
@@ -19,14 +19,30 @@ namespace controls {
 
 namespace {
 
+// Service key identifying ContextMenu attachments stored inside UIElement ("CMNU")
+// 用於識別儲存於 UIElement 內部之右鍵選單附屬服務鍵值 ("CMNU")
+constexpr std::uint32_t kContextMenuServiceKey = 0x434D4E55U;
+
+// Lifetime-bound context menu attachment state owned by the target UIElement
+// 由目標 UIElement 擁有生命週期之右鍵選單附屬狀態
+struct ContextMenuAttachment final {
+    std::shared_ptr<ContextMenu> menu;
+    bool                         handlerBound = false;
+};
+
 /// <summary>
-/// Returns the singleton map associating UIElements with their attached ContextMenus.
-/// 取得關聯 UIElement 與附屬 ContextMenu 之全域單例映射表。
+/// Retrieves the typed ContextMenuAttachment stored on an element, if any.
+/// 取得儲存於指定元件上之 ContextMenuAttachment 附屬項目（若存在）。
 /// </summary>
-/// <returns>Reference to the context menu registry map. / 右鍵選單登錄映射表參考。</returns>
-auto GetContextMenuRegistry() -> std::unordered_map<core::UIElement*, std::shared_ptr<ContextMenu>>& {
-    static std::unordered_map<core::UIElement*, std::shared_ptr<ContextMenu>> s_registry;
-    return s_registry;
+/// <param name="element">Target UI element pointer. / 目標 UI 元件指標。</param>
+/// <returns>Attachment shared pointer, or nullptr if absent. / 附屬狀態智慧指標，無則回傳 nullptr。</returns>
+static auto GetContextMenuAttachment(const core::UIElement* const element) noexcept -> std::shared_ptr<ContextMenuAttachment> {
+    if (element == nullptr) {
+        return nullptr;
+    }
+    return std::static_pointer_cast<ContextMenuAttachment>(
+        element->GetAttachedService(kContextMenuServiceKey)
+    );
 }
 
 } // namespace
@@ -97,32 +113,40 @@ auto ContextMenuService::SetContextMenu(core::UIElement* const element, std::sha
     if (element == nullptr) {
         throw std::invalid_argument("ContextMenuService::SetContextMenu: element cannot be nullptr.");
     }
+    auto attachment = GetContextMenuAttachment(element);
     if (!menu) {
-        GetContextMenuRegistry().erase(element);
+        if (attachment) {
+            attachment->menu.reset();
+        }
         return;
     }
 
-    GetContextMenuRegistry()[element] = menu;
-    const auto token = element->GetLifetimeToken();
-    element->OnPointerReleased([element, menu = std::move(menu), token](input::PointerEventArgs& e) -> void {
-        if (!token.IsAlive()) {
-            return;
-        }
-        if (e.GetButton() == pal::RawMouseButton::Right) {
-            menu->Show(element, e.GetPosition(element));
-            e.SetHandled(true);
-        }
-    });
+    if (!attachment) {
+        attachment = std::make_shared<ContextMenuAttachment>();
+        element->SetAttachedService(kContextMenuServiceKey, attachment);
+    }
+    attachment->menu = std::move(menu);
+
+    if (!attachment->handlerBound) {
+        attachment->handlerBound = true;
+        const auto token = element->GetLifetimeToken();
+        element->OnPointerReleased([element, token](input::PointerEventArgs& e) -> void {
+            if (!token.IsAlive()) {
+                return;
+            }
+            if (e.GetButton() == pal::RawMouseButton::Right) {
+                if (const auto currentMenu = GetContextMenu(element)) {
+                    currentMenu->Show(element, e.GetPosition(element));
+                    e.SetHandled(true);
+                }
+            }
+        });
+    }
 }
 
 auto ContextMenuService::GetContextMenu(core::UIElement* const element) -> std::shared_ptr<ContextMenu> {
-    if (element == nullptr) {
-        return nullptr;
-    }
-    const auto& reg = GetContextMenuRegistry();
-    const auto it = reg.find(element);
-    if (it != reg.end()) {
-        return it->second;
+    if (const auto attachment = GetContextMenuAttachment(element)) {
+        return attachment->menu;
     }
     return nullptr;
 }

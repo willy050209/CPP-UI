@@ -12,27 +12,22 @@
 namespace cppui {
 namespace layout {
 
-std::unordered_map<const core::UIElement*, float> Canvas::s_leftProperties;
-std::unordered_map<const core::UIElement*, float> Canvas::s_topProperties;
-
 auto Canvas::SetLeft(core::UIElement& element, const float left) -> void {
-    s_leftProperties[&element] = left;
+    element.SetCanvasLeft(left);
     element.InvalidateArrange();
 }
 
 auto Canvas::GetLeft(const core::UIElement& element) -> float {
-    const auto it = s_leftProperties.find(&element);
-    return (it != s_leftProperties.end()) ? it->second : 0.0f;
+    return element.GetCanvasLeft();
 }
 
 auto Canvas::SetTop(core::UIElement& element, const float top) -> void {
-    s_topProperties[&element] = top;
+    element.SetCanvasTop(top);
     element.InvalidateArrange();
 }
 
 auto Canvas::GetTop(const core::UIElement& element) -> float {
-    const auto it = s_topProperties.find(&element);
-    return (it != s_topProperties.end()) ? it->second : 0.0f;
+    return element.GetCanvasTop();
 }
 
 auto Canvas::SetLeft(const std::shared_ptr<core::UIElement>& element, const float left) -> void {

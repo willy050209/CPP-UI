@@ -670,11 +670,132 @@ public:
         m_managedConnections.push_back(std::move(connection));
     }
 
+    // --- Attached Layout Properties & Service Lifetime Storage / 附加排版屬性與附屬服務生命週期託管 ---
+
+    /// <summary>
+    /// Gets the Canvas Left attached coordinate stored on this element.
+    /// 取得儲存於本元件上的 Canvas Left 附加座標。
+    /// </summary>
+    /// <returns>Left offset in logical pixels. / 邏輯像素 Left 偏移值。</returns>
+    COMPAT_NODISCARD auto GetCanvasLeft() const noexcept -> float { return m_canvasLeft; }
+
+    /// <summary>
+    /// Sets the Canvas Left attached coordinate stored on this element.
+    /// 設定儲存於本元件上的 Canvas Left 附加座標。
+    /// </summary>
+    /// <param name="left">Left offset in logical pixels. / 邏輯像素 Left 偏移值。</param>
+    auto SetCanvasLeft(const float left) noexcept -> void { m_canvasLeft = left; }
+
+    /// <summary>
+    /// Gets the Canvas Top attached coordinate stored on this element.
+    /// 取得儲存於本元件上的 Canvas Top 附加座標。
+    /// </summary>
+    /// <returns>Top offset in logical pixels. / 邏輯像素 Top 偏移值。</returns>
+    COMPAT_NODISCARD auto GetCanvasTop() const noexcept -> float { return m_canvasTop; }
+
+    /// <summary>
+    /// Sets the Canvas Top attached coordinate stored on this element.
+    /// 設定儲存於本元件上的 Canvas Top 附加座標。
+    /// </summary>
+    /// <param name="top">Top offset in logical pixels. / 邏輯像素 Top 偏移值。</param>
+    auto SetCanvasTop(const float top) noexcept -> void { m_canvasTop = top; }
+
+    /// <summary>
+    /// Gets the Grid Row attached index stored on this element.
+    /// 取得儲存於本元件上的 Grid Row 附加索引。
+    /// </summary>
+    /// <returns>Zero-based row index. / 從零起算之列索引。</returns>
+    COMPAT_NODISCARD auto GetGridRow() const noexcept -> std::size_t { return m_gridRow; }
+
+    /// <summary>
+    /// Sets the Grid Row attached index stored on this element.
+    /// 設定儲存於本元件上的 Grid Row 附加索引。
+    /// </summary>
+    /// <param name="row">Zero-based row index. / 從零起算之列索引。</param>
+    auto SetGridRow(const std::size_t row) noexcept -> void { m_gridRow = row; }
+
+    /// <summary>
+    /// Gets the Grid Column attached index stored on this element.
+    /// 取得儲存於本元件上的 Grid Column 附加索引。
+    /// </summary>
+    /// <returns>Zero-based column index. / 從零起算之欄索引。</returns>
+    COMPAT_NODISCARD auto GetGridColumn() const noexcept -> std::size_t { return m_gridColumn; }
+
+    /// <summary>
+    /// Sets the Grid Column attached index stored on this element.
+    /// 設定儲存於本元件上的 Grid Column 附加索引。
+    /// </summary>
+    /// <param name="col">Zero-based column index. / 從零起算之欄索引。</param>
+    auto SetGridColumn(const std::size_t col) noexcept -> void { m_gridColumn = col; }
+
+    /// <summary>
+    /// Gets the Grid RowSpan attached count stored on this element.
+    /// 取得儲存於本元件上的 Grid RowSpan 跨列數。
+    /// </summary>
+    /// <returns>Row span count (at least 1). / 跨列數（至少為 1）。</returns>
+    COMPAT_NODISCARD auto GetGridRowSpan() const noexcept -> std::size_t { return m_gridRowSpan; }
+
+    /// <summary>
+    /// Sets the Grid RowSpan attached count stored on this element.
+    /// 設定儲存於本元件上的 Grid RowSpan 跨列數。
+    /// </summary>
+    /// <param name="span">Row span count. / 跨列數。</param>
+    auto SetGridRowSpan(const std::size_t span) noexcept -> void { m_gridRowSpan = span; }
+
+    /// <summary>
+    /// Gets the Grid ColumnSpan attached count stored on this element.
+    /// 取得儲存於本元件上的 Grid ColumnSpan 跨欄數。
+    /// </summary>
+    /// <returns>Column span count (at least 1). / 跨欄數（至少為 1）。</returns>
+    COMPAT_NODISCARD auto GetGridColumnSpan() const noexcept -> std::size_t { return m_gridColumnSpan; }
+
+    /// <summary>
+    /// Sets the Grid ColumnSpan attached count stored on this element.
+    /// 設定儲存於本元件上的 Grid ColumnSpan 跨欄數。
+    /// </summary>
+    /// <param name="span">Column span count. / 跨欄數。</param>
+    auto SetGridColumnSpan(const std::size_t span) noexcept -> void { m_gridColumnSpan = span; }
+
+    /// <summary>
+    /// Stores or clears a lifetime-bound attached service object on this element.
+    /// Stored services are released automatically during ~UIElement().
+    /// 於本元件儲存或移除與元件生命週期綁定之附屬服務物件，解構時自動釋放。
+    /// </summary>
+    /// <param name="key">Unique service identifier key. / 唯一服務識別鍵值。</param>
+    /// <param name="service">Service instance, or nullptr to remove. / 服務實例，傳入 nullptr 代表移除。</param>
+    auto SetAttachedService(std::uint32_t key, std::shared_ptr<void> service) -> void;
+
+    /// <summary>
+    /// Retrieves a previously stored attached service object by key.
+    /// 依鍵值查詢先前儲存於本元件之附屬服務物件。
+    /// </summary>
+    /// <param name="key">Unique service identifier key. / 唯一服務識別鍵值。</param>
+    /// <returns>Stored service pointer, or nullptr if absent. / 儲存之服務指標，不存在時回傳 nullptr。</returns>
+    COMPAT_NODISCARD auto GetAttachedService(std::uint32_t key) const noexcept -> std::shared_ptr<void>;
+
 protected:
     // Lifetime token invalidated upon destruction / 解構時自動失效之生命週期權杖
     core::LifetimeToken                     m_lifetimeToken{ core::LifetimeToken::Create() };
     // Managed RAII signal subscriptions / 受託管之 RAII 訊號訂閱連線
     std::vector<reactive::ScopedConnection> m_managedConnections;
+
+    // Entry binding a numeric service key to a lifetime-owned attached service object
+    // 綁定數值服務鍵值與生命週期託管附屬服務物件之項目
+    struct AttachedServiceEntry {
+        std::uint32_t         key = 0;
+        std::shared_ptr<void> value;
+    };
+
+    // Attached services released automatically in ~UIElement() / 於解構時自動釋放之附屬服務清單
+    std::vector<AttachedServiceEntry> m_attachedServices;
+
+    // Built-in Canvas and Grid attached layout properties / 內建 Canvas 與 Grid 附加排版屬性
+    float       m_canvasLeft = 0.0f;
+    float       m_canvasTop = 0.0f;
+    std::size_t m_gridRow = 0;
+    std::size_t m_gridColumn = 0;
+    std::size_t m_gridRowSpan = 1;
+    std::size_t m_gridColumnSpan = 1;
 
     /// <summary>
     /// Internal entry storing a registered routed event listener.

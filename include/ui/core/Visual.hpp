@@ -35,10 +35,10 @@ public:
     Visual() = default;
 
     /// <summary>
-    /// Virtual destructor.
-    /// 虛擬解構子。
+    /// Virtual destructor that clears visual parent back-pointers on direct children.
+    /// 虛擬解構子，於釋放前清除直屬子節點對本節點之父節點反向指標。
     /// </summary>
-    virtual ~Visual() = default;
+    virtual ~Visual();
 
     // Non-copyable, movable / 禁止拷貝，支援移動
     Visual(const Visual&) = delete;

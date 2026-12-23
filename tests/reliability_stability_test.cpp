@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <new>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -21,12 +22,17 @@
 #include "ui/input/EventRoute.hpp"
 #include "ui/input/InputManager.hpp"
 #include "ui/input/ILightDismissable.hpp"
+#include "ui/layout/Canvas.hpp"
+#include "ui/layout/Grid.hpp"
 #include "ui/layout/LayoutManager.hpp"
 #include "ui/pal/IClipboard.hpp"
 #include "ui/dialogs/DialogCommon.hpp"
+#include "ui/controls/ContextMenu.hpp"
 #include "ui/controls/Popup.hpp"
 #include "ui/controls/OverlayLayer.hpp"
 #include "ui/controls/TextBlock.hpp"
+#include "ui/controls/ToolTip.hpp"
+#include "ui/controls/ToolTipService.hpp"
 
 namespace cppui {
 namespace test {
@@ -377,6 +383,56 @@ static auto TestInputManagerLifetimeTokenInvalidation() -> void {
     compat::println("  -> PASSED: Dead LifetimeToken popups safely ignored and pruned.");
 }
 
+/// <summary>
+/// Regression test ensuring attached properties and services never leak across ABA address reuse.
+/// 回歸測試：驗證附加排版屬性與附屬服務於相同記憶體位址重用 (ABA) 時不會殘留舊狀態。
+/// </summary>
+static auto TestAttachedPropertyAddressReuse() -> void {
+    compat::println("[Test] 8. Attached Property & Service ABA Address Reuse Defense...");
+
+    alignas(core::UIElement) std::uint8_t storage[sizeof(core::UIElement)]{};
+    auto menu = std::make_shared<controls::ContextMenu>();
+    auto tip = std::make_shared<controls::ToolTip>("ReusedTip");
+
+    // 1. Construct first instance at fixed address and populate all attached properties/services
+    // 於固定位址建構第一個元件實例並設定所有附加屬性與附屬服務
+    core::UIElement* const first = ::new (storage) core::UIElement();
+    layout::Canvas::SetLeft(*first, 123.5f);
+    layout::Canvas::SetTop(*first, 456.25f);
+    layout::Grid::SetRow(*first, 3);
+    layout::Grid::SetColumn(*first, 4);
+    layout::Grid::SetRowSpan(*first, 2);
+    layout::Grid::SetColumnSpan(*first, 5);
+    controls::ContextMenuService::SetContextMenu(first, menu);
+    controls::ToolTipService::SetToolTip(first, tip);
+    // Repeated overwrite and clear should remain consistent
+    controls::ContextMenuService::SetContextMenu(first, nullptr);
+    assert(controls::ContextMenuService::GetContextMenu(first) == nullptr);
+    controls::ContextMenuService::SetContextMenu(first, menu);
+    controls::ToolTipService::SetToolTip(first, std::shared_ptr<controls::ToolTip>{});
+    assert(controls::ToolTipService::GetToolTip(first) == nullptr);
+    controls::ToolTipService::SetToolTip(first, tip);
+    assert(controls::ContextMenuService::GetContextMenu(first) == menu);
+    assert(controls::ToolTipService::GetToolTip(first) == tip);
+    first->~UIElement();
+
+    // 2. Construct second instance at the exact same address and verify clean defaults
+    // 於完全相同位址建構第二個元件實例，確認無任何舊屬性或服務殘留
+    core::UIElement* const second = ::new (storage) core::UIElement();
+    assert(second == first);
+    assert(layout::Canvas::GetLeft(*second) == 0.0f);
+    assert(layout::Canvas::GetTop(*second) == 0.0f);
+    assert(layout::Grid::GetRow(*second) == 0);
+    assert(layout::Grid::GetColumn(*second) == 0);
+    assert(layout::Grid::GetRowSpan(*second) == 1);
+    assert(layout::Grid::GetColumnSpan(*second) == 1);
+    assert(controls::ContextMenuService::GetContextMenu(second) == nullptr);
+    assert(controls::ToolTipService::GetToolTip(second) == nullptr);
+    second->~UIElement();
+
+    compat::println("  -> PASSED: Zero stale attached state after ABA address reuse.");
+}
+
 } // namespace test
 } // namespace cppui
 
@@ -397,6 +453,7 @@ int main() {
     cppui::test::TestSafeDirectoryIterationLogic();
     cppui::test::TestPopupDestructionWhileOpen();
     cppui::test::TestInputManagerLifetimeTokenInvalidation();
+    cppui::test::TestAttachedPropertyAddressReuse();
 
     compat::println("==========================================================");
     compat::println(" ALL RELIABILITY & STABILITY TESTS PASSED (100% SUCCESS)  ");

@@ -249,8 +249,37 @@ auto RegisterTypedHandler(
 UIElement::~UIElement() {
     m_lifetimeToken.Invalidate();
     m_managedConnections.clear();
+    m_attachedServices.clear();
     input::FocusManager::Get().NotifyElementDestroyed(this);
     input::InputManager::Get().NotifyElementDestroyed(this);
+}
+
+auto UIElement::SetAttachedService(const std::uint32_t key, std::shared_ptr<void> service) -> void {
+    for (auto it = m_attachedServices.begin(); it != m_attachedServices.end(); ++it) {
+        if (it->key == key) {
+            if (service) {
+                it->value = std::move(service);
+            } else {
+                m_attachedServices.erase(it);
+            }
+            return;
+        }
+    }
+    if (service) {
+        AttachedServiceEntry entry;
+        entry.key = key;
+        entry.value = std::move(service);
+        m_attachedServices.push_back(std::move(entry));
+    }
+}
+
+auto UIElement::GetAttachedService(const std::uint32_t key) const noexcept -> std::shared_ptr<void> {
+    for (const auto& entry : m_attachedServices) {
+        if (entry.key == key) {
+            return entry.value;
+        }
+    }
+    return nullptr;
 }
 
 auto UIElement::SetMargin(const Thickness& margin) -> void {

@@ -8,7 +8,6 @@
 #pragma once
 
 #include <memory>
-#include <unordered_map>
 #include "compat/Compat.hpp"
 #include "ui/layout/Panel.hpp"
 
@@ -111,12 +110,6 @@ public:
     /// </summary>
     /// <param name="finalSize">Final allocated size. / 實際分配尺寸。</param>
     auto ArrangeOverride(core::Size finalSize) -> void override;
-
-private:
-    // Attached Left coordinate storage / Left 附加屬性儲存表
-    static std::unordered_map<const core::UIElement*, float> s_leftProperties;
-    // Attached Top coordinate storage / Top 附加屬性儲存表
-    static std::unordered_map<const core::UIElement*, float> s_topProperties;
 };
 
 } // namespace layout

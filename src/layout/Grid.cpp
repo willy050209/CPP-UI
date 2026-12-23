@@ -62,53 +62,40 @@ static auto EnsureNonEmptyTracks(const std::vector<TrackT>& source) -> std::vect
 
 } // namespace
 
-auto Grid::GetAttachedStorage() -> std::unordered_map<const core::UIElement*, Grid::CellInfo>& {
-    static std::unordered_map<const core::UIElement*, Grid::CellInfo> s_storage;
-    return s_storage;
-}
-
 auto Grid::SetRow(core::UIElement& element, const std::size_t row) -> void {
-    GetAttachedStorage()[&element].row = row;
+    element.SetGridRow(row);
     element.InvalidateMeasure();
 }
 
 auto Grid::GetRow(const core::UIElement& element) noexcept -> std::size_t {
-    const auto& storage = GetAttachedStorage();
-    const auto it = storage.find(&element);
-    return (it != storage.end()) ? it->second.row : 0;
+    return element.GetGridRow();
 }
 
 auto Grid::SetColumn(core::UIElement& element, const std::size_t col) -> void {
-    GetAttachedStorage()[&element].col = col;
+    element.SetGridColumn(col);
     element.InvalidateMeasure();
 }
 
 auto Grid::GetColumn(const core::UIElement& element) noexcept -> std::size_t {
-    const auto& storage = GetAttachedStorage();
-    const auto it = storage.find(&element);
-    return (it != storage.end()) ? it->second.col : 0;
+    return element.GetGridColumn();
 }
 
 auto Grid::SetRowSpan(core::UIElement& element, const std::size_t span) -> void {
-    GetAttachedStorage()[&element].rowSpan = (std::max)(std::size_t{1}, span);
+    element.SetGridRowSpan((std::max)(std::size_t{1}, span));
     element.InvalidateMeasure();
 }
 
 auto Grid::GetRowSpan(const core::UIElement& element) noexcept -> std::size_t {
-    const auto& storage = GetAttachedStorage();
-    const auto it = storage.find(&element);
-    return (it != storage.end()) ? it->second.rowSpan : 1;
+    return element.GetGridRowSpan();
 }
 
 auto Grid::SetColumnSpan(core::UIElement& element, const std::size_t span) -> void {
-    GetAttachedStorage()[&element].colSpan = (std::max)(std::size_t{1}, span);
+    element.SetGridColumnSpan((std::max)(std::size_t{1}, span));
     element.InvalidateMeasure();
 }
 
 auto Grid::GetColumnSpan(const core::UIElement& element) noexcept -> std::size_t {
-    const auto& storage = GetAttachedStorage();
-    const auto it = storage.find(&element);
-    return (it != storage.end()) ? it->second.colSpan : 1;
+    return element.GetGridColumnSpan();
 }
 
 auto Grid::AddRow(const RowDefinition row) -> void {

@@ -10,7 +10,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <unordered_map>
 #include <vector>
 #include "compat/Compat.hpp"
 #include "ui/layout/Panel.hpp"
@@ -323,28 +322,6 @@ public:
     auto ArrangeOverride(core::Size finalSize) -> void override;
 
 private:
-    /// <summary>
-    /// Internal cell placement metadata for attached grid properties.
-    /// 網格附加屬性之內部儲存結構。
-    /// </summary>
-    struct CellInfo {
-        // Zero-based row index / 列索引
-        std::size_t row = 0;
-        // Zero-based column index / 欄索引
-        std::size_t col = 0;
-        // Row span count / 跨列數
-        std::size_t rowSpan = 1;
-        // Column span count / 跨欄數
-        std::size_t colSpan = 1;
-    };
-
-    /// <summary>
-    /// Returns the shared storage map for attached grid cell properties.
-    /// 取得網格附加屬性之共享儲存映射表。
-    /// </summary>
-    /// <returns>Reference to the attached property map. / 附加屬性映射表引用。</returns>
-    static auto GetAttachedStorage() -> std::unordered_map<const core::UIElement*, CellInfo>&;
-
     // Registered row track definitions / 已註冊之列定義清單
     std::vector<RowDefinition>    m_rowDefinitions;
     // Registered column track definitions / 已註冊之欄定義清單

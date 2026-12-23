@@ -63,6 +63,14 @@ COMPAT_NODISCARD auto AccumulateAncestorOffset(
 
 } // namespace
 
+Visual::~Visual() {
+    for (const auto& child : m_visualChildren) {
+        if (child && child->m_visualParent == this) {
+            child->m_visualParent = nullptr;
+        }
+    }
+}
+
 auto Visual::GetVisualChild(const std::size_t index) const -> Visual* {
     if (index >= m_visualChildren.size()) {
         return nullptr;
