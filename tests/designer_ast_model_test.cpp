@@ -33,7 +33,8 @@ static auto TestAllNodeTypesCreationAndNaming() -> void {
         designer::NodeType::CheckBox, designer::NodeType::ComboBox, designer::NodeType::DataGrid,
         designer::NodeType::Label, designer::NodeType::ListBox, designer::NodeType::PictureBox,
         designer::NodeType::ProgressBar, designer::NodeType::RadioButton, designer::NodeType::Separator,
-        designer::NodeType::Slider, designer::NodeType::TextBlock, designer::NodeType::TextBox
+        designer::NodeType::Slider, designer::NodeType::TextBlock, designer::NodeType::TextBox,
+        designer::NodeType::SerialPort, designer::NodeType::BluetoothPort
     };
 
     for (const designer::NodeType t : allTypes) {

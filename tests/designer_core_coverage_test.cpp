@@ -30,11 +30,11 @@
 namespace {
 
 /// <summary>
-/// Returns all 29 NodeType enumerators defined by the designer AST.
-/// 回傳所有 29 個 NodeType 列舉值。
+/// Returns all 31 NodeType enumerators defined by the designer AST.
+/// 回傳所有 31 個 NodeType 列舉值。
 /// </summary>
 /// <returns>Array of all NodeType values. / 所有 NodeType 之陣列。</returns>
-static auto GetAllNodeTypes() -> std::array<cppui::designer::NodeType, 29> {
+static auto GetAllNodeTypes() -> std::array<cppui::designer::NodeType, 31> {
     using cppui::designer::NodeType;
     return {
         NodeType::FormDocument,
@@ -63,6 +63,8 @@ static auto GetAllNodeTypes() -> std::array<cppui::designer::NodeType, 29> {
         NodeType::TextBlock,
         NodeType::TextBox,
         NodeType::Timer,
+        NodeType::SerialPort,
+        NodeType::BluetoothPort,
         NodeType::OpenFileDialog,
         NodeType::SaveFileDialog,
         NodeType::MessageBox
@@ -277,6 +279,8 @@ static auto TestPropertyDescriptorRegistry() -> void {
     for (const auto type : GetAllNodeTypes()) {
         [[maybe_unused]] const auto& descs = designer::PropertyMetadataRegistry::GetDescriptors(type);
         if (type != designer::NodeType::Timer &&
+            type != designer::NodeType::SerialPort &&
+            type != designer::NodeType::BluetoothPort &&
             type != designer::NodeType::OpenFileDialog &&
             type != designer::NodeType::SaveFileDialog &&
             type != designer::NodeType::MessageBox) {

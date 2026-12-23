@@ -1293,6 +1293,8 @@ static auto TestDesignSurfaceCoverage() -> void {
         designer::NodeType::ScrollViewer,
         designer::NodeType::Separator,
         designer::NodeType::Timer,
+        designer::NodeType::SerialPort,
+        designer::NodeType::BluetoothPort,
         designer::NodeType::MessageBox,
         designer::NodeType::OpenFileDialog,
         designer::NodeType::SaveFileDialog

@@ -209,6 +209,15 @@ add_executable(dialogs_coverage_test dialogs_coverage_test.cpp)
 target_link_libraries(dialogs_coverage_test PRIVATE cppui_core)
 add_test(NAME DialogsCoverageTest COMMAND dialogs_coverage_test)
 
+# 跨平台序列埠 (SerialPort) 與藍牙 RFCOMM (BluetoothPort) 單元與虛擬序列埠測試
+add_executable(io_serial_bluetooth_test io_serial_bluetooth_test.cpp)
+target_link_libraries(io_serial_bluetooth_test PRIVATE cppui_core)
+add_test(NAME IoSerialBluetoothTest COMMAND io_serial_bluetooth_test)
+
+# 獨立實體藍牙 RFCOMM 雙向連線驗證 CLI（不納入無硬體預設 CTest）
+add_executable(bluetooth_hardware_probe bluetooth_hardware_probe.cpp)
+target_link_libraries(bluetooth_hardware_probe PRIVATE cppui_core)
+
 # -----------------------------------------------------------------------------
 # CPPUI Visual Form Designer 核心領域模型單元測試套件
 # -----------------------------------------------------------------------------
@@ -276,6 +285,7 @@ set(CPPUI_ALL_TESTS
     ClipboardTest VirtualizationTest TreeViewTest DataGridTest DiagnosticsTest
     KeyTest AutoSizeTest SecuritySafetyTest ReliabilityStabilityTest UsabilityIntegrationTest
     ControlsCoverageTest GraphicsTextCoverageTest PlatformAppCoverageTest DialogsCoverageTest
+    IoSerialBluetoothTest
 )
 if(CPPUI_HAS_X11)
     list(APPEND CPPUI_ALL_TESTS PalX11Test)

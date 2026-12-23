@@ -1054,6 +1054,44 @@ static auto TestCustomWidgetNameAndMemberName() -> void {
     compat::println("  [PASS] Custom Name & MemberName editing and Undo/Redo verified.");
 }
 
+/// <summary>
+/// 14. Verifies SerialPort and BluetoothPort inspector metadata, events, and enum options.
+/// 14. 驗證 SerialPort 與 BluetoothPort 屬性、事件與列舉選項之 Metadata 註冊。
+/// </summary>
+static auto TestSerialAndBluetoothMetadata() -> void {
+    namespace designer = cppui::designer;
+    namespace inspector = cppui::designer::inspector;
+    compat::println("[Test 14] SerialPort & BluetoothPort Inspector Metadata...");
+
+    const auto& serialProps = inspector::InheritanceMetadataRegistry::GetDescriptorsForType(designer::NodeType::SerialPort);
+    const auto& serialEvents = inspector::InheritanceMetadataRegistry::GetEventDescriptorsForType(designer::NodeType::SerialPort);
+    assert(serialProps.size() >= 10U);
+    assert(serialEvents.size() == 3U);
+
+    bool foundNewLine = false;
+    for (const auto& p : serialProps) {
+        if (p.name == "NewLine") {
+            foundNewLine = true;
+            assert(p.defaultValue.Get<std::string>().value_or("") == "\n");
+        }
+    }
+    assert(foundNewLine);
+
+    const auto& btProps = inspector::InheritanceMetadataRegistry::GetDescriptorsForType(designer::NodeType::BluetoothPort);
+    const auto& btEvents = inspector::InheritanceMetadataRegistry::GetEventDescriptorsForType(designer::NodeType::BluetoothPort);
+    assert(btProps.size() >= 6U);
+    assert(btEvents.size() == 3U);
+
+    assert(!inspector::InheritanceMetadataRegistry::GetEnumOptions("BaudRate").empty());
+    assert(inspector::InheritanceMetadataRegistry::GetEnumOptions("DataBits").size() == 4U);
+    assert(inspector::InheritanceMetadataRegistry::GetEnumOptions("Parity").size() == 5U);
+    assert(inspector::InheritanceMetadataRegistry::GetEnumOptions("StopBits").size() == 3U);
+    assert(inspector::InheritanceMetadataRegistry::GetEnumOptions("FlowControl").size() == 3U);
+    assert(inspector::InheritanceMetadataRegistry::GetEnumOptions("Role").size() == 2U);
+
+    compat::println("  [PASS] SerialPort & BluetoothPort metadata verified.");
+}
+
 } // anonymous namespace
 
 int main() {
@@ -1076,6 +1114,7 @@ int main() {
     TestLiveRunButtonAndInspectorTextBoxIntegration();
     TestAutoSizeInspectorAndMetadata();
     TestCustomWidgetNameAndMemberName();
+    TestSerialAndBluetoothMetadata();
 
     compat::println("=== All Phase 4 Inspector Tests Passed Successfully! ===");
     return 0;

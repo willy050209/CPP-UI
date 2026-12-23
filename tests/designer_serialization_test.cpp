@@ -222,6 +222,43 @@ static auto TestMalformedJsonFaultTolerance() -> void {
     assert(r5.error().jsonPointer == "/root/children/1");
 }
 
+/// <summary>
+/// Verifies lossless round-trip serialization for SerialPort and BluetoothPort non-visual components.
+/// 驗證 SerialPort 與 BluetoothPort 非視覺元件之無損往返序列化。
+/// </summary>
+static auto TestSerialAndBluetoothRoundTrip() -> void {
+    namespace designer = cppui::designer;
+    compat::println("--- Running TestSerialAndBluetoothRoundTrip ---");
+
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "ioCanvas");
+
+    auto serial = std::make_unique<designer::WidgetNode>(designer::NodeType::SerialPort, "serialPort1");
+    serial->SetProperty("PortName", designer::PropertyValue(std::string("COM4")));
+    serial->SetProperty("BaudRate", designer::PropertyValue(static_cast<std::int32_t>(57600)));
+    serial->SetProperty("Parity", designer::PropertyValue(std::string("Even")));
+    serial->AddEventBinding({ "DataReceived", "OnSerialPort1DataReceived" });
+
+    auto bt = std::make_unique<designer::WidgetNode>(designer::NodeType::BluetoothPort, "bluetoothPort1");
+    bt->SetProperty("DeviceAddress", designer::PropertyValue(std::string("AA:BB:CC:DD:EE:01")));
+    bt->SetProperty("Channel", designer::PropertyValue(static_cast<std::int32_t>(5)));
+    bt->SetProperty("Role", designer::PropertyValue(std::string("Server")));
+    bt->AddEventBinding({ "ConnectionChanged", "OnBluetoothPort1ConnectionChanged" });
+
+    assert(root->AddChild(std::move(serial)).has_value());
+    assert(root->AddChild(std::move(bt)).has_value());
+    doc.SetRoot(std::move(root));
+
+    const auto ser1 = designer::FormSerializer::Serialize(doc);
+    assert(ser1.has_value());
+    auto deser = designer::FormSerializer::Deserialize(ser1.value());
+    assert(deser.has_value());
+    const auto ser2 = designer::FormSerializer::Serialize(*deser.value());
+    assert(ser2.has_value() && ser1.value() == ser2.value());
+    assert(deser.value()->GetRoot()->GetChild(0)->GetType() == designer::NodeType::SerialPort);
+    assert(deser.value()->GetRoot()->GetChild(1)->GetType() == designer::NodeType::BluetoothPort);
+}
+
 } // anonymous namespace
 
 int main() {
@@ -236,6 +273,7 @@ int main() {
     TestRoundTripLossless();
     TestDefaultValueElision();
     TestMalformedJsonFaultTolerance();
+    TestSerialAndBluetoothRoundTrip();
 
     compat::println("All designer_serialization_test passed successfully!");
     return 0;

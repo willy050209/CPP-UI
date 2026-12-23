@@ -462,6 +462,83 @@ static auto TestFontWeightCommentsAndEventParams() -> void {
     compat::println("  [PASS] FontWeight, init comments, and full event parameter codegen verified.");
 }
 
+/// <summary>
+/// Verifies SerialPort and BluetoothPort non-visual code emission in FormClassEmitter.
+/// 驗證 SerialPort 與 BluetoothPort 非視覺元件於 FormClassEmitter 之標頭、屬性與事件生成。
+/// </summary>
+static auto TestSerialAndBluetoothCodegen() -> void {
+    namespace designer = cppui::designer;
+    namespace codegen = cppui::designer::codegen;
+    compat::println("[Test 9] SerialPort & BluetoothPort Codegen...");
+
+    designer::FormDocumentNode doc;
+    auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "mainCanvas");
+
+    auto serial = std::make_unique<designer::WidgetNode>(designer::NodeType::SerialPort, "serial1");
+    serial->SetProperty("PortName", designer::PropertyValue(std::string("COM3")));
+    serial->SetProperty("BaudRate", designer::PropertyValue(std::int32_t(9600)));
+    serial->SetProperty("DataBits", designer::PropertyValue(std::int32_t(7)));
+    serial->SetProperty("Parity", designer::PropertyValue(std::string("Odd")));
+    serial->SetProperty("StopBits", designer::PropertyValue(std::string("Two")));
+    serial->SetProperty("FlowControl", designer::PropertyValue(std::string("HardwareRtsCts")));
+    serial->SetProperty("ReadTimeoutMs", designer::PropertyValue(std::int32_t(250)));
+    serial->SetProperty("NewLine", designer::PropertyValue(std::string("\n")));
+    serial->SetProperty("DtrEnable", designer::PropertyValue(true));
+    serial->SetProperty("RtsEnable", designer::PropertyValue(false));
+    serial->AddEventBinding({ "DataReceived", "OnSerial1DataReceived" });
+    serial->AddEventBinding({ "ErrorReceived", "OnSerial1ErrorReceived" });
+    serial->AddEventBinding({ "ConnectionChanged", "OnSerial1ConnectionChanged" });
+
+    auto bt = std::make_unique<designer::WidgetNode>(designer::NodeType::BluetoothPort, "bt1");
+    bt->SetProperty("DeviceAddress", designer::PropertyValue(std::string("AA:BB:CC:DD:EE:01")));
+    bt->SetProperty("DeviceName", designer::PropertyValue(std::string("TestPeer")));
+    bt->SetProperty("Channel", designer::PropertyValue(std::int32_t(5)));
+    bt->SetProperty("Role", designer::PropertyValue(std::string("Server")));
+    bt->SetProperty("ReadTimeoutMs", designer::PropertyValue(std::int32_t(500)));
+    bt->SetProperty("NewLine", designer::PropertyValue(std::string("\r\n")));
+    bt->AddEventBinding({ "DataReceived", "OnBt1DataReceived" });
+
+    assert(root->AddChild(std::move(serial)).has_value());
+    assert(root->AddChild(std::move(bt)).has_value());
+    doc.SetRoot(std::move(root));
+
+    codegen::FormCodegenPipeline pipeline;
+    codegen::CodegenOptions opts;
+    opts.formClassName = "CommForm";
+    opts.rootNamespace = "CommApp";
+    const auto genRes = pipeline.Generate(doc, opts);
+    assert(genRes.has_value());
+    [[maybe_unused]] const auto& res = genRes.value();
+
+    assert(res.designerHeader.find("#include <vector>") != std::string::npos);
+    assert(res.designerHeader.find("#include \"ui/io/SerialPort.hpp\"") != std::string::npos);
+    assert(res.designerHeader.find("#include \"ui/io/BluetoothPort.hpp\"") != std::string::npos);
+    assert(res.designerHeader.find("std::shared_ptr<cppui::io::SerialPort> m_serial1;") != std::string::npos);
+    assert(res.designerHeader.find("std::shared_ptr<cppui::io::BluetoothPort> m_bt1;") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetPortName(\"COM3\");") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetBaudRate(9600U);") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetDataBits(static_cast<std::uint8_t>(7));") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetParity(cppui::io::SerialParity::Odd);") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetStopBits(cppui::io::SerialStopBits::Two);") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetFlowControl(cppui::io::SerialFlowControl::HardwareRtsCts);") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetReadTimeoutMs(250U);") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetNewLine(\"\\n\");") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetDtrEnable(true);") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->SetRtsEnable(false);") != std::string::npos);
+    assert(res.designerHeader.find("m_bt1->SetDeviceAddress(\"AA:BB:CC:DD:EE:01\");") != std::string::npos);
+    assert(res.designerHeader.find("m_bt1->SetDeviceName(\"TestPeer\");") != std::string::npos);
+    assert(res.designerHeader.find("m_bt1->SetChannel(static_cast<std::uint8_t>(5));") != std::string::npos);
+    assert(res.designerHeader.find("m_bt1->SetRole(cppui::io::BluetoothRole::Server);") != std::string::npos);
+    assert(res.designerHeader.find("m_bt1->SetNewLine(\"\\r\\n\");") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->OnDataReceived([this](const std::vector<std::uint8_t>& data)") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->OnErrorReceived([this](const cppui::io::IoError& error)") != std::string::npos);
+    assert(res.designerHeader.find("m_serial1->OnConnectionChanged([this](bool connected)") != std::string::npos);
+    assert(res.designerHeader.find("AddChild(m_serial1)") == std::string::npos);
+    assert(res.designerHeader.find("AddChild(m_bt1)") == std::string::npos);
+
+    compat::println("  [PASS] SerialPort & BluetoothPort codegen verified.");
+}
+
 } // anonymous namespace
 
 int main() {
@@ -481,9 +558,10 @@ int main() {
     TestAutoSizeCodegen();
     TestStandaloneCMakeProjectOptions();
     TestFontWeightCommentsAndEventParams();
+    TestSerialAndBluetoothCodegen();
 
     compat::println("=================================================");
-    compat::println(" All 8 Designer Codegen Engine Test Suites Passed!");
+    compat::println(" All 9 Designer Codegen Engine Test Suites Passed!");
     compat::println("=================================================");
 
     return 0;

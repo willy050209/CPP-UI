@@ -1,0 +1,1167 @@
+// filepath: tests/io_serial_bluetooth_test.cpp
+/**
+ * @file io_serial_bluetooth_test.cpp
+ * @brief Comprehensive unit, mock-DI, and POSIX PTY virtual serial port tests for
+ *        cppui::io (IoTypes, SerialPort, BluetoothPort, and Linux transports).
+ *        針對 cppui::io（IoTypes、SerialPort、BluetoothPort 與 Linux 傳輸層）之完整單元、Mock 注入與真實 PTY 虛擬序列埠測試。
+ */
+
+#include <algorithm>
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <queue>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+#include "compat/Compat.hpp"
+#include "ui/CppUI.hpp"
+#include "ui/Io.hpp"
+#include "ui/app/Application.hpp"
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <poll.h>
+#include <stdlib.h>
+#include <termios.h>
+#include <unistd.h>
+#include "../src/io/linux/BluetoothTransportLinux.hpp"
+#include "../src/io/linux/SerialTransportLinux.hpp"
+#endif
+
+namespace {
+
+using cppui::io::BluetoothDeviceInfo;
+using cppui::io::BluetoothPort;
+using cppui::io::BluetoothRole;
+using cppui::io::IBluetoothTransport;
+using cppui::io::IoError;
+using cppui::io::IoErrorCode;
+using cppui::io::IoUtilities;
+using cppui::io::ISerialTransport;
+using cppui::io::SerialConfig;
+using cppui::io::SerialFlowControl;
+using cppui::io::SerialParity;
+using cppui::io::SerialPort;
+using cppui::io::SerialPortInfo;
+using cppui::io::SerialStopBits;
+
+/// <summary>
+/// Helper asserting a callable throws the specified exception type.
+/// 輔助函式：驗證可呼叫物件是否正確擲出指定例外型別。
+/// </summary>
+/// <typeparam name="Ex">Expected exception type. / 預期例外型別。</typeparam>
+/// <param name="fn">Callable to execute. / 待執行之可呼叫物件。</param>
+template <typename Ex>
+auto ExpectThrows(const std::function<void()>& fn) -> void {
+    bool caught = false;
+    try {
+        fn();
+    } catch (const Ex&) {
+        caught = true;
+    }
+    assert(caught);
+}
+
+/// <summary>
+/// Shared scripted result for MockSerialTransport read queues.
+/// 供 MockSerialTransport 讀取佇列使用之腳本化回傳結構。
+/// </summary>
+struct MockReadStep final {
+    bool                         isError = false;
+    IoError                      error{};
+    std::vector<std::uint8_t>    bytes;
+};
+
+/// <summary>
+/// Configurable mock ISerialTransport enabling deterministic >95% branch coverage.
+/// 可配置之 Mock ISerialTransport，用於達成高覆蓋率與確定性錯誤路徑測試。
+/// </summary>
+class MockSerialTransport final : public ISerialTransport {
+public:
+    auto Open(const SerialConfig& config) -> compat::expected<void, IoError> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        lastConfig = config;
+        if (openError.code != IoErrorCode::None) {
+            return compat::unexpected(openError);
+        }
+        isOpen = true;
+        return {};
+    }
+
+    auto Close() noexcept -> void override {
+        std::lock_guard<std::mutex> lock(mutex);
+        isOpen = false;
+        ++closeCount;
+    }
+
+    COMPAT_NODISCARD auto IsOpen() const noexcept -> bool override {
+        return isOpen.load(std::memory_order_acquire);
+    }
+
+    auto Write(
+        const compat::span<const std::uint8_t> data,
+        const std::uint32_t timeoutMs
+    ) -> compat::expected<std::size_t, IoError> override {
+        (void)timeoutMs;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!isOpen) {
+            return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Mock not open"));
+        }
+        if (writeError.code != IoErrorCode::None) {
+            return compat::unexpected(writeError);
+        }
+        written.insert(written.end(), data.begin(), data.end());
+        return data.size();
+    }
+
+    auto Read(
+        const compat::span<std::uint8_t> buffer,
+        const std::uint32_t timeoutMs
+    ) -> compat::expected<std::size_t, IoError> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!isOpen) {
+            return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Mock not open"));
+        }
+        if (readSteps.empty()) {
+            (void)timeoutMs;
+            return compat::unexpected(IoError::Make(IoErrorCode::Timeout, "Mock timeout"));
+        }
+        MockReadStep step = std::move(readSteps.front());
+        readSteps.pop();
+        if (step.isError) {
+            if (step.error.code == IoErrorCode::Disconnected) {
+                isOpen = false;
+            }
+            return compat::unexpected(step.error);
+        }
+        const std::size_t count = (std::min)(buffer.size(), step.bytes.size());
+        for (std::size_t i = 0U; i < count; ++i) {
+            buffer[i] = step.bytes[i];
+        }
+        return count;
+    }
+
+    auto Flush() -> compat::expected<void, IoError> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        ++flushCount;
+        if (flushError.code != IoErrorCode::None) {
+            return compat::unexpected(flushError);
+        }
+        return {};
+    }
+
+    auto DiscardBuffers() -> compat::expected<void, IoError> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        ++discardCount;
+        if (discardError.code != IoErrorCode::None) {
+            return compat::unexpected(discardError);
+        }
+        return {};
+    }
+
+    auto SetDtr(const bool enabled) -> compat::expected<void, IoError> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        lastDtr = enabled;
+        ++dtrCalls;
+        return {};
+    }
+
+    auto SetRts(const bool enabled) -> compat::expected<void, IoError> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        lastRts = enabled;
+        ++rtsCalls;
+        return {};
+    }
+
+    COMPAT_NODISCARD auto ListPorts() -> std::vector<SerialPortInfo> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        return mockPorts;
+    }
+
+    void QueueBytes(const compat::string_view text) {
+        std::lock_guard<std::mutex> lock(mutex);
+        MockReadStep step;
+        step.bytes.assign(reinterpret_cast<const std::uint8_t*>(text.data()),
+                          reinterpret_cast<const std::uint8_t*>(text.data()) + text.size());
+        readSteps.push(std::move(step));
+    }
+
+    void QueueError(const IoErrorCode code, const compat::string_view msg) {
+        std::lock_guard<std::mutex> lock(mutex);
+        MockReadStep step;
+        step.isError = true;
+        step.error = IoError::Make(code, msg);
+        readSteps.push(std::move(step));
+    }
+
+    mutable std::mutex          mutex;
+    std::atomic<bool>           isOpen{ false };
+    SerialConfig                lastConfig{};
+    IoError                     openError{};
+    IoError                     writeError{};
+    IoError                     flushError{};
+    IoError                     discardError{};
+    std::queue<MockReadStep>    readSteps;
+    std::vector<std::uint8_t>   written;
+    std::vector<SerialPortInfo> mockPorts;
+    std::uint32_t               closeCount = 0U;
+    std::uint32_t               flushCount = 0U;
+    std::uint32_t               discardCount = 0U;
+    std::uint32_t               dtrCalls = 0U;
+    std::uint32_t               rtsCalls = 0U;
+    bool                        lastDtr = false;
+    bool                        lastRts = false;
+};
+
+/// <summary>
+/// Configurable mock IBluetoothTransport enabling deterministic RFCOMM state-machine testing.
+/// 可配置之 Mock IBluetoothTransport，用於確定性 RFCOMM 狀態機與錯誤路徑測試。
+/// </summary>
+class MockBluetoothTransport final : public IBluetoothTransport {
+public:
+    COMPAT_NODISCARD auto IsAvailable() const noexcept -> bool override {
+        return available.load(std::memory_order_acquire);
+    }
+
+    auto ListPairedDevices() -> compat::expected<std::vector<BluetoothDeviceInfo>, IoError> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (listError.code != IoErrorCode::None) {
+            return compat::unexpected(listError);
+        }
+        return pairedDevices;
+    }
+
+    auto DiscoverDevices(const std::uint32_t timeoutMs) -> compat::expected<std::vector<BluetoothDeviceInfo>, IoError> override {
+        (void)timeoutMs;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (discoverError.code != IoErrorCode::None) {
+            return compat::unexpected(discoverError);
+        }
+        return discoveredDevices;
+    }
+
+    auto Connect(
+        const compat::string_view address,
+        const std::uint8_t channel,
+        const std::uint32_t timeoutMs
+    ) -> compat::expected<void, IoError> override {
+        (void)timeoutMs;
+        std::lock_guard<std::mutex> lock(mutex);
+        lastAddress.assign(address.data(), address.size());
+        lastChannel = channel;
+        if (connectError.code != IoErrorCode::None) {
+            return compat::unexpected(connectError);
+        }
+        BluetoothDeviceInfo info;
+        info.address = lastAddress;
+        info.isConnected = true;
+        remoteDevice = info;
+        connected = true;
+        return {};
+    }
+
+    auto Listen(const std::uint8_t channel) -> compat::expected<std::uint8_t, IoError> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (listenError.code != IoErrorCode::None) {
+            return compat::unexpected(listenError);
+        }
+        listening = true;
+        lastChannel = (channel == 0U) ? std::uint8_t{7U} : channel;
+        return lastChannel;
+    }
+
+    auto Accept(const std::uint32_t timeoutMs) -> compat::expected<BluetoothDeviceInfo, IoError> override {
+        (void)timeoutMs;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (acceptError.code != IoErrorCode::None) {
+            return compat::unexpected(acceptError);
+        }
+        BluetoothDeviceInfo info;
+        info.name = "MockPeer";
+        info.address = "AA:BB:CC:DD:EE:01";
+        info.isConnected = true;
+        remoteDevice = info;
+        connected = true;
+        return info;
+    }
+
+    auto Disconnect() noexcept -> void override {
+        std::lock_guard<std::mutex> lock(mutex);
+        connected = false;
+        listening = false;
+        remoteDevice.reset();
+    }
+
+    COMPAT_NODISCARD auto IsConnected() const noexcept -> bool override {
+        return connected.load(std::memory_order_acquire);
+    }
+
+    COMPAT_NODISCARD auto IsListening() const noexcept -> bool override {
+        return listening.load(std::memory_order_acquire);
+    }
+
+    COMPAT_NODISCARD auto GetLocalAddress() const -> std::string override {
+        std::lock_guard<std::mutex> lock(mutex);
+        return localAddress;
+    }
+
+    COMPAT_NODISCARD auto GetRemoteDevice() const -> compat::optional<BluetoothDeviceInfo> override {
+        std::lock_guard<std::mutex> lock(mutex);
+        return remoteDevice;
+    }
+
+    auto Write(
+        const compat::span<const std::uint8_t> data,
+        const std::uint32_t timeoutMs
+    ) -> compat::expected<std::size_t, IoError> override {
+        (void)timeoutMs;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!connected) {
+            return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Mock BT not connected"));
+        }
+        if (writeError.code != IoErrorCode::None) {
+            return compat::unexpected(writeError);
+        }
+        written.insert(written.end(), data.begin(), data.end());
+        return data.size();
+    }
+
+    auto Read(
+        const compat::span<std::uint8_t> buffer,
+        const std::uint32_t timeoutMs
+    ) -> compat::expected<std::size_t, IoError> override {
+        (void)timeoutMs;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!connected) {
+            return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Mock BT not connected"));
+        }
+        if (readSteps.empty()) {
+            return compat::unexpected(IoError::Make(IoErrorCode::Timeout, "Mock BT timeout"));
+        }
+        MockReadStep step = std::move(readSteps.front());
+        readSteps.pop();
+        if (step.isError) {
+            if (step.error.code == IoErrorCode::Disconnected) {
+                connected = false;
+            }
+            return compat::unexpected(step.error);
+        }
+        const std::size_t count = (std::min)(buffer.size(), step.bytes.size());
+        for (std::size_t i = 0U; i < count; ++i) {
+            buffer[i] = step.bytes[i];
+        }
+        return count;
+    }
+
+    void QueueBytes(const compat::string_view text) {
+        std::lock_guard<std::mutex> lock(mutex);
+        MockReadStep step;
+        step.bytes.assign(reinterpret_cast<const std::uint8_t*>(text.data()),
+                          reinterpret_cast<const std::uint8_t*>(text.data()) + text.size());
+        readSteps.push(std::move(step));
+    }
+
+    void QueueError(const IoErrorCode code, const compat::string_view msg) {
+        std::lock_guard<std::mutex> lock(mutex);
+        MockReadStep step;
+        step.isError = true;
+        step.error = IoError::Make(code, msg);
+        readSteps.push(std::move(step));
+    }
+
+    mutable std::mutex                     mutex;
+    std::atomic<bool>                      available{ true };
+    std::atomic<bool>                      connected{ false };
+    std::atomic<bool>                      listening{ false };
+    std::string                            localAddress = "11:22:33:44:55:66";
+    std::string                            lastAddress;
+    std::uint8_t                           lastChannel = 0U;
+    compat::optional<BluetoothDeviceInfo>  remoteDevice;
+    std::vector<BluetoothDeviceInfo>       pairedDevices;
+    std::vector<BluetoothDeviceInfo>       discoveredDevices;
+    IoError                                listError{};
+    IoError                                discoverError{};
+    IoError                                connectError{};
+    IoError                                listenError{};
+    IoError                                acceptError{};
+    IoError                                writeError{};
+    std::queue<MockReadStep>               readSteps;
+    std::vector<std::uint8_t>              written;
+};
+
+/// <summary>
+/// Tests all pure helper utilities in IoTypes.hpp / IoTypes.cpp.
+/// 測試 IoTypes 內所有純靜態驗證與解析輔助工具函式。
+/// </summary>
+static auto TestIoTypesUtilities() -> void {
+    // ErrorCodeToString exhaustive checks
+    const IoErrorCode codes[] = {
+        IoErrorCode::None, IoErrorCode::InvalidArgument, IoErrorCode::NotOpen,
+        IoErrorCode::AlreadyOpen, IoErrorCode::NotFound, IoErrorCode::AccessDenied,
+        IoErrorCode::Busy, IoErrorCode::Timeout, IoErrorCode::Disconnected,
+        IoErrorCode::ConnectionRefused, IoErrorCode::NotSupported, IoErrorCode::IoFailure,
+        IoErrorCode::Cancelled, static_cast<IoErrorCode>(9999U)
+    };
+    for (const IoErrorCode c : codes) {
+        assert(!IoUtilities::ErrorCodeToString(c).empty());
+    }
+    const IoError err = IoError::Make(IoErrorCode::Timeout, "timed out", 121);
+    assert(err.code == IoErrorCode::Timeout && err.osErrorCode == 121);
+
+    // NormalizeWindowsComPort
+    assert(IoUtilities::NormalizeWindowsComPort("").empty());
+    assert(IoUtilities::NormalizeWindowsComPort("COM1") == "COM1");
+    assert(IoUtilities::NormalizeWindowsComPort("com9") == "com9");
+    assert(IoUtilities::NormalizeWindowsComPort("COM10") == "\\\\.\\COM10");
+    assert(IoUtilities::NormalizeWindowsComPort("com128") == "\\\\.\\com128");
+    assert(IoUtilities::NormalizeWindowsComPort("\\\\.\\COM15") == "\\\\.\\COM15");
+    assert(IoUtilities::NormalizeWindowsComPort("COMX") == "COMX");
+    assert(IoUtilities::NormalizeWindowsComPort("/dev/ttyUSB0") == "/dev/ttyUSB0");
+
+    // ValidateSerialConfig
+    SerialConfig cfg;
+    assert(!IoUtilities::ValidateSerialConfig(cfg).has_value());
+    cfg.portName = "COM3";
+    assert(IoUtilities::ValidateSerialConfig(cfg).has_value());
+    cfg.baudRate = 0U;
+    assert(!IoUtilities::ValidateSerialConfig(cfg).has_value());
+    cfg.baudRate = 115200U;
+    cfg.dataBits = 4U;
+    assert(!IoUtilities::ValidateSerialConfig(cfg).has_value());
+    cfg.dataBits = 9U;
+    assert(!IoUtilities::ValidateSerialConfig(cfg).has_value());
+    cfg.dataBits = 8U;
+    cfg.newLine.clear();
+    assert(!IoUtilities::ValidateSerialConfig(cfg).has_value());
+
+    // Bluetooth address parse & format
+    const auto mac1 = IoUtilities::ParseBluetoothAddress("aa:bb:cc:dd:ee:ff");
+    assert(mac1.has_value());
+    assert(IoUtilities::FormatBluetoothAddress(*mac1) == "AA:BB:CC:DD:EE:FF");
+    const auto mac2 = IoUtilities::ParseBluetoothAddress("01-23-45-67-89-AB");
+    assert(mac2.has_value());
+    assert(IoUtilities::FormatBluetoothAddress(*mac2) == "01:23:45:67:89:AB");
+    assert(!IoUtilities::ParseBluetoothAddress("AA:BB").has_value());
+    assert(!IoUtilities::ParseBluetoothAddress("AA/BB/CC/DD/EE/FF").has_value());
+    assert(!IoUtilities::ParseBluetoothAddress("AA:BB-CC:DD:EE:FF").has_value());
+    assert(!IoUtilities::ParseBluetoothAddress("ZZ:BB:CC:DD:EE:FF").has_value());
+    assert(!IoUtilities::ParseBluetoothAddress("AA:BG:CC:DD:EE:FF").has_value());
+
+    // Enum round-trip helpers
+    for (const SerialParity p : { SerialParity::None, SerialParity::Odd, SerialParity::Even, SerialParity::Mark, SerialParity::Space }) {
+        assert(IoUtilities::ParseParity(IoUtilities::ParityToString(p)) == p);
+    }
+    assert(IoUtilities::ParityToString(static_cast<SerialParity>(99U)) == "None");
+    assert(!IoUtilities::ParseParity("Bad").has_value());
+
+    for (const SerialStopBits s : { SerialStopBits::One, SerialStopBits::OnePointFive, SerialStopBits::Two }) {
+        assert(IoUtilities::ParseStopBits(IoUtilities::StopBitsToString(s)) == s);
+    }
+    assert(IoUtilities::StopBitsToString(static_cast<SerialStopBits>(99U)) == "One");
+    assert(!IoUtilities::ParseStopBits("Bad").has_value());
+
+    for (const SerialFlowControl f : { SerialFlowControl::None, SerialFlowControl::HardwareRtsCts, SerialFlowControl::SoftwareXonXoff }) {
+        assert(IoUtilities::ParseFlowControl(IoUtilities::FlowControlToString(f)) == f);
+    }
+    assert(IoUtilities::FlowControlToString(static_cast<SerialFlowControl>(99U)) == "None");
+    assert(!IoUtilities::ParseFlowControl("Bad").has_value());
+
+    for (const BluetoothRole r : { BluetoothRole::Client, BluetoothRole::Server }) {
+        assert(IoUtilities::ParseBluetoothRole(IoUtilities::BluetoothRoleToString(r)) == r);
+    }
+    assert(IoUtilities::BluetoothRoleToString(static_cast<BluetoothRole>(99U)) == "Client");
+    assert(!IoUtilities::ParseBluetoothRole("Bad").has_value());
+
+    compat::println("[PASS] TestIoTypesUtilities");
+}
+
+/// <summary>
+/// Tests SerialPort properties, fail-fast checks, sync I/O, moves, and async background listener.
+/// 測試 SerialPort 屬性、快速失敗檢查、同步讀寫、移動語意與非同步背景監聽。
+/// </summary>
+static auto TestSerialPortWithMock() -> void {
+    ExpectThrows<std::invalid_argument>([]() -> void {
+        const SerialPort bad(std::unique_ptr<ISerialTransport>{});
+        (void)bad;
+    });
+
+    auto mockUnique = std::make_unique<MockSerialTransport>();
+    auto* const mock = mockUnique.get();
+    SerialPort port(std::move(mockUnique));
+
+    // Invalid property arguments
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.SetBaudRate(0U); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.SetDataBits(4U); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.SetDataBits(9U); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.SetNewLine(""); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.OnDataReceived(nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.OnDataReceived(cppui::core::LifetimeToken::Create(), nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.OnErrorReceived(nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.OnErrorReceived(cppui::core::LifetimeToken::Create(), nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.OnConnectionChanged(nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { port.OnConnectionChanged(cppui::core::LifetimeToken::Create(), nullptr); });
+
+    // Closed-state errors
+    assert(!port.IsOpen());
+    assert(!port.Open().has_value()); // empty port name
+    assert(!port.Write("x").has_value());
+    assert(!port.WriteLine("x").has_value());
+    std::uint8_t tmp[4]{};
+    assert(!port.Read(compat::span<std::uint8_t>(tmp, 4U)).has_value());
+    assert(!port.ReadLine().has_value());
+    assert(!port.Flush().has_value());
+    assert(!port.DiscardBuffers().has_value());
+    assert(!port.StartListening().has_value());
+
+    // Configure valid properties
+    port.SetPortName("MOCK0");
+    port.SetBaudRate(57600U);
+    port.SetDataBits(7U);
+    port.SetParity(SerialParity::Even);
+    port.SetStopBits(SerialStopBits::Two);
+    port.SetFlowControl(SerialFlowControl::SoftwareXonXoff);
+    port.SetReadTimeoutMs(25U);
+    port.SetWriteTimeoutMs(40U);
+    port.SetDtrEnable(true);
+    port.SetRtsEnable(true);
+    port.SetNewLine("\r\n");
+    assert(port.GetPortName() == "MOCK0");
+    assert(port.GetBaudRate() == 57600U);
+    assert(port.GetDataBits() == 7U);
+    assert(port.GetParity() == SerialParity::Even);
+    assert(port.GetStopBits() == SerialStopBits::Two);
+    assert(port.GetFlowControl() == SerialFlowControl::SoftwareXonXoff);
+    assert(port.GetReadTimeoutMs() == 25U);
+    assert(port.GetWriteTimeoutMs() == 40U);
+    assert(port.GetDtrEnable());
+    assert(port.GetRtsEnable());
+    assert(port.GetNewLine() == "\r\n");
+
+    // Open failure path
+    mock->openError = IoError::Make(IoErrorCode::AccessDenied, "busy");
+    assert(port.Open().error().code == IoErrorCode::AccessDenied);
+    mock->openError = IoError{};
+
+    // Open success + connection callback
+    std::vector<bool> connEvents;
+    const auto token = port.GetLifetimeToken();
+    port.OnConnectionChanged(token, [&connEvents](const bool c) -> void { connEvents.push_back(c); });
+    assert(port.Open().has_value());
+    assert(port.IsOpen());
+    assert(port.Open().error().code == IoErrorCode::AlreadyOpen);
+
+    // Live DTR/RTS updates
+    port.SetDtrEnable(false);
+    port.SetRtsEnable(false);
+    assert(mock->dtrCalls == 1U && !mock->lastDtr);
+    assert(mock->rtsCalls == 1U && !mock->lastRts);
+
+    // Write empty, string, WriteLine, Read empty, ReadLine edge cases
+    assert(*port.Write(compat::span<const std::uint8_t>()) == 0U);
+    assert(*port.Write("AB") == 2U);
+    assert(*port.WriteLine("CD") == 4U);
+    assert(*port.Read(compat::span<std::uint8_t>()) == 0U);
+    assert(!port.ReadLine(0U).has_value());
+    mock->QueueBytes("H");
+    mock->QueueBytes("i");
+    mock->QueueBytes("\r");
+    mock->QueueBytes("\n");
+    const auto line = port.ReadLine();
+    assert(line.has_value() && *line == "Hi");
+    mock->QueueBytes("1");
+    mock->QueueBytes("2");
+    mock->QueueBytes("3");
+    const auto capped = port.ReadLine(2U);
+    assert(capped.has_value() && *capped == "12");
+    assert(!port.ReadLine().has_value()); // timeout
+
+    // Flush & DiscardBuffers
+    assert(port.Flush().has_value());
+    assert(port.DiscardBuffers().has_value());
+
+    // Auto-start background listening on OnDataReceived while open
+    std::vector<std::uint8_t> received;
+    std::vector<IoErrorCode> errors;
+    port.OnDataReceived(token, [&received](const std::vector<std::uint8_t>& d) -> void {
+        received.insert(received.end(), d.begin(), d.end());
+    });
+    port.OnErrorReceived(token, [&errors](const IoError& e) -> void {
+        errors.push_back(e.code);
+    });
+    assert(port.IsListening());
+    assert(port.StartListening().has_value()); // idempotent
+
+    mock->QueueBytes("ASYNC");
+    mock->QueueError(IoErrorCode::IoFailure, "glitch");
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    cppui::app::Application::DoEvents();
+    assert(!received.empty());
+    assert(!errors.empty() && errors.front() == IoErrorCode::IoFailure);
+
+    // Queue disconnect -> stops listener and notifies false
+    mock->QueueError(IoErrorCode::Disconnected, "unplugged");
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    cppui::app::Application::DoEvents();
+    assert(!port.IsOpen());
+    assert(!port.IsListening());
+    assert(connEvents.size() >= 2U && connEvents.front() && !connEvents.back());
+
+    // Open again with registered data handler -> auto-starts listener, then move
+    assert(port.Open().has_value());
+    assert(port.IsListening());
+    SerialPort moved(std::move(port));
+    assert(moved.IsOpen());
+    // Moved-from instance safe guards
+    assert(port.GetPortName().empty());
+    assert(port.GetBaudRate() == 0U);
+    assert(port.GetDataBits() == 0U);
+    assert(port.GetParity() == SerialParity::None);
+    assert(port.GetStopBits() == SerialStopBits::One);
+    assert(port.GetFlowControl() == SerialFlowControl::None);
+    assert(port.GetReadTimeoutMs() == 0U);
+    assert(port.GetWriteTimeoutMs() == 0U);
+    assert(!port.GetDtrEnable() && !port.GetRtsEnable());
+    assert(port.GetNewLine().empty());
+    assert(!port.Open().has_value());
+    assert(!port.StartListening().has_value());
+    port.StopListening();
+    port.Close();
+    port.ClearHandlers();
+    assert(!port.GetLifetimeToken().HasHandle());
+    port.SetDtrEnable(true);
+    port.SetRtsEnable(true);
+
+    SerialPort assigned;
+    assigned = std::move(moved);
+    assigned.ClearHandlers();
+    assigned.StopListening();
+    assigned.Close();
+
+    // Default constructors & ListAvailablePorts smoke check
+    const SerialPort named("COM1", 9600U);
+    assert(named.GetPortName() == "COM1" && named.GetBaudRate() == 9600U);
+    (void)SerialPort::ListAvailablePorts();
+
+    compat::println("[PASS] TestSerialPortWithMock");
+}
+
+/// <summary>
+/// Tests BluetoothPort properties, Client/Server lifecycle, discovery, moves, and async dispatch.
+/// 測試 BluetoothPort 屬性、Client/Server 生命週期、裝置探索、移動語意與非同步背景派送。
+/// </summary>
+static auto TestBluetoothPortWithMock() -> void {
+    ExpectThrows<std::invalid_argument>([]() -> void {
+        const BluetoothPort bad(std::unique_ptr<IBluetoothTransport>{});
+        (void)bad;
+    });
+
+    auto mockUnique = std::make_unique<MockBluetoothTransport>();
+    auto* const mock = mockUnique.get();
+    BluetoothPort bt(std::move(mockUnique));
+
+    // Invalid property arguments
+    ExpectThrows<std::invalid_argument>([&]() -> void { bt.SetDeviceAddress("BAD_MAC"); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { bt.SetChannel(31U); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { bt.SetNewLine(""); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { bt.OnDataReceived(nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { bt.OnDataReceived(cppui::core::LifetimeToken::Create(), nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { bt.OnErrorReceived(nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { bt.OnErrorReceived(cppui::core::LifetimeToken::Create(), nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { bt.OnConnectionChanged(nullptr); });
+    ExpectThrows<std::invalid_argument>([&]() -> void { bt.OnConnectionChanged(cppui::core::LifetimeToken::Create(), nullptr); });
+
+    // Discovery & availability
+    assert(bt.IsBluetoothAvailable());
+    assert(bt.GetLocalAddress() == "11:22:33:44:55:66");
+    BluetoothDeviceInfo dev;
+    dev.name = "TestPeer";
+    dev.address = "AA:BB:CC:DD:EE:01";
+    dev.isPaired = true;
+    mock->pairedDevices.push_back(dev);
+    mock->discoveredDevices.push_back(dev);
+    assert(bt.ListPairedDevices().value().size() == 1U);
+    assert(bt.DiscoverDevices(1000U).value().size() == 1U);
+
+    // Closed-state guards
+    assert(!bt.IsOpen() && !bt.IsConnected() && !bt.IsListening());
+    assert(!bt.Open().has_value()); // empty address in Client mode
+    bt.SetDeviceAddress("aa:bb:cc:dd:ee:01");
+    assert(bt.GetDeviceAddress() == "AA:BB:CC:DD:EE:01");
+    bt.SetDeviceAddress("");
+    assert(bt.GetDeviceAddress().empty());
+    bt.SetDeviceName("TestPeer");
+    assert(bt.GetDeviceName() == "TestPeer");
+    bt.SetChannel(0U);
+    bt.SetDeviceAddress("AA:BB:CC:DD:EE:01");
+    assert(!bt.Connect().has_value()); // client channel cannot be 0
+    assert(!bt.Accept(50U).has_value()); // not listening
+    assert(!bt.Write("x").has_value());
+    assert(!bt.WriteLine("x").has_value());
+    std::uint8_t tmp[4]{};
+    assert(!bt.Read(compat::span<std::uint8_t>(tmp, 4U)).has_value());
+    assert(!bt.ReadLine().has_value());
+    assert(!bt.StartListening().has_value());
+
+    // Server mode Open() -> Listen() -> Accept()
+    bt.SetRole(BluetoothRole::Server);
+    bt.SetChannel(0U);
+    bt.SetReadTimeoutMs(25U);
+    bt.SetWriteTimeoutMs(25U);
+    bt.SetNewLine("\n");
+    assert(bt.GetRole() == BluetoothRole::Server);
+    assert(bt.GetReadTimeoutMs() == 25U);
+    assert(bt.GetWriteTimeoutMs() == 25U);
+    assert(bt.GetNewLine() == "\n");
+    assert(bt.Open().has_value());
+    assert(bt.IsListening() && bt.GetChannel() == 7U);
+
+    mock->acceptError = IoError::Make(IoErrorCode::Timeout, "no peer");
+    assert(bt.Accept(10U).error().code == IoErrorCode::Timeout);
+    mock->acceptError = IoError{};
+
+    std::vector<bool> connEvents;
+    const auto token = bt.GetLifetimeToken();
+    bt.OnConnectionChanged(token, [&connEvents](const bool c) -> void { connEvents.push_back(c); });
+    const auto peer = bt.Accept(100U);
+    assert(peer.has_value() && bt.IsConnected());
+    assert(bt.GetRemoteDevice().has_value());
+
+    // Sync Write / WriteLine / ReadLine
+    assert(*bt.Write(compat::span<const std::uint8_t>()) == 0U);
+    assert(*bt.Write("PING") == 4U);
+    assert(*bt.WriteLine("PONG") == 5U);
+    assert(*bt.Read(compat::span<std::uint8_t>()) == 0U);
+    assert(!bt.ReadLine(0U).has_value());
+    mock->QueueBytes("O");
+    mock->QueueBytes("K");
+    mock->QueueBytes("\n");
+    const auto line = bt.ReadLine();
+    assert(line.has_value() && *line == "OK");
+    mock->QueueBytes("A");
+    mock->QueueBytes("B");
+    assert(bt.ReadLine(1U).value() == "A");
+    assert(!bt.ReadLine().has_value()); // timeout
+
+    // Already connected guard
+    assert(bt.Connect().error().code == IoErrorCode::AlreadyOpen);
+
+    // Background listener auto-start, data, error, disconnect
+    std::vector<std::uint8_t> received;
+    std::vector<IoErrorCode> errors;
+    bt.OnDataReceived(token, [&received](const std::vector<std::uint8_t>& d) -> void {
+        received.insert(received.end(), d.begin(), d.end());
+    });
+    bt.OnErrorReceived(token, [&errors](const IoError& e) -> void {
+        errors.push_back(e.code);
+    });
+    assert(bt.IsBackgroundListening());
+    assert(bt.StartListening().has_value());
+    mock->QueueBytes("BT_DATA");
+    mock->QueueError(IoErrorCode::IoFailure, "rfcomm glitch");
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    cppui::app::Application::DoEvents();
+    assert(!received.empty());
+    assert(!errors.empty());
+
+    mock->QueueError(IoErrorCode::Disconnected, "peer dropped");
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    cppui::app::Application::DoEvents();
+    assert(!bt.IsConnected());
+    assert(connEvents.size() >= 2U && connEvents.front() && !connEvents.back());
+
+    // Client Connect() + Listen() failure + Move semantics
+    bt.Close();
+    assert(bt.Connect("AA:BB:CC:DD:EE:02", 4U).has_value());
+    assert(bt.IsConnected() && bt.IsBackgroundListening());
+    BluetoothPort moved(std::move(bt));
+    assert(moved.IsConnected());
+
+    // Moved-from guards
+    assert(bt.GetDeviceAddress().empty());
+    assert(bt.GetDeviceName().empty());
+    assert(bt.GetChannel() == 0U);
+    assert(bt.GetRole() == BluetoothRole::Client);
+    assert(bt.GetReadTimeoutMs() == 0U);
+    assert(bt.GetWriteTimeoutMs() == 0U);
+    assert(bt.GetNewLine().empty());
+    assert(bt.GetLocalAddress().empty());
+    assert(!bt.GetRemoteDevice().has_value());
+    assert(!bt.Open().has_value());
+    assert(!bt.Connect().has_value());
+    assert(!bt.Listen().has_value());
+    assert(!bt.Accept(10U).has_value());
+    assert(!bt.StartListening().has_value());
+    assert(!bt.ListPairedDevices().has_value());
+    assert(!bt.DiscoverDevices(10U).has_value());
+    bt.StopListening();
+    bt.Disconnect();
+    bt.ClearHandlers();
+    bt.OnDataReceived(cppui::core::LifetimeToken::Create(), [](const std::vector<std::uint8_t>&) -> void {});
+    bt.OnErrorReceived(cppui::core::LifetimeToken::Create(), [](const IoError&) -> void {});
+    bt.OnConnectionChanged(cppui::core::LifetimeToken::Create(), [](const bool) -> void {});
+    assert(!bt.GetLifetimeToken().HasHandle());
+
+    BluetoothPort assigned;
+    assigned = std::move(moved);
+    assigned.ClearHandlers();
+    assigned.Close();
+
+    // Server listen error path + Client connect error path + Listen auto-start with handler + Read non-empty
+    auto failMock = std::make_unique<MockBluetoothTransport>();
+    auto* const failPtr = failMock.get();
+    failMock->listenError = IoError::Make(IoErrorCode::Busy, "channel in use");
+    BluetoothPort failBt(std::move(failMock));
+    failBt.SetRole(BluetoothRole::Server);
+    assert(!failBt.Open().has_value());
+    failPtr->listenError = IoError{};
+    failPtr->connectError = IoError::Make(IoErrorCode::ConnectionRefused, "refused");
+    assert(failBt.Connect("AA:BB:CC:DD:EE:09", 4U).error().code == IoErrorCode::ConnectionRefused);
+    failPtr->connectError = IoError{};
+    failBt.OnDataReceived(failBt.GetLifetimeToken(), [](const std::vector<std::uint8_t>&) -> void {});
+    assert(failBt.Listen(6U).has_value());
+    assert(failBt.Accept(10U).has_value());
+    assert(failBt.IsBackgroundListening());
+    failPtr->QueueBytes("XYZ");
+    std::uint8_t readOut[4]{};
+    const auto directRead = failBt.Read(compat::span<std::uint8_t>(readOut, sizeof(readOut)));
+    assert(directRead.has_value() && *directRead == 3U);
+    failBt.Close();
+
+    // Default constructor + static convenience checks
+    const BluetoothPort addrBt("AA:BB:CC:DD:EE:FF", 3U);
+    assert(addrBt.GetDeviceAddress() == "AA:BB:CC:DD:EE:FF" && addrBt.GetChannel() == 3U);
+    (void)BluetoothPort::IsSystemBluetoothAvailable();
+    (void)BluetoothPort::ListAvailablePairedDevices();
+    (void)BluetoothPort::DiscoverNearbyDevices(10U);
+
+    compat::println("[PASS] TestBluetoothPortWithMock");
+}
+
+#ifndef _WIN32
+/// <summary>
+/// Real Linux/WSL virtual serial port end-to-end test using POSIX PTY (/dev/pts/N) pairs.
+/// 於 Linux / WSL 使用真實 POSIX PTY（/dev/pts/N）虛擬序列埠對執行端對端測試。
+/// </summary>
+static auto TestLinuxPtySerialPortEndToEnd() -> void {
+    const int masterFd = ::posix_openpt(O_RDWR | O_NOCTTY | O_NONBLOCK);
+    assert(masterFd >= 0);
+    assert(::grantpt(masterFd) == 0);
+    assert(::unlockpt(masterFd) == 0);
+    const char* const slavePath = ::ptsname(masterFd);
+    assert(slavePath != nullptr);
+
+    // 1. Open slave end with native SerialPort (zero mocks!)
+    SerialPort port(slavePath, 115200U);
+    port.SetDataBits(8U);
+    port.SetParity(SerialParity::Even);
+    port.SetStopBits(SerialStopBits::Two);
+    port.SetFlowControl(SerialFlowControl::SoftwareXonXoff);
+    port.SetReadTimeoutMs(100U);
+    port.SetWriteTimeoutMs(100U);
+    port.SetNewLine("\n");
+
+    const auto openRes = port.Open();
+    assert(openRes.has_value());
+    assert(port.IsOpen());
+    assert(port.Flush().has_value());
+    assert(port.DiscardBuffers().has_value());
+
+    // 2. Timeout when master sends nothing
+    std::uint8_t readBuf[64]{};
+    const auto timeoutRes = port.Read(compat::span<std::uint8_t>(readBuf, sizeof(readBuf)));
+    assert(!timeoutRes.has_value() && timeoutRes.error().code == IoErrorCode::Timeout);
+
+    // 3. Bidirectional WriteLine -> master read, master write -> ReadLine
+    const auto writeRes = port.WriteLine("HELLO_PTY");
+    assert(writeRes.has_value() && *writeRes == 10U);
+    std::string fromSlave;
+    char chBuf[64]{};
+    struct pollfd pfd{};
+    pfd.fd = masterFd;
+    pfd.events = POLLIN;
+    assert(::poll(&pfd, 1U, 500) > 0);
+    const ssize_t nMaster = ::read(masterFd, chBuf, sizeof(chBuf));
+    assert(nMaster > 0);
+    fromSlave.assign(chBuf, static_cast<std::size_t>(nMaster));
+    assert(fromSlave.find("HELLO_PTY") != std::string::npos);
+
+    const char reply[] = "REPLY_FROM_MASTER\n";
+    assert(::write(masterFd, reply, sizeof(reply) - 1U) == static_cast<ssize_t>(sizeof(reply) - 1U));
+    const auto rxLine = port.ReadLine();
+    assert(rxLine.has_value() && *rxLine == "REPLY_FROM_MASTER");
+
+    // 4. Async background listener receives data and posts to UI thread
+    std::string asyncRx;
+    bool disconnectedEvent = false;
+    const auto token = port.GetLifetimeToken();
+    port.OnDataReceived(token, [&asyncRx](const std::vector<std::uint8_t>& d) -> void {
+        asyncRx.append(reinterpret_cast<const char*>(d.data()), d.size());
+    });
+    port.OnConnectionChanged(token, [&disconnectedEvent](const bool c) -> void {
+        if (!c) {
+            disconnectedEvent = true;
+        }
+    });
+    const char asyncMsg[] = "ASYNC_PTY_DATA";
+    assert(::write(masterFd, asyncMsg, sizeof(asyncMsg) - 1U) == static_cast<ssize_t>(sizeof(asyncMsg) - 1U));
+    for (std::size_t i = 0U; i < 30U && asyncRx.empty(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        cppui::app::Application::DoEvents();
+    }
+    assert(asyncRx.find("ASYNC_PTY_DATA") != std::string::npos);
+
+    // 5. Closing master triggers disconnect detection
+    ::close(masterFd);
+    for (std::size_t i = 0U; i < 40U && !disconnectedEvent; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        cppui::app::Application::DoEvents();
+    }
+    assert(disconnectedEvent);
+    assert(!port.IsOpen());
+
+    // 6. Exercise remaining POSIX config branches (5/6/7 bits, Odd/Mark/Space, HardwareRtsCts, bad baud, missing path)
+    cppui::io::SerialTransportLinux raw;
+    assert(!raw.IsOpen());
+    assert(!raw.Write(compat::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>("a"), 1U), 10U).has_value());
+    assert(!raw.Read(compat::span<std::uint8_t>(readBuf, 1U), 10U).has_value());
+    assert(!raw.Flush().has_value());
+    assert(!raw.DiscardBuffers().has_value());
+    assert(!raw.SetDtr(true).has_value());
+    assert(!raw.SetRts(true).has_value());
+
+    SerialConfig badBaud;
+    badBaud.portName = "/dev/null";
+    badBaud.baudRate = 12345U;
+    assert(raw.Open(badBaud).error().code == IoErrorCode::InvalidArgument);
+
+    SerialConfig missing;
+    missing.portName = "/dev/cppui_nonexistent_tty_xyz";
+    assert(raw.Open(missing).error().code == IoErrorCode::NotFound);
+
+    const int master2 = ::posix_openpt(O_RDWR | O_NOCTTY | O_NONBLOCK);
+    assert(master2 >= 0 && ::grantpt(master2) == 0 && ::unlockpt(master2) == 0);
+    const char* const slave2 = ::ptsname(master2);
+    assert(slave2 != nullptr);
+    const std::uint32_t bauds[] = { 1200U, 2400U, 4800U, 9600U, 19200U, 38400U, 57600U, 230400U, 460800U, 921600U };
+    for (const std::uint32_t b : bauds) {
+        SerialConfig c;
+        c.portName = slave2;
+        c.baudRate = b;
+        c.dataBits = (b == 1200U) ? 5U : (b == 2400U) ? 6U : (b == 4800U) ? 7U : 8U;
+        c.parity = (b == 9600U) ? SerialParity::Odd : (b == 19200U) ? SerialParity::Mark : (b == 38400U) ? SerialParity::Space : SerialParity::None;
+        c.flowControl = (b == 57600U) ? SerialFlowControl::HardwareRtsCts : SerialFlowControl::None;
+        c.dtrEnable = (b == 230400U);
+        c.rtsEnable = (b == 230400U);
+        assert(raw.Open(c).has_value());
+        assert(raw.Open(c).error().code == IoErrorCode::AlreadyOpen);
+        (void)raw.SetDtr(false);
+        (void)raw.SetRts(false);
+        raw.Close();
+    }
+    ::close(master2);
+
+    // 7. Deterministic POSIX error-branch tests via internal PosixSerialOps table
+    using cppui::io::PosixSerialOps;
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(ENOENT) == IoErrorCode::NotFound);
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(EACCES) == IoErrorCode::AccessDenied);
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(EPERM) == IoErrorCode::AccessDenied);
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(EBUSY) == IoErrorCode::Busy);
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(ETIMEDOUT) == IoErrorCode::Timeout);
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(EAGAIN) == IoErrorCode::Timeout);
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(EIO) == IoErrorCode::Disconnected);
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(EPIPE) == IoErrorCode::Disconnected);
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(ECONNRESET) == IoErrorCode::Disconnected);
+    assert(cppui::io::SerialTransportLinux::MapPosixSerialError(EINVAL) == IoErrorCode::IoFailure);
+
+    static int s_fakeFd = 42;
+    static int s_tcgetattrRet = 0;
+    static int s_tcsetattrRet = 0;
+    static int s_ioctlGetRet = 0;
+    static int s_ioctlSetRet = 0;
+    static int s_pollRet = 1;
+    static short s_pollRevents = 0;
+    static long s_writeRet = 1;
+    static long s_readRet = 1;
+    static int s_tcdrainRet = 0;
+    static int s_tcflushRet = 0;
+    static int s_errnoVal = EIO;
+    static bool s_opendirFail = false;
+
+    PosixSerialOps fakeOps = PosixSerialOps::Default();
+    fakeOps.openFn = [](const char*, int) -> int { return s_fakeFd; };
+    fakeOps.closeFn = [](int) -> int { return 0; };
+    fakeOps.tcgetattrFn = [](int, struct termios* t) -> int {
+        if (s_tcgetattrRet != 0) { errno = s_errnoVal; return -1; }
+        std::memset(t, 0, sizeof(*t));
+        return 0;
+    };
+    fakeOps.tcsetattrFn = [](int, int, const struct termios*) -> int {
+        if (s_tcsetattrRet != 0) { errno = s_errnoVal; return -1; }
+        return 0;
+    };
+    fakeOps.ioctlGetFn = [](int, unsigned long, int* st) -> int {
+        if (s_ioctlGetRet != 0) { errno = s_errnoVal; return -1; }
+        *st = 0;
+        return 0;
+    };
+    fakeOps.ioctlSetFn = [](int, unsigned long, int*) -> int {
+        if (s_ioctlSetRet != 0) { errno = s_errnoVal; return -1; }
+        return 0;
+    };
+    fakeOps.pollFn = [](struct pollfd* p, unsigned long, int) -> int {
+        if (s_pollRet < 0) { errno = s_errnoVal; return -1; }
+        if (s_pollRet > 0 && p != nullptr) { p->revents = s_pollRevents; }
+        return s_pollRet;
+    };
+    fakeOps.writeFn = [](int, const void*, std::size_t) -> long {
+        if (s_writeRet < 0) { errno = s_errnoVal; return -1; }
+        return s_writeRet;
+    };
+    fakeOps.readFn = [](int, void*, std::size_t) -> long {
+        if (s_readRet < 0) { errno = s_errnoVal; return -1; }
+        return s_readRet;
+    };
+    fakeOps.tcdrainFn = [](int) -> int {
+        if (s_tcdrainRet != 0) { errno = s_errnoVal; return -1; }
+        return 0;
+    };
+    fakeOps.tcflushFn = [](int, int) -> int {
+        if (s_tcflushRet != 0) { errno = s_errnoVal; return -1; }
+        return 0;
+    };
+    fakeOps.opendirFn = [](const char*) -> DIR* {
+        return s_opendirFail ? nullptr : ::opendir("/dev");
+    };
+
+    cppui::io::SerialTransportLinux fakeSerial(fakeOps);
+    SerialConfig fc;
+    fc.portName = "/dev/fake";
+    fc.baudRate = 115200U;
+    fc.dataBits = 9U;
+    assert(fakeSerial.Open(fc).error().code == IoErrorCode::InvalidArgument);
+    fc.dataBits = 8U;
+    s_tcgetattrRet = -1;
+    assert(!fakeSerial.Open(fc).has_value());
+    s_tcgetattrRet = 0;
+    s_tcsetattrRet = -1;
+    assert(!fakeSerial.Open(fc).has_value());
+    s_tcsetattrRet = 0;
+    assert(fakeSerial.Open(fc).has_value());
+
+    // Modem bit set success + failure paths
+    assert(fakeSerial.SetDtr(true).has_value());
+    assert(fakeSerial.SetRts(false).has_value());
+    s_ioctlSetRet = -1;
+    assert(!fakeSerial.SetDtr(true).has_value());
+    s_ioctlSetRet = 0;
+    s_ioctlGetRet = -1;
+    assert(!fakeSerial.SetRts(false).has_value());
+    s_ioctlGetRet = 0;
+
+    // Write/Read/Flush/Discard error branches
+    const std::uint8_t oneByte = 0x41U;
+    s_pollRet = 0;
+    assert(fakeSerial.Write(compat::span<const std::uint8_t>(&oneByte, 1U), 1U).error().code == IoErrorCode::Timeout);
+    s_pollRet = -1;
+    assert(!fakeSerial.Write(compat::span<const std::uint8_t>(&oneByte, 1U), 1U).has_value());
+    assert(!fakeSerial.Read(compat::span<std::uint8_t>(readBuf, 1U), 1U).has_value());
+    s_pollRet = 1;
+    s_pollRevents = POLLHUP;
+    assert(fakeSerial.Write(compat::span<const std::uint8_t>(&oneByte, 1U), 1U).error().code == IoErrorCode::Disconnected);
+    assert(fakeSerial.Read(compat::span<std::uint8_t>(readBuf, 1U), 1U).error().code == IoErrorCode::Disconnected);
+    s_pollRevents = POLLOUT;
+    s_writeRet = -1;
+    assert(!fakeSerial.Write(compat::span<const std::uint8_t>(&oneByte, 1U), 1U).has_value());
+    s_pollRevents = POLLIN;
+    s_readRet = -1;
+    assert(!fakeSerial.Read(compat::span<std::uint8_t>(readBuf, 1U), 1U).has_value());
+    s_tcdrainRet = -1;
+    assert(!fakeSerial.Flush().has_value());
+    s_tcflushRet = -1;
+    assert(!fakeSerial.DiscardBuffers().has_value());
+    s_opendirFail = true;
+    assert(fakeSerial.ListPorts().empty());
+    s_opendirFail = false;
+    fakeSerial.Close();
+
+    compat::println("[PASS] TestLinuxPtySerialPortEndToEnd");
+}
+
+/// <summary>
+/// Tests Linux BluetoothTransportLinux pure ABI/parser helpers and safe closed-state guards.
+/// 測試 Linux BluetoothTransportLinux 純靜態 ABI/解析工具與關閉狀態安全防護。
+/// </summary>
+static auto TestLinuxBluetoothParsersAndGuards() -> void {
+    using cppui::io::BluetoothTransportLinux;
+
+    const auto bd = BluetoothTransportLinux::MacToLinuxBdAddr("AA:BB:CC:DD:EE:01");
+    assert(bd.has_value());
+    assert(bd->b[0] == 0x01U && bd->b[5] == 0xAAU);
+    assert(BluetoothTransportLinux::LinuxBdAddrToMac(*bd) == "AA:BB:CC:DD:EE:01");
+    assert(!BluetoothTransportLinux::MacToLinuxBdAddr("INVALID").has_value());
+
+    const compat::string_view showSample =
+        "Controller AA:BB:CC:DD:EE:01 (public)\n"
+        "\tName: test-host\n"
+        "\tPowered: yes\n";
+    assert(BluetoothTransportLinux::ParseBluetoothctlControllerAddress(showSample) == "AA:BB:CC:DD:EE:01");
+    assert(BluetoothTransportLinux::ParseBluetoothctlControllerAddress("No default controller available\n").empty());
+
+    const compat::string_view devSample =
+        "Device AA:BB:CC:DD:EE:02 TestPeerA\r\n"
+        "Device AA:BB:CC:DD:EE:03 TestPeerB\n"
+        "NotADevice line\n";
+    const auto devs = BluetoothTransportLinux::ParseBluetoothctlDevices(devSample, true);
+    assert(devs.size() == 2U);
+    assert(devs[0].address == "AA:BB:CC:DD:EE:02" && devs[0].name == "TestPeerA" && devs[0].isPaired);
+    assert(devs[1].address == "AA:BB:CC:DD:EE:03" && devs[1].name == "TestPeerB" && devs[1].isPaired);
+
+    BluetoothTransportLinux btLinux;
+    assert(!btLinux.IsConnected() && !btLinux.IsListening());
+    assert(!btLinux.Connect("BAD", 1U, 100U).has_value());
+    assert(!btLinux.Connect("AA:BB:CC:DD:EE:FF", 0U, 100U).has_value());
+    assert(!btLinux.Listen(31U).has_value());
+    assert(!btLinux.Accept(10U).has_value());
+    std::uint8_t buf[8]{};
+    assert(!btLinux.Write(compat::span<const std::uint8_t>(buf, 1U), 10U).has_value());
+    assert(!btLinux.Read(compat::span<std::uint8_t>(buf, 1U), 10U).has_value());
+    btLinux.Disconnect();
+
+    compat::println("[PASS] TestLinuxBluetoothParsersAndGuards");
+}
+#endif
+
+} // namespace
+
+/// <summary>
+/// Test executable entry point verifying SerialPort, BluetoothPort, and PTY virtual serial ports.
+/// 測試程式進入點，驗證 SerialPort、BluetoothPort 與真實 PTY 虛擬序列埠。
+/// </summary>
+/// <returns>0 when all assertions succeed. / 全數通過回傳 0。</returns>
+int main() {
+    compat::println("==========================================================");
+    compat::println(" [CPPUI Test] SerialPort & BluetoothPort Suite            ");
+    compat::println("==========================================================");
+
+    TestIoTypesUtilities();
+    TestSerialPortWithMock();
+    TestBluetoothPortWithMock();
+#ifndef _WIN32
+    TestLinuxPtySerialPortEndToEnd();
+    TestLinuxBluetoothParsersAndGuards();
+#endif
+
+    compat::println("==========================================================");
+    compat::println(" ALL SERIAL & BLUETOOTH TESTS PASSED!                     ");
+    compat::println("==========================================================");
+    return 0;
+}
