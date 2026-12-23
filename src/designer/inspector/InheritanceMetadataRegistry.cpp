@@ -185,6 +185,34 @@ auto BuildDescriptors(const NodeType type) -> std::vector<PropertyDescriptor> {
                 { "IsEnabled", PropertyValue(true), PropertyCategory::Behavior, false }
             };
         }
+        case NodeType::SerialPort: {
+            return {
+                { "Name", PropertyValue(std::string("")), PropertyCategory::Common, false },
+                { "MemberName", PropertyValue(std::string("")), PropertyCategory::Common, false },
+                { "PortName", PropertyValue(std::string("COM1")), PropertyCategory::Common, false },
+                { "BaudRate", PropertyValue(std::int32_t(115200)), PropertyCategory::Behavior, false },
+                { "DataBits", PropertyValue(std::int32_t(8)), PropertyCategory::Behavior, false },
+                { "Parity", PropertyValue(std::string("None")), PropertyCategory::Behavior, false },
+                { "StopBits", PropertyValue(std::string("One")), PropertyCategory::Behavior, false },
+                { "FlowControl", PropertyValue(std::string("None")), PropertyCategory::Behavior, false },
+                { "ReadTimeoutMs", PropertyValue(std::int32_t(500)), PropertyCategory::Behavior, false },
+                { "NewLine", PropertyValue(std::string("\n")), PropertyCategory::Behavior, false },
+                { "DtrEnable", PropertyValue(false), PropertyCategory::Behavior, false },
+                { "RtsEnable", PropertyValue(false), PropertyCategory::Behavior, false }
+            };
+        }
+        case NodeType::BluetoothPort: {
+            return {
+                { "Name", PropertyValue(std::string("")), PropertyCategory::Common, false },
+                { "MemberName", PropertyValue(std::string("")), PropertyCategory::Common, false },
+                { "DeviceAddress", PropertyValue(std::string("")), PropertyCategory::Common, false },
+                { "DeviceName", PropertyValue(std::string("")), PropertyCategory::Common, false },
+                { "Channel", PropertyValue(std::int32_t(1)), PropertyCategory::Behavior, false },
+                { "Role", PropertyValue(std::string("Client")), PropertyCategory::Behavior, false },
+                { "ReadTimeoutMs", PropertyValue(std::int32_t(500)), PropertyCategory::Behavior, false },
+                { "NewLine", PropertyValue(std::string("\n")), PropertyCategory::Behavior, false }
+            };
+        }
         case NodeType::OpenFileDialog:
         case NodeType::SaveFileDialog: {
             return {
@@ -256,6 +284,13 @@ auto BuildEvents(const NodeType type) -> std::vector<EventDescriptor> {
             { "Tick", "Tick (計時器觸發)", "Behavior", "void(cppui::app::Timer&)", "OnTick", false }
         };
     }
+    if (type == NodeType::SerialPort || type == NodeType::BluetoothPort) {
+        return {
+            { "DataReceived", "DataReceived (收到資料)", "Communication", "void(const std::vector<std::uint8_t>&)", "OnDataReceived", false },
+            { "ErrorReceived", "ErrorReceived (通訊錯誤)", "Communication", "void(const cppui::io::IoError&)", "OnErrorReceived", false },
+            { "ConnectionChanged", "ConnectionChanged (連線狀態變更)", "Communication", "void(bool)", "OnConnectionChanged", false }
+        };
+    }
     if (type == NodeType::OpenFileDialog || type == NodeType::SaveFileDialog) {
         return {};
     }
@@ -306,13 +341,14 @@ auto BuildEvents(const NodeType type) -> std::vector<EventDescriptor> {
     return list;
 }
 
-constexpr std::array<NodeType, 29> kAllNodeTypes = {
+constexpr std::array<NodeType, 31> kAllNodeTypes = {
     NodeType::FormDocument, NodeType::Canvas, NodeType::StackPanel, NodeType::VirtualizingStackPanel,
     NodeType::Grid, NodeType::Border, NodeType::ContentControl, NodeType::ScrollViewer, NodeType::Popup,
     NodeType::TreeView, NodeType::ContextMenu, NodeType::MenuItem, NodeType::Button, NodeType::CheckBox,
     NodeType::ComboBox, NodeType::DataGrid, NodeType::Label, NodeType::ListBox, NodeType::PictureBox,
     NodeType::ProgressBar, NodeType::RadioButton, NodeType::Separator, NodeType::Slider, NodeType::TextBlock,
-    NodeType::TextBox, NodeType::Timer, NodeType::OpenFileDialog, NodeType::SaveFileDialog, NodeType::MessageBox
+    NodeType::TextBox, NodeType::Timer, NodeType::SerialPort, NodeType::BluetoothPort,
+    NodeType::OpenFileDialog, NodeType::SaveFileDialog, NodeType::MessageBox
 };
 
 auto GetPropertyMap() -> const std::unordered_map<NodeType, std::vector<PropertyDescriptor>>& {
@@ -504,6 +540,24 @@ auto InheritanceMetadataRegistry::GetEnumOptions(const compat::string_view propN
     }
     if (propName == "AutoSizeMode") {
         return { "GrowAndShrink", "GrowOnly" };
+    }
+    if (propName == "BaudRate") {
+        return { "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600" };
+    }
+    if (propName == "DataBits") {
+        return { "5", "6", "7", "8" };
+    }
+    if (propName == "Parity") {
+        return { "None", "Odd", "Even", "Mark", "Space" };
+    }
+    if (propName == "StopBits") {
+        return { "One", "OnePointFive", "Two" };
+    }
+    if (propName == "FlowControl") {
+        return { "None", "HardwareRtsCts", "SoftwareXonXoff" };
+    }
+    if (propName == "Role") {
+        return { "Client", "Server" };
     }
     return {};
 }

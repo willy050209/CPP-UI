@@ -221,6 +221,8 @@ struct EventEmitSpec {
 
 static auto isNonVisualNodeType(const NodeType type) noexcept -> bool {
     return type == NodeType::Timer ||
+           type == NodeType::SerialPort ||
+           type == NodeType::BluetoothPort ||
            type == NodeType::OpenFileDialog ||
            type == NodeType::SaveFileDialog ||
            type == NodeType::MessageBox;
@@ -367,6 +369,33 @@ static auto resolveEventEmitSpec(
             false, false, "", false
         };
     }
+    if (eventName == "DataReceived") {
+        return {
+            "const std::vector<std::uint8_t>& data",
+            "(void)data; ",
+            "data",
+            "OnDataReceived",
+            false, false, "", false
+        };
+    }
+    if (eventName == "ErrorReceived") {
+        return {
+            "const cppui::io::IoError& error",
+            "(void)error; ",
+            "error",
+            "OnErrorReceived",
+            false, false, "", false
+        };
+    }
+    if (eventName == "ConnectionChanged") {
+        return {
+            "bool connected",
+            "(void)connected; ",
+            "connected",
+            "OnConnectionChanged",
+            false, false, "", false
+        };
+    }
     if (eventName == "PointerPressed" || eventName == "PointerReleased" || eventName == "PointerMoved") {
         return {
             "cppui::input::PointerEventArgs& e",
@@ -484,6 +513,8 @@ struct FormClassEmitter::Impl {
                 case NodeType::TextBlock:              controlHeaders.insert("ui/controls/TextBlock.hpp"); break;
                 case NodeType::TextBox:                controlHeaders.insert("ui/controls/TextBox.hpp"); break;
                 case NodeType::Timer:                  controlHeaders.insert("ui/app/Timer.hpp"); break;
+                case NodeType::SerialPort:             controlHeaders.insert("ui/io/SerialPort.hpp"); break;
+                case NodeType::BluetoothPort:          controlHeaders.insert("ui/io/BluetoothPort.hpp"); break;
                 case NodeType::OpenFileDialog:         controlHeaders.insert("ui/dialogs/OpenFileDialog.hpp"); break;
                 case NodeType::SaveFileDialog:         controlHeaders.insert("ui/dialogs/SaveFileDialog.hpp"); break;
                 default: break;
@@ -505,6 +536,7 @@ struct FormClassEmitter::Impl {
            << "#include <cstdint>\n"
            << "#include <memory>\n"
            << "#include <string>\n"
+           << "#include <vector>\n"
            << "#include \"compat/Compat.hpp\"\n"
            << "#include \"ui/app/Form.hpp\"\n"
            << "#include \"ui/input/PointerEventArgs.hpp\"\n"
@@ -654,6 +686,42 @@ struct FormClassEmitter::Impl {
                             widgetSs << "    " << item.varName << "->SetInterval(" << val.Get<std::int32_t>().value() << ");\n";
                         } else if (propName == "IsEnabled" && val.Is<bool>()) {
                             widgetSs << "    " << item.varName << "->SetEnabled(" << (val.Get<bool>().value() ? "true" : "false") << ");\n";
+                        }
+                    } else if (type == NodeType::SerialPort) {
+                        if (propName == "PortName" && val.Is<std::string>()) {
+                            widgetSs << "    " << item.varName << "->SetPortName(" << formatPropertyForEmit(propName, val) << ");\n";
+                        } else if (propName == "BaudRate" && val.Is<std::int32_t>()) {
+                            widgetSs << "    " << item.varName << "->SetBaudRate(" << val.Get<std::int32_t>().value() << "U);\n";
+                        } else if (propName == "DataBits" && val.Is<std::int32_t>()) {
+                            widgetSs << "    " << item.varName << "->SetDataBits(static_cast<std::uint8_t>(" << val.Get<std::int32_t>().value() << "));\n";
+                        } else if (propName == "Parity" && val.Is<std::string>()) {
+                            widgetSs << "    " << item.varName << "->SetParity(cppui::io::SerialParity::" << val.Get<std::string>().value() << ");\n";
+                        } else if (propName == "StopBits" && val.Is<std::string>()) {
+                            widgetSs << "    " << item.varName << "->SetStopBits(cppui::io::SerialStopBits::" << val.Get<std::string>().value() << ");\n";
+                        } else if (propName == "FlowControl" && val.Is<std::string>()) {
+                            widgetSs << "    " << item.varName << "->SetFlowControl(cppui::io::SerialFlowControl::" << val.Get<std::string>().value() << ");\n";
+                        } else if (propName == "ReadTimeoutMs" && val.Is<std::int32_t>()) {
+                            widgetSs << "    " << item.varName << "->SetReadTimeoutMs(" << val.Get<std::int32_t>().value() << "U);\n";
+                        } else if (propName == "NewLine" && val.Is<std::string>() && !val.Get<std::string>().value().empty()) {
+                            widgetSs << "    " << item.varName << "->SetNewLine(" << formatPropertyForEmit(propName, val) << ");\n";
+                        } else if (propName == "DtrEnable" && val.Is<bool>()) {
+                            widgetSs << "    " << item.varName << "->SetDtrEnable(" << (val.Get<bool>().value() ? "true" : "false") << ");\n";
+                        } else if (propName == "RtsEnable" && val.Is<bool>()) {
+                            widgetSs << "    " << item.varName << "->SetRtsEnable(" << (val.Get<bool>().value() ? "true" : "false") << ");\n";
+                        }
+                    } else if (type == NodeType::BluetoothPort) {
+                        if (propName == "DeviceAddress" && val.Is<std::string>() && !val.Get<std::string>().value().empty()) {
+                            widgetSs << "    " << item.varName << "->SetDeviceAddress(" << formatPropertyForEmit(propName, val) << ");\n";
+                        } else if (propName == "DeviceName" && val.Is<std::string>() && !val.Get<std::string>().value().empty()) {
+                            widgetSs << "    " << item.varName << "->SetDeviceName(" << formatPropertyForEmit(propName, val) << ");\n";
+                        } else if (propName == "Channel" && val.Is<std::int32_t>()) {
+                            widgetSs << "    " << item.varName << "->SetChannel(static_cast<std::uint8_t>(" << val.Get<std::int32_t>().value() << "));\n";
+                        } else if (propName == "Role" && val.Is<std::string>()) {
+                            widgetSs << "    " << item.varName << "->SetRole(cppui::io::BluetoothRole::" << val.Get<std::string>().value() << ");\n";
+                        } else if (propName == "ReadTimeoutMs" && val.Is<std::int32_t>()) {
+                            widgetSs << "    " << item.varName << "->SetReadTimeoutMs(" << val.Get<std::int32_t>().value() << "U);\n";
+                        } else if (propName == "NewLine" && val.Is<std::string>() && !val.Get<std::string>().value().empty()) {
+                            widgetSs << "    " << item.varName << "->SetNewLine(" << formatPropertyForEmit(propName, val) << ");\n";
                         }
                     } else if (type == NodeType::OpenFileDialog || type == NodeType::SaveFileDialog) {
                         if (propName == "DefaultExtension") {

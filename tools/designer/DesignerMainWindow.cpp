@@ -80,6 +80,8 @@ auto GetNodeIcon(const NodeType type) noexcept -> const char* {
     case NodeType::Slider: return "🎚 ";
     case NodeType::Separator: return "➖ ";
     case NodeType::Timer: return "⏱ ";
+    case NodeType::SerialPort: return "🔌 ";
+    case NodeType::BluetoothPort: return "📡 ";
     case NodeType::OpenFileDialog:
     case NodeType::SaveFileDialog: return "📁 ";
     case NodeType::MessageBox: return "💡 ";
@@ -114,6 +116,8 @@ auto GetNodeTypeName(const NodeType type) noexcept -> const char* {
     case NodeType::Slider: return "Slider";
     case NodeType::Separator: return "Separator";
     case NodeType::Timer: return "Timer";
+    case NodeType::SerialPort: return "SerialPort";
+    case NodeType::BluetoothPort: return "BluetoothPort";
     case NodeType::OpenFileDialog: return "OpenFileDialog";
     case NodeType::SaveFileDialog: return "SaveFileDialog";
     case NodeType::MessageBox: return "MessageBox";

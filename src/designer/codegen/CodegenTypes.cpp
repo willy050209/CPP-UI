@@ -195,6 +195,8 @@ auto GetWidgetCppType(const NodeType type) -> std::string {
         case NodeType::TextBlock:              return "cppui::controls::TextBlock";
         case NodeType::TextBox:                return "cppui::controls::TextBox";
         case NodeType::Timer:                  return "cppui::app::Timer";
+        case NodeType::SerialPort:             return "cppui::io::SerialPort";
+        case NodeType::BluetoothPort:          return "cppui::io::BluetoothPort";
         case NodeType::OpenFileDialog:         return "cppui::dialogs::OpenFileDialog";
         case NodeType::SaveFileDialog:         return "cppui::dialogs::SaveFileDialog";
         default:                               return "cppui::core::UIElement";

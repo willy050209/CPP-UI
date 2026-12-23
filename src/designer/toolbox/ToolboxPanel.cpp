@@ -82,6 +82,8 @@ auto BuildDefaultCategories() -> std::vector<ToolboxCategory> {
             true,
             {
                 { NodeType::Timer,          "⏱", "計時器 (Timer)",            "Timer" },
+                { NodeType::SerialPort,     "🔌", "序列埠 (SerialPort)",       "SerialPort" },
+                { NodeType::BluetoothPort,  "📡", "藍牙 (BluetoothPort)",     "BluetoothPort" },
                 { NodeType::MessageBox,     "💬", "訊息對話框 (MessageBox)",    "MessageBox" },
                 { NodeType::OpenFileDialog, "📂", "開啟檔案 (OpenFileDialog)", "OpenFileDialog" },
                 { NodeType::SaveFileDialog, "💾", "儲存檔案 (SaveFileDialog)", "SaveFileDialog" }

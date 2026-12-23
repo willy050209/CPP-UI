@@ -58,6 +58,8 @@ enum class NodeType : std::uint32_t {
 
     // Non-visual components and dialogs / 非視覺元件與對話方塊 (Non-Visual Components & Dialogs)
     Timer,
+    SerialPort,
+    BluetoothPort,
     OpenFileDialog,
     SaveFileDialog,
     MessageBox
@@ -138,6 +140,8 @@ COMPAT_NODISCARD COMPAT_CONSTEXPR_14 inline auto NodeTypeName(NodeType type) noe
         case NodeType::TextBlock:              return "TextBlock";
         case NodeType::TextBox:                return "TextBox";
         case NodeType::Timer:                  return "Timer";
+        case NodeType::SerialPort:             return "SerialPort";
+        case NodeType::BluetoothPort:          return "BluetoothPort";
         case NodeType::OpenFileDialog:         return "OpenFileDialog";
         case NodeType::SaveFileDialog:         return "SaveFileDialog";
         case NodeType::MessageBox:             return "MessageBox";
@@ -178,6 +182,8 @@ COMPAT_NODISCARD inline auto NodeTypeFromString(compat::string_view str) noexcep
     if (str == "TextBlock")              return NodeType::TextBlock;
     if (str == "TextBox")                return NodeType::TextBox;
     if (str == "Timer")                  return NodeType::Timer;
+    if (str == "SerialPort")             return NodeType::SerialPort;
+    if (str == "BluetoothPort")          return NodeType::BluetoothPort;
     if (str == "OpenFileDialog")         return NodeType::OpenFileDialog;
     if (str == "SaveFileDialog")         return NodeType::SaveFileDialog;
     if (str == "MessageBox")             return NodeType::MessageBox;

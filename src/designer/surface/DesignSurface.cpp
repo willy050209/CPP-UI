@@ -690,9 +690,29 @@ auto DesignSurface::OnRender(rendering::DrawingContext& dc) -> void {
                 const float midY = rect.y + rect.height / 2.0f;
                 dc.DrawLine(core::Point(rect.x, midY), core::Point(rect.x + rect.width, midY),
                             core::Color(70, 75, 90), 1.0f);
-            } else if (node->GetType() == NodeType::Timer || node->GetType() == NodeType::MessageBox ||
+            } else if (node->GetType() == NodeType::Timer || node->GetType() == NodeType::SerialPort ||
+                       node->GetType() == NodeType::BluetoothPort || node->GetType() == NodeType::MessageBox ||
                        node->GetType() == NodeType::OpenFileDialog || node->GetType() == NodeType::SaveFileDialog) {
                 dc.DrawRoundedRectangle(rect, 4.0f, core::Color(45, 50, 62));
+                if (node->GetType() == NodeType::SerialPort) {
+                    std::string portLabel = "COM1";
+                    if (const auto pp = node->GetProperty("PortName")) {
+                        if (const auto s = pp->Get<std::string>(); s.has_value() && !s->empty()) {
+                            portLabel = *s;
+                        }
+                    }
+                    dc.DrawText("🔌 " + portLabel, core::Point(rect.x + 8.0f, rect.y + 6.0f),
+                                text::FontDescriptor(fontFamily, 11.0f * m_impl->fontScale), core::Color(205, 220, 240));
+                } else if (node->GetType() == NodeType::BluetoothPort) {
+                    std::string btLabel = "Bluetooth";
+                    if (const auto np = node->GetProperty("DeviceName")) {
+                        if (const auto s = np->Get<std::string>(); s.has_value() && !s->empty()) {
+                            btLabel = *s;
+                        }
+                    }
+                    dc.DrawText("📡 " + btLabel, core::Point(rect.x + 8.0f, rect.y + 6.0f),
+                                text::FontDescriptor(fontFamily, 11.0f * m_impl->fontScale), core::Color(180, 215, 255));
+                }
             }
 
             // Draw widget text (Content / Text / Placeholder)
