@@ -22,7 +22,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -296,7 +295,7 @@ static auto TestLosslessProjectSerialization() -> void {
 
     const designer::FormDocumentNode doc = BuildAdminFormAst();
 
-    const auto tempPath = std::filesystem::temp_directory_path() / "test_admin_form.cppui.json";
+    const auto tempPath = compat::filesystem::temp_directory_path() / "test_admin_form.cppui.json";
     [[maybe_unused]] const bool saveOk = exporter::ProjectExporter::SaveProjectJson(doc, tempPath.string());
     assert(saveOk);
 
@@ -319,7 +318,7 @@ static auto TestLosslessProjectSerialization() -> void {
     assert(btn->GetEventBindings().size() == 1);
     assert(btn->GetEventBindings()[0].handlerName == "OnDashBtnClick");
 
-    std::filesystem::remove(tempPath);
+    compat::filesystem::remove(tempPath);
     compat::println("  [PASS] Lossless project serialization & round-trip verified.");
 }
 
@@ -334,8 +333,8 @@ static auto TestCMakeProjectExportDirectory() -> void {
 
     const designer::FormDocumentNode doc = BuildAdminFormAst();
 
-    const auto exportDir = std::filesystem::temp_directory_path() / "cppui_e2e_export_test";
-    std::filesystem::remove_all(exportDir);
+    const auto exportDir = compat::filesystem::temp_directory_path() / "cppui_e2e_export_test";
+    compat::filesystem::remove_all(exportDir);
 
     exporter::ProjectExportOptions opts;
     opts.outputDirectory = exportDir.string();
@@ -348,13 +347,13 @@ static auto TestCMakeProjectExportDirectory() -> void {
 
     // Verify integrity of all generated key files
     // 驗證生成的關鍵檔案完整性
-    assert(std::filesystem::exists(exportDir / "CMakeLists.txt"));
-    assert(std::filesystem::exists(exportDir / ".gitignore"));
-    assert(std::filesystem::exists(exportDir / "include" / "AdminApp" / "AdminForm.designer.hpp"));
-    assert(std::filesystem::exists(exportDir / "include" / "AdminApp" / "AdminForm.hpp"));
-    assert(std::filesystem::exists(exportDir / "src" / "AdminForm.cpp"));
-    assert(std::filesystem::exists(exportDir / "src" / "main.cpp"));
-    assert(std::filesystem::exists(exportDir / "assets"));
+    assert(compat::filesystem::exists(exportDir / "CMakeLists.txt"));
+    assert(compat::filesystem::exists(exportDir / ".gitignore"));
+    assert(compat::filesystem::exists(exportDir / "include" / "AdminApp" / "AdminForm.designer.hpp"));
+    assert(compat::filesystem::exists(exportDir / "include" / "AdminApp" / "AdminForm.hpp"));
+    assert(compat::filesystem::exists(exportDir / "src" / "AdminForm.cpp"));
+    assert(compat::filesystem::exists(exportDir / "src" / "main.cpp"));
+    assert(compat::filesystem::exists(exportDir / "assets"));
 
     // Verify generated CMakeLists.txt is standalone and C++23 FetchContent-ready
     // 驗證產出之 CMakeLists.txt 具備完整獨立結構與 C++23 FetchContent 設定
@@ -400,7 +399,7 @@ static auto TestIncrementalUserCodeProtection() -> void {
     compat::println("[Test 7] Incremental User Code Protection & Stub Preservation...");
 
     designer::FormDocumentNode doc = BuildAdminFormAst();
-    const auto exportDir = std::filesystem::temp_directory_path() / "cppui_e2e_export_test";
+    const auto exportDir = compat::filesystem::temp_directory_path() / "cppui_e2e_export_test";
 
     exporter::ProjectExportOptions opts;
     opts.outputDirectory = exportDir.string();
@@ -510,7 +509,7 @@ static auto TestIncrementalUserCodeProtection() -> void {
     }
 
     std::error_code ec;
-    std::filesystem::remove_all(exportDir, ec);
+    compat::filesystem::remove_all(exportDir, ec);
     compat::println("  [PASS] Incremental user code protection and stub appending verified.");
 }
 
@@ -634,13 +633,13 @@ static auto TestPictureBoxAssetExportAndFontWeightRoundTrip() -> void {
     namespace exporter = cppui::designer::exporter;
     compat::println("[Test 10] PictureBox Asset Export & FontWeight JSON Round-Trip...");
 
-    const std::filesystem::path tempRoot = std::filesystem::temp_directory_path() / "cppui_pb_export_test";
-    const std::filesystem::path exportDir = tempRoot / "out_proj";
+    const compat::filesystem::path tempRoot = compat::filesystem::temp_directory_path() / "cppui_pb_export_test";
+    const compat::filesystem::path exportDir = tempRoot / "out_proj";
     std::error_code ec;
-    std::filesystem::remove_all(tempRoot, ec);
-    std::filesystem::create_directories(tempRoot, ec);
+    compat::filesystem::remove_all(tempRoot, ec);
+    compat::filesystem::create_directories(tempRoot, ec);
 
-    const std::filesystem::path srcImg = tempRoot / "sample_logo.png";
+    const compat::filesystem::path srcImg = tempRoot / "sample_logo.png";
     {
         std::ofstream imgOut(srcImg.string(), std::ios::binary);
         imgOut << "FAKEPNGDATA";
@@ -679,7 +678,7 @@ static auto TestPictureBoxAssetExportAndFontWeightRoundTrip() -> void {
 
     const auto expRes = exporter::ProjectExporter::ExportProject(*deserRes.value(), opts);
     assert(expRes.success);
-    assert(std::filesystem::exists(exportDir / "assets" / "sample_logo.png", ec));
+    assert(compat::filesystem::exists(exportDir / "assets" / "sample_logo.png", ec));
 
     std::ifstream designerHpp((exportDir / "include" / "MediaApp" / "MediaForm.designer.hpp").string());
     const std::string headerCode((std::istreambuf_iterator<char>(designerHpp)), std::istreambuf_iterator<char>());
@@ -692,7 +691,7 @@ static auto TestPictureBoxAssetExportAndFontWeightRoundTrip() -> void {
     (void)headerCode;
     (void)cmakeText;
 
-    std::filesystem::remove_all(tempRoot, ec);
+    compat::filesystem::remove_all(tempRoot, ec);
     compat::println("  [PASS] PictureBox asset copy, relative path rewrite, and FontWeight round-trip verified.");
 }
 

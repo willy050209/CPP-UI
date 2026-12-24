@@ -47,7 +47,6 @@
 #include <crtdbg.h>
 #include <cstdlib>
 #endif
-#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -1334,7 +1333,7 @@ static auto TestDesignSurfaceCoverage() -> void {
     }
 
     // Also test corrupt existing file path branch in PictureBox bitmap loader, then clean up
-    const std::filesystem::path badImgPath = std::filesystem::temp_directory_path() / "cppui_cov_bad_image.png";
+    const compat::filesystem::path badImgPath = compat::filesystem::temp_directory_path() / "cppui_cov_bad_image.png";
     {
         std::ofstream ofs(badImgPath, std::ios::binary);
         ofs << "NOTPNG";
@@ -1346,7 +1345,7 @@ static auto TestDesignSurfaceCoverage() -> void {
     }
     assert(RenderToCount(ds) > 0);
     std::error_code rmEc;
-    [[maybe_unused]] const bool removed = std::filesystem::remove(badImgPath, rmEc);
+    [[maybe_unused]] const bool removed = compat::filesystem::remove(badImgPath, rmEc);
 
     // Undo / Redo & DeleteSelected
     assert(ds.Undo());
@@ -2058,7 +2057,7 @@ static auto TestUiBranchCompletions() -> void {
             n->SetProperty("BorderBrush", designer::PropertyValue(true));
         }
         if (auto* const n = dsDoc.FindByUuid(wp)) {
-            n->SetProperty("Source", designer::PropertyValue(std::filesystem::temp_directory_path().string()));
+            n->SetProperty("Source", designer::PropertyValue(compat::filesystem::temp_directory_path().string()));
         }
         if (auto* const n = dsDoc.FindByUuid(wt)) {
             n->RemoveProperty("Text");
@@ -2445,7 +2444,7 @@ static auto TestWave4BranchCompletions() -> void {
         }
 
         // Write a tiny valid 1x1 24-bit BMP to test small-rect guard (rect.width/height <= 4.0f)
-        const std::filesystem::path bmpPath = std::filesystem::temp_directory_path() / "cppui_w4_tiny_1x1.bmp";
+        const compat::filesystem::path bmpPath = compat::filesystem::temp_directory_path() / "cppui_w4_tiny_1x1.bmp";
         {
             const std::array<std::uint8_t, 58> bmpBytes = {{
                 'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
@@ -2528,7 +2527,7 @@ static auto TestWave4BranchCompletions() -> void {
         assert(SendPointer(ds, input::StandardEvents::PointerReleased, core::Point(23.0f, 15.0f), pal::RawMouseButton::Left));
 
         std::error_code rmEc;
-        [[maybe_unused]] const bool removed = std::filesystem::remove(bmpPath, rmEc);
+        [[maybe_unused]] const bool removed = compat::filesystem::remove(bmpPath, rmEc);
     }
 
     compat::println("  [PASS] Wave 4 branch completions complete.");

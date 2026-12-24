@@ -18,7 +18,6 @@
 #if defined(_WIN32) && defined(_DEBUG)
 #include <crtdbg.h>
 #endif
-#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -80,7 +79,7 @@ public:
     /// </summary>
     /// <param name="path">Full filesystem path to clean up. / 待清理之檔案路徑。</param>
     /// <returns>The registered path string (UTF-8). / 已註冊之路徑字串。</returns>
-    auto Track(const std::filesystem::path& path) -> std::string {
+    auto Track(const compat::filesystem::path& path) -> std::string {
         m_paths.push_back(path);
         return path.string();
     }
@@ -90,14 +89,14 @@ public:
     /// 刪除所有已追蹤的暫存檔案並忽略不存在之錯誤。
     /// </summary>
     ~TempFileGuard() noexcept {
-        for (const std::filesystem::path& p : m_paths) {
+        for (const compat::filesystem::path& p : m_paths) {
             std::error_code ec;
-            std::filesystem::remove(p, ec);
+            compat::filesystem::remove(p, ec);
         }
     }
 
 private:
-    std::vector<std::filesystem::path> m_paths;
+    std::vector<compat::filesystem::path> m_paths;
 };
 
 /// <summary>
@@ -592,7 +591,7 @@ static auto TestBitmapCoverage() -> void {
     compat::println("[Coverage] TestBitmapCoverage...");
 
     TempFileGuard tmp;
-    const std::filesystem::path tempDir = std::filesystem::temp_directory_path();
+    const compat::filesystem::path tempDir = compat::filesystem::temp_directory_path();
 
     // Filename ctor edge cases and extension deduction
     ExpectThrows<std::invalid_argument>([]() -> void {
@@ -715,7 +714,7 @@ static auto TestBitmapCoverage() -> void {
     const std::string bmpPath = tmp.Track(tempDir / "cppui_cov_save_ok.bmp");
     [[maybe_unused]] const bool savedOk = src.Save(bmpPath, gfx::ImageFormat::Bmp);
     assert(savedOk);
-    assert(std::filesystem::exists(bmpPath));
+    assert(compat::filesystem::exists(bmpPath));
     // Auto-deduced extensions + unwritable BMP path + invalid explicit ImageFormat enum
     [[maybe_unused]] const bool savePng = src.Save(tmp.Track(tempDir / "cppui_cov_auto.png"), gfx::ImageFormat::Auto);
     [[maybe_unused]] const bool saveJpg = src.Save(tmp.Track(tempDir / "cppui_cov_auto.jpg"), gfx::ImageFormat::Auto);
@@ -2015,7 +2014,7 @@ static auto TestWave3ExtraCoverage() -> void {
         (void)fm.ResolveFontFilePath("");
         // Relative file in cwd without slash/extension (covers sep==npos & dot==npos in RegisterFontFile)
         TempFileGuard tmp;
-        const std::filesystem::path relFontPath = std::filesystem::path("cppui_cov_dummy_font_noext");
+        const compat::filesystem::path relFontPath = compat::filesystem::path("cppui_cov_dummy_font_noext");
         {
             std::ofstream out(relFontPath, std::ios::binary);
             if (out.is_open()) {
@@ -2024,7 +2023,7 @@ static auto TestWave3ExtraCoverage() -> void {
             }
         }
         (void)tmp.Track(relFontPath);
-        if (std::filesystem::exists(relFontPath)) {
+        if (compat::filesystem::exists(relFontPath)) {
             (void)fm.RegisterFontFile("cppui_cov_dummy_font_noext", "");
         }
     }
@@ -2059,7 +2058,7 @@ static auto TestWave3ExtraCoverage() -> void {
 
         const gfx::Bitmap bmp(4, 4);
         TempFileGuard tmp;
-        const std::filesystem::path tempDir = std::filesystem::temp_directory_path();
+        const compat::filesystem::path tempDir = compat::filesystem::temp_directory_path();
         assert(!bmp.Save(tmp.Track(tempDir / "dir.with.dot/noext"), gfx::ImageFormat::Auto));
         assert(!bmp.Save("dir.with.dot\\noext", gfx::ImageFormat::Auto));
         assert(!bmp.Save(".bmp", gfx::ImageFormat::Auto));
@@ -2551,8 +2550,8 @@ static auto TestWave4BranchCoverage() -> void {
             (void)fm.RegisterFontFile(resolvedFont, "CppUICovFontAlias");
         }
 #ifdef _WIN32
-        const std::filesystem::path smallFont("C:\\Windows\\Fonts\\MTEXTRA.TTF");
-        if (std::filesystem::exists(smallFont)) {
+        const compat::filesystem::path smallFont("C:\\Windows\\Fonts\\MTEXTRA.TTF");
+        if (compat::filesystem::exists(smallFont)) {
             std::ifstream in(smallFont, std::ios::binary | std::ios::ate);
             if (in.is_open()) {
                 const std::streamsize sz = in.tellg();

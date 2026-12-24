@@ -19,7 +19,6 @@
 #include <crtdbg.h>
 #include <cstdlib>
 #endif
-#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -76,7 +75,7 @@ static auto GetAllNodeTypes() -> std::array<cppui::designer::NodeType, 31> {
 /// RAII 作用域守衛，於離開作用域時自動清除暫存目錄。
 /// </summary>
 struct TempDirGuard {
-    std::filesystem::path path;
+    compat::filesystem::path path;
 
     /// <summary>
     /// Creates a unique temporary directory with the given suffix.
@@ -84,10 +83,10 @@ struct TempDirGuard {
     /// </summary>
     /// <param name="name">Directory name under temp root. / 暫存目錄名稱。</param>
     explicit TempDirGuard(const compat::string_view name)
-        : path(std::filesystem::temp_directory_path() / std::string(name)) {
+        : path(compat::filesystem::temp_directory_path() / std::string(name)) {
         std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-        std::filesystem::create_directories(path, ec);
+        compat::filesystem::remove_all(path, ec);
+        compat::filesystem::create_directories(path, ec);
     }
 
     /// <summary>
@@ -96,7 +95,7 @@ struct TempDirGuard {
     /// </summary>
     ~TempDirGuard() {
         std::error_code ec;
-        std::filesystem::remove_all(path, ec);
+        compat::filesystem::remove_all(path, ec);
     }
 
     TempDirGuard(const TempDirGuard&) = delete;
@@ -111,9 +110,9 @@ struct TempDirGuard {
 /// </summary>
 /// <param name="filePath">Target file path. / 目標檔案路徑。</param>
 /// <param name="content">Text content to write. / 寫入之文字內容。</param>
-static auto WriteFixtureFile(const std::filesystem::path& filePath, const compat::string_view content) -> void {
+static auto WriteFixtureFile(const compat::filesystem::path& filePath, const compat::string_view content) -> void {
     std::error_code ec;
-    std::filesystem::create_directories(filePath.parent_path(), ec);
+    compat::filesystem::create_directories(filePath.parent_path(), ec);
     std::ofstream out(filePath.string(), std::ios::out | std::ios::binary | std::ios::trunc);
     assert(out.is_open());
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
@@ -1261,9 +1260,9 @@ static auto TestProjectExporter() -> void {
     compat::println("[Coverage] ProjectExporter...");
 
     const TempDirGuard tempGuard("cppui_designer_core_cov_export");
-    const std::filesystem::path fixtureDir = tempGuard.path / "fixtures";
-    const std::filesystem::path imgA = fixtureDir / "a" / "icon.png";
-    const std::filesystem::path imgB = fixtureDir / "b" / "icon.png";
+    const compat::filesystem::path fixtureDir = tempGuard.path / "fixtures";
+    const compat::filesystem::path imgA = fixtureDir / "a" / "icon.png";
+    const compat::filesystem::path imgB = fixtureDir / "b" / "icon.png";
     WriteFixtureFile(imgA, "PNG_A");
     WriteFixtureFile(imgB, "PNG_B");
 
@@ -1293,18 +1292,18 @@ static auto TestProjectExporter() -> void {
     assert(root->AddChild(std::move(pEmpty)).has_value());
     doc.SetRoot(std::move(root));
 
-    const std::filesystem::path projDir = tempGuard.path / "proj";
+    const compat::filesystem::path projDir = tempGuard.path / "proj";
     opts.outputDirectory = projDir.string();
     opts.projectName = "CovApp";
     opts.formClassName = "CovForm";
     opts.targetNamespace = "CovNs";
     const auto res1 = exporter::ProjectExporter::ExportProject(doc, opts);
     assert(res1.success);
-    assert(std::filesystem::exists(projDir / "assets" / "icon.png"));
-    assert(std::filesystem::exists(projDir / "assets" / "icon_1.png"));
-    assert(std::filesystem::exists(projDir / "CMakeLists.txt"));
-    assert(std::filesystem::exists(projDir / ".gitignore"));
-    assert(std::filesystem::exists(projDir / "src" / "main.cpp"));
+    assert(compat::filesystem::exists(projDir / "assets" / "icon.png"));
+    assert(compat::filesystem::exists(projDir / "assets" / "icon_1.png"));
+    assert(compat::filesystem::exists(projDir / "CMakeLists.txt"));
+    assert(compat::filesystem::exists(projDir / ".gitignore"));
+    assert(compat::filesystem::exists(projDir / "src" / "main.cpp"));
 
     // Re-export unchanged (no stub added, no repair)
     const auto resSame = exporter::ProjectExporter::ExportProject(doc, opts);
@@ -1359,7 +1358,7 @@ static auto TestProjectExporter() -> void {
     ).find("Foo::TailStub()") != std::string::npos);
 
     // SaveProjectJson / LoadProjectJson
-    const std::filesystem::path jsonPath = tempGuard.path / "saved.cppui.json";
+    const compat::filesystem::path jsonPath = tempGuard.path / "saved.cppui.json";
     assert(exporter::ProjectExporter::SaveProjectJson(doc, jsonPath.string()));
     assert(!exporter::ProjectExporter::SaveProjectJson(doc, (tempGuard.path / "no_such_dir" / "bad.json").string()));
     const auto loaded = exporter::ProjectExporter::LoadProjectJson(jsonPath.string());
@@ -1672,7 +1671,7 @@ static auto TestCoreBranchCompletions() -> void {
         const TempDirGuard tempGuard("cppui_designer_core_cov_export_extra");
 
         // Trigger directory creation error (regular file blocks create_directories)
-        const std::filesystem::path blockerFile = tempGuard.path / "blocker";
+        const compat::filesystem::path blockerFile = tempGuard.path / "blocker";
         WriteFixtureFile(blockerFile, "file");
         designer::FormDocumentNode doc;
         doc.SetRoot(std::make_unique<designer::WidgetNode>(designer::NodeType::Grid, "r"));
@@ -1681,7 +1680,7 @@ static auto TestCoreBranchCompletions() -> void {
         assert(!exporter::ProjectExporter::ExportProject(doc, badDirOpts).success);
 
         // IsLegacyBrokenCMakeLists false branches (CppUI::CppUI, FetchContent, and pure legacy)
-        const std::filesystem::path projDir = tempGuard.path / "proj";
+        const compat::filesystem::path projDir = tempGuard.path / "proj";
         exporter::ProjectExportOptions opts;
         opts.outputDirectory = projDir.string();
         opts.projectName = "ExtraApp";
@@ -2266,12 +2265,12 @@ static auto TestWave4BranchCompletions() -> void {
     // --- 11. ProjectExporter.cpp: missing Source prop, copy_file failure, directory obstacles, exact LF match ---
     {
         const TempDirGuard tempGuard("cppui_designer_core_cov_wave4_export");
-        const std::filesystem::path fixtureImg = tempGuard.path / "fixtures" / "blocked.png";
+        const compat::filesystem::path fixtureImg = tempGuard.path / "fixtures" / "blocked.png";
         WriteFixtureFile(fixtureImg, "PNG_DATA");
 
-        const std::filesystem::path projDir = tempGuard.path / "proj";
+        const compat::filesystem::path projDir = tempGuard.path / "proj";
         std::error_code ec;
-        std::filesystem::create_directories(projDir / "assets" / "blocked.png", ec);
+        compat::filesystem::create_directories(projDir / "assets" / "blocked.png", ec);
 
         designer::FormDocumentNode doc;
         auto root = std::make_unique<designer::WidgetNode>(designer::NodeType::Grid, "expRoot");
@@ -2319,10 +2318,10 @@ static auto TestWave4BranchCompletions() -> void {
 
         // Separate dir where CMakeLists.txt, src/BlockedForm.cpp, and src/main.cpp are directories
         // so exists() is true while ReadFileContent() returns nullopt (281:18, 282:34, 329:13, 367:18, 368:34)
-        const std::filesystem::path dirObs = tempGuard.path / "proj_dir_obs";
-        std::filesystem::create_directories(dirObs / "CMakeLists.txt", ec);
-        std::filesystem::create_directories(dirObs / "src" / "BlockedForm.cpp", ec);
-        std::filesystem::create_directories(dirObs / "src" / "main.cpp", ec);
+        const compat::filesystem::path dirObs = tempGuard.path / "proj_dir_obs";
+        compat::filesystem::create_directories(dirObs / "CMakeLists.txt", ec);
+        compat::filesystem::create_directories(dirObs / "src" / "BlockedForm.cpp", ec);
+        compat::filesystem::create_directories(dirObs / "src" / "main.cpp", ec);
 
         exporter::ProjectExportOptions obsOpts;
         obsOpts.outputDirectory = dirObs.string();

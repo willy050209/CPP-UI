@@ -10,7 +10,6 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -47,16 +46,16 @@ using cppui::designer::preview::LiveFormRunner;
 /// 離開作用域自動刪除暫存目錄之 RAII 守衛。
 /// </summary>
 struct TempDirGuard final {
-    std::filesystem::path path;
+    compat::filesystem::path path;
     explicit TempDirGuard(const std::string& name)
-        : path(std::filesystem::temp_directory_path() / name) {
+        : path(compat::filesystem::temp_directory_path() / name) {
         std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-        std::filesystem::create_directories(path, ec);
+        compat::filesystem::remove_all(path, ec);
+        compat::filesystem::create_directories(path, ec);
     }
     ~TempDirGuard() {
         std::error_code ec;
-        std::filesystem::remove_all(path, ec);
+        compat::filesystem::remove_all(path, ec);
     }
 };
 
@@ -64,7 +63,7 @@ struct TempDirGuard final {
 /// Helper reading an entire file into a string.
 /// 讀取完整檔案文字之輔助函式。
 /// </summary>
-static auto ReadTextFile(const std::filesystem::path& filePath) -> std::string {
+static auto ReadTextFile(const compat::filesystem::path& filePath) -> std::string {
     std::ifstream ifs(filePath.string(), std::ios::in | std::ios::binary);
     assert(ifs.is_open());
     std::ostringstream ss;
@@ -307,10 +306,10 @@ static auto TestCodegenInspectorPreviewAndExporter() -> void {
     expOpts.overwriteBuildFiles = true;
     const auto resForm = ProjectExporter::ExportMultiPageProject(project, expOpts);
     assert(resForm.success);
-    const std::string cmakeText = ReadTextFile(std::filesystem::path(expOpts.outputDirectory) / "CMakeLists.txt");
+    const std::string cmakeText = ReadTextFile(compat::filesystem::path(expOpts.outputDirectory) / "CMakeLists.txt");
     assert(cmakeText.find("MainForm.hpp") != std::string::npos);
     assert(cmakeText.find("DetailPage.hpp") != std::string::npos);
-    const std::string mainCppForm = ReadTextFile(std::filesystem::path(expOpts.outputDirectory) / "src" / "main.cpp");
+    const std::string mainCppForm = ReadTextFile(compat::filesystem::path(expOpts.outputDirectory) / "src" / "main.cpp");
     assert(mainCppForm.find("ExportNs::MainForm") != std::string::npos);
 
     // Switch startup to Page -> main.cpp wraps it in PageHostForm
@@ -318,7 +317,7 @@ static auto TestCodegenInspectorPreviewAndExporter() -> void {
     expOpts.outputDirectory = (tmpDir.path / "out_page").string();
     const auto resPage = ProjectExporter::ExportMultiPageProject(project, expOpts);
     assert(resPage.success);
-    const std::string mainCppPage = ReadTextFile(std::filesystem::path(expOpts.outputDirectory) / "src" / "main.cpp");
+    const std::string mainCppPage = ReadTextFile(compat::filesystem::path(expOpts.outputDirectory) / "src" / "main.cpp");
     assert(mainCppPage.find("cppui::app::PageHostForm") != std::string::npos);
     assert(mainCppPage.find("ExportNs::DetailPage") != std::string::npos);
 
