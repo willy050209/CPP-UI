@@ -570,15 +570,22 @@ auto UIElement::RaiseEventInternal(
 ) -> void {
     const std::uint32_t id = routedEvent.GetId();
 
+    // Capture lifetime token before core handler in case handler destroys this element
+    // 於核心回呼前先取得權杖，防止回呼內銷毀元件後觸發 UAF
+    const LifetimeToken token = m_lifetimeToken;
+
     // 1. Invoke virtual class handler hook if not already handled
     // 1. 若尚未處理，呼叫虛擬掛載點
     if (!e.IsHandled()) {
         DispatchCoreEvent(*this, id, e);
     }
 
+    if (!token.IsAlive()) {
+        return;
+    }
+
     // 2. Dispatch to registered listeners (snapshot copy prevents iterator invalidation during callbacks)
     // 2. 派發給註冊的監聽器列表 (複製一份避免回呼中修改容器引發迭代器失效)
-    const LifetimeToken token = m_lifetimeToken;
     const auto handlersCopy = m_eventHandlers;
     for (const auto& entry : handlersCopy) {
         if (!token.IsAlive()) {
