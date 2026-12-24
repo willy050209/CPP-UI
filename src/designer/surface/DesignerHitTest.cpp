@@ -6,10 +6,10 @@
  */
 
 #include "ui/designer/surface/DesignerHitTest.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <ranges>
 #include <vector>
 
 namespace cppui {
@@ -105,7 +105,7 @@ auto DesignerHitTest::HitTestHandle(
         HandleType::BottomRight
     };
 
-    const auto it = std::ranges::find_if(allHandles, [&](const HandleType h) noexcept -> bool {
+    const auto it = compat::ranges::find_if(allHandles, [&](const HandleType h) noexcept -> bool {
         const core::Rect r = GetHandleRect(bounds, h, handleSize);
         const core::Rect expanded(
             r.x - hitTolerance,

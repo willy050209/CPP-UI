@@ -14,7 +14,6 @@
 #include <functional>
 #include <initializer_list>
 #include <memory>
-#include <ranges>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -1102,7 +1101,7 @@ private:
 inline auto VStack(std::initializer_list<std::shared_ptr<core::UIElement>> children = {}) -> UIBuilder<layout::StackPanel> {
     auto panel = std::make_shared<layout::StackPanel>();
     panel->SetOrientation(layout::Orientation::Vertical);
-    for (const auto& child : children | std::views::filter([](const std::shared_ptr<core::UIElement>& c) noexcept -> bool { return c != nullptr; })) {
+    for (const auto& child : children | compat::views::filter([](const std::shared_ptr<core::UIElement>& c) noexcept -> bool { return c != nullptr; })) {
         panel->AddChild(child);
     }
     return UIBuilder<layout::StackPanel>(std::move(panel));
@@ -1117,7 +1116,7 @@ inline auto VStack(std::initializer_list<std::shared_ptr<core::UIElement>> child
 inline auto HStack(std::initializer_list<std::shared_ptr<core::UIElement>> children = {}) -> UIBuilder<layout::StackPanel> {
     auto panel = std::make_shared<layout::StackPanel>();
     panel->SetOrientation(layout::Orientation::Horizontal);
-    for (const auto& child : children | std::views::filter([](const std::shared_ptr<core::UIElement>& c) noexcept -> bool { return c != nullptr; })) {
+    for (const auto& child : children | compat::views::filter([](const std::shared_ptr<core::UIElement>& c) noexcept -> bool { return c != nullptr; })) {
         panel->AddChild(child);
     }
     return UIBuilder<layout::StackPanel>(std::move(panel));
@@ -1145,7 +1144,7 @@ inline auto Border(std::shared_ptr<core::UIElement> child = nullptr) -> UIBuilde
 /// <returns>UIBuilder wrapper for Grid. / Grid 的 UIBuilder 包裝實例。</returns>
 inline auto Grid(std::initializer_list<std::shared_ptr<core::UIElement>> children = {}) -> UIBuilder<layout::Grid> {
     auto grid = std::make_shared<layout::Grid>();
-    for (const auto& child : children | std::views::filter([](const std::shared_ptr<core::UIElement>& c) noexcept -> bool { return c != nullptr; })) {
+    for (const auto& child : children | compat::views::filter([](const std::shared_ptr<core::UIElement>& c) noexcept -> bool { return c != nullptr; })) {
         grid->AddChild(child);
     }
     return UIBuilder<layout::Grid>(std::move(grid));

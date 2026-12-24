@@ -7,17 +7,24 @@
  */
 
 #include "ui/controls/Control.hpp"
+#include "compat/Compat.hpp"
 #include "ui/app/Form.hpp"
+#include "compat/Compat.hpp"
 #include "ui/graphics/Graphics.hpp"
+#include "compat/Compat.hpp"
 #include "ui/graphics/Bitmap.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/FocusManager.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/InputManager.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/Theme.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -327,7 +334,7 @@ auto Control::ApplyTheme(const theme::Theme& theme) -> void {
     }
     // Propagate theme tokens recursively to child controls
     // 遞迴將主題規格套用至所有子控制項
-    for (const auto i : std::views::iota(std::size_t{0}, GetVisualChildrenCount())) {
+    for (const auto i : compat::views::iota(std::size_t{0}, GetVisualChildrenCount())) {
         if (auto* const childCtrl = dynamic_cast<Control*>(GetVisualChild(i))) {
             childCtrl->ApplyTheme(theme);
         }
@@ -455,7 +462,7 @@ auto Control::GetChildControls() const -> std::vector<Control*> {
     auto result = std::vector<Control*>{};
     const std::size_t count = GetVisualChildrenCount();
     result.reserve(count);
-    for (const auto i : std::views::iota(std::size_t{0}, count)) {
+    for (const auto i : compat::views::iota(std::size_t{0}, count)) {
         if (auto* const ctrl = dynamic_cast<Control*>(GetVisualChild(i))) {
             result.push_back(ctrl);
         }
@@ -493,7 +500,7 @@ auto Control::ContainsFocus() const noexcept -> bool {
         return true;
     }
     const std::size_t count = GetVisualChildrenCount();
-    return std::ranges::any_of(std::views::iota(std::size_t{0}, count), [this](const std::size_t i) noexcept -> bool {
+    return compat::ranges::any_of(compat::views::iota(std::size_t{0}, count), [this](const std::size_t i) noexcept -> bool {
         const core::Visual* const child = GetVisualChild(i);
         if (const auto* const childCtrl = dynamic_cast<const Control*>(child)) {
             return childCtrl->ContainsFocus();

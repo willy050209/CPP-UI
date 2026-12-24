@@ -6,12 +6,12 @@
  */
 
 #include "ui/designer/inspector/InheritanceMetadataRegistry.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
-#include <ranges>
 #include <unordered_map>
 
 namespace cppui {
@@ -387,7 +387,7 @@ auto ComputeIntersectionByKey(
         return {};
     }
 
-    return std::ranges::fold_left(
+    return compat::ranges::fold_left(
         types | compat::views::drop(1),
         getList(types[0]),
         [&](const std::vector<Item>& acc, const NodeType t) -> std::vector<Item> {
@@ -397,7 +397,7 @@ auto ComputeIntersectionByKey(
             const auto& currentList = getList(t);
             std::vector<Item> next;
             for (const auto& item : acc | compat::views::filter([&](const Item& candidate) -> bool {
-                     return std::ranges::any_of(currentList, [&](const Item& cur) -> bool {
+                     return compat::ranges::any_of(currentList, [&](const Item& cur) -> bool {
                          return getKey(cur) == getKey(candidate);
                      });
                  })) {

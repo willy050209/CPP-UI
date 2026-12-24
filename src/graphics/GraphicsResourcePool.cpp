@@ -7,15 +7,17 @@
  */
 
 #include "ui/graphics/GraphicsResourcePool.hpp"
+#include "compat/Compat.hpp"
 #include "ui/graphics/Bitmap.hpp"
+#include "compat/Compat.hpp"
 #include "ui/graphics/GraphicsPath.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <mutex>
-#include <shared_mutex>
 #include <stdexcept>
 #include <utility>
 #include <vector>

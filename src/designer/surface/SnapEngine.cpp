@@ -6,11 +6,11 @@
  */
 
 #include "ui/designer/surface/SnapEngine.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
-#include <ranges>
 
 namespace cppui {
 namespace designer {
@@ -50,7 +50,7 @@ auto CalculateAxisSnap(
 
     const AxisSnapAcc initAcc{ false, snapThreshold + 1.0f, 0.0f, 0.0f, 0.0f };
 
-    const AxisSnapAcc best = std::ranges::fold_left(
+    const AxisSnapAcc best = compat::ranges::fold_left(
         siblingBounds,
         initAcc,
         [&](AxisSnapAcc acc, const core::Rect& sib) -> AxisSnapAcc {
@@ -70,7 +70,7 @@ auto CalculateAxisSnap(
                 { tMax,    sMin,    sMin }     // Trailing to leading / 後緣貼齊前緣
             }};
 
-            return std::ranges::fold_left(
+            return compat::ranges::fold_left(
                 pairs,
                 acc,
                 [&](const AxisSnapAcc cur, const AlignPair& p) -> AxisSnapAcc {

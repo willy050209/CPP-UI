@@ -6,9 +6,10 @@
  */
 
 #include "ui/controls/OverlayLayer.hpp"
+#include "compat/Compat.hpp"
 #include "ui/app/Form.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -87,7 +88,7 @@ auto OverlayLayer::HitTest(const core::Point localPoint) -> core::Visual* {
 
     // Test top-most floating children first in reverse Z-order
     // 依反向 Z-Order 優先測試最上層浮動子元件
-    for (const auto& child : m_children | std::views::reverse) {
+    for (const auto& child : m_children | compat::views::reverse) {
         if (!child || !child->IsVisible()) {
             continue;
         }

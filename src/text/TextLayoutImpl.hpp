@@ -9,14 +9,16 @@
 #pragma once
 
 #include "ui/text/TextLayout.hpp"
+#include "compat/Compat.hpp"
 #include "FallbackFontMetrics.hpp"
+#include "compat/Compat.hpp"
 #ifdef _WIN32
 #include "DirectWriteTextEngine.hpp"
+#include "compat/Compat.hpp"
 #endif
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <ranges>
 #include <string>
 #include <vector>
 
@@ -167,14 +169,14 @@ struct TextLayout::Impl {
         // Locate the target line containing pt.y, or the last line passed by pt.y
         // 查找包含 pt.y 的目標行，或 pt.y 已越過的最後一行
         const TextLine* targetLine = &lines.front();
-        const auto exactIt = std::ranges::find_if(lines, [pt](const TextLine& l) noexcept -> bool {
+        const auto exactIt = compat::ranges::find_if(lines, [pt](const TextLine& l) noexcept -> bool {
             return pt.y >= l.bounds.Top() && pt.y < l.bounds.Bottom();
         });
         if (exactIt != lines.end()) {
             targetLine = &(*exactIt);
         } else {
-            auto reversed = lines | std::views::reverse;
-            const auto passedIt = std::ranges::find_if(reversed, [pt](const TextLine& l) noexcept -> bool {
+            auto reversed = lines | compat::views::reverse;
+            const auto passedIt = compat::ranges::find_if(reversed, [pt](const TextLine& l) noexcept -> bool {
                 return pt.y >= l.bounds.Bottom();
             });
             if (passedIt != reversed.end()) {
@@ -253,7 +255,7 @@ struct TextLayout::Impl {
         }
 
         const compat::string_view textView(text.data(), text.size());
-        const auto lineIt = std::ranges::find_if(lines, [pos](const TextLine& l) noexcept -> bool {
+        const auto lineIt = compat::ranges::find_if(lines, [pos](const TextLine& l) noexcept -> bool {
             return pos >= l.startIndex && pos <= l.startIndex + l.length;
         });
 

@@ -7,10 +7,10 @@
  */
 
 #include "ui/core/Visual.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -30,7 +30,7 @@ COMPAT_NODISCARD auto FindChildByRawPtr(
     std::vector<std::shared_ptr<Visual>>& children,
     const Visual* const target
 ) noexcept -> std::vector<std::shared_ptr<Visual>>::iterator {
-    return std::ranges::find_if(children, [target](const std::shared_ptr<Visual>& item) noexcept -> bool {
+    return compat::ranges::find_if(children, [target](const std::shared_ptr<Visual>& item) noexcept -> bool {
         return item.get() == target;
     });
 }
@@ -117,7 +117,7 @@ auto Visual::RemoveVisualChild(Visual* const child) -> void {
 }
 
 auto Visual::ClearVisualChildren() -> void {
-    std::ranges::for_each(m_visualChildren, [](const std::shared_ptr<Visual>& child) noexcept -> void {
+    compat::ranges::for_each(m_visualChildren, [](const std::shared_ptr<Visual>& child) noexcept -> void {
         if (child) {
             child->SetVisualParent(nullptr);
         }

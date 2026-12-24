@@ -6,17 +6,22 @@
  */
 
 #include "ui/controls/DataGrid.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/FocusManager.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/KeyEventArgs.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/PointerEventArgs.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/Theme.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -68,7 +73,7 @@ auto DataGrid::InitializeHandlers() -> void {
         // 點擊標頭列：觸發排序
         if (pt.y >= topOffset && pt.y < topOffset + m_headerHeight) {
             float colX = leftOffset;
-            for (const std::size_t i : std::views::iota(std::size_t{0}, m_columns.size())) {
+            for (const std::size_t i : compat::views::iota(std::size_t{0}, m_columns.size())) {
                 const float w = m_columns[i].actualWidth;
                 if (pt.x >= colX && pt.x < colX + w) {
                     SortByColumn(i);
@@ -223,13 +228,13 @@ auto DataGrid::SortByColumn(const std::size_t columnIndex) -> void {
         ? DataGridSortDirection::Descending
         : DataGridSortDirection::Ascending;
 
-    for (const std::size_t i : std::views::iota(std::size_t{0}, m_columns.size())) {
+    for (const std::size_t i : compat::views::iota(std::size_t{0}, m_columns.size())) {
         m_columns[i].sortDirection = (i == columnIndex) ? nextDir : DataGridSortDirection::None;
     }
 
     // Sort internal row data lexicographically by target column
     // 依據字串字典序排序內部列資料
-    std::ranges::sort(m_rows, [columnIndex, nextDir](
+    compat::ranges::sort(m_rows, [columnIndex, nextDir](
         const std::vector<std::string>& a,
         const std::vector<std::string>& b
     ) noexcept -> bool {
@@ -368,7 +373,7 @@ auto DataGrid::OnRender(rendering::DrawingContext& dc) -> void {
     const float fontSize = font.GetSize();
     const float headerTextY = contentY + (m_headerHeight - fontSize * 1.25f) * 0.5f;
 
-    for (const std::size_t c : std::views::iota(std::size_t{0}, m_columns.size())) {
+    for (const std::size_t c : compat::views::iota(std::size_t{0}, m_columns.size())) {
         const auto& col = m_columns[c];
         dc.DrawText(col.header, core::Point(curColX + 8.0f, headerTextY), font, m_headerForeground);
 
@@ -413,7 +418,7 @@ auto DataGrid::OnRender(rendering::DrawingContext& dc) -> void {
         ? (std::min)(m_rows.size(), firstRow + static_cast<std::size_t>(std::ceil(dataH / m_rowHeight)) + 2)
         : m_rows.size();
 
-    for (const std::size_t r : std::views::iota(firstRow, lastRow)) {
+    for (const std::size_t r : compat::views::iota(firstRow, lastRow)) {
         const float rowY = dataY + static_cast<float>(r) * m_rowHeight - m_scrollOffset;
         if (rowY + m_rowHeight < dataY || rowY > dataY + dataH) {
             continue;
@@ -441,7 +446,7 @@ auto DataGrid::OnRender(rendering::DrawingContext& dc) -> void {
         const core::Color textColor = isSelected ? m_selectionTextColor : m_foreground;
 
         const auto& rowValues = m_rows[r];
-        for (const std::size_t c : std::views::iota(std::size_t{0}, m_columns.size())) {
+        for (const std::size_t c : compat::views::iota(std::size_t{0}, m_columns.size())) {
             const auto& col = m_columns[c];
             if (c < rowValues.size()) {
                 dc.DrawText(rowValues[c], core::Point(cellX + 8.0f, cellTextY), font, textColor);

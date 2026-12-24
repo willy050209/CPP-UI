@@ -6,16 +6,18 @@
  */
 
 #include "ui/designer/toolbox/ToolboxPanel.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <ranges>
 #include <utility>
 #include "ui/rendering/DrawingContext.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include "compat/Compat.hpp"
 
 namespace cppui {
 namespace designer {
@@ -27,7 +29,7 @@ auto CaseInsensitiveContains(const compat::string_view source, const compat::str
     if (target.empty()) return true;
     if (source.size() < target.size()) return false;
 
-    const auto result = std::ranges::search(
+    const auto result = compat::ranges::search(
         source,
         target,
         [](const char ch1, const char ch2) noexcept -> bool {
@@ -138,7 +140,7 @@ struct ToolboxPanel::Impl final {
         for (std::size_t c = 0; c < categories.size(); ++c) {
             const auto& cat = categories[c];
 
-            const auto visibleCount = static_cast<std::size_t>(std::ranges::count_if(
+            const auto visibleCount = static_cast<std::size_t>(compat::ranges::count_if(
                 cat.items,
                 [this](const ToolboxItem& itm) -> bool { return MatchesFilter(itm); }
             ));
@@ -365,7 +367,7 @@ auto ToolboxPanel::OnPointerPressedCore(input::PointerEventArgs& e) -> void {
     const core::Point localPt(pt.x, pt.y + m_impl->scrollY);
     const auto rows = m_impl->ComputeLayout(GetWidth());
 
-    const auto it = std::ranges::find_if(rows, [&](const LayoutRow& r) -> bool {
+    const auto it = compat::ranges::find_if(rows, [&](const LayoutRow& r) -> bool {
         return r.rect.Contains(localPt);
     });
 
@@ -406,7 +408,7 @@ auto ToolboxPanel::OnPointerMovedCore(input::PointerEventArgs& e) -> void {
     const core::Point localPt(pt.x, pt.y + m_impl->scrollY);
     const auto rows = m_impl->ComputeLayout(GetWidth());
 
-    const auto it = std::ranges::find_if(rows, [&](const LayoutRow& r) -> bool {
+    const auto it = compat::ranges::find_if(rows, [&](const LayoutRow& r) -> bool {
         return r.rect.Contains(localPt);
     });
     const std::int32_t hitIndex = (it != rows.end())

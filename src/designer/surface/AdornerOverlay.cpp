@@ -6,9 +6,9 @@
  */
 
 #include "ui/designer/surface/AdornerOverlay.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <array>
-#include <ranges>
 
 namespace cppui {
 namespace designer {
@@ -85,7 +85,7 @@ auto AdornerOverlay::RenderSelection(
             HandleType::BottomRight
         };
 
-        std::ranges::for_each(handles, [&](const HandleType h) -> void {
+        compat::ranges::for_each(handles, [&](const HandleType h) -> void {
             const core::Rect hr = GetHandleRect(bounds, h, options.handleSize);
             dc.DrawRectangle(hr, options.handleColor);
             DrawRectOutline(dc, hr, options.handleBorderColor, 1.0f);

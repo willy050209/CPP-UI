@@ -6,6 +6,7 @@
  */
 
 #include "ui/graphics/Bitmap.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -13,7 +14,6 @@
 #include <fstream>
 #include <limits>
 #include <mutex>
-#include <shared_mutex>
 #include <stdexcept>
 #include <string>
 #include <utility>

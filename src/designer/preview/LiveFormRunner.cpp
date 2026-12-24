@@ -6,30 +6,53 @@
  */
 
 #include "ui/designer/preview/LiveFormRunner.hpp"
+#include "compat/Compat.hpp"
 #include "ui/app/PageHostForm.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/Button.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/CheckBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/ComboBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/ContentControl.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/DataGrid.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/Label.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/ListBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/PictureBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/Popup.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/ProgressBar.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/RadioButton.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/ScrollViewer.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/Separator.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/Slider.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/TextBlock.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/TextBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/inspector/PropertyEditors.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/Border.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/Canvas.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/Grid.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/StackPanel.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/VirtualizingStackPanel.hpp"
-#include <charconv>
+#include "compat/Compat.hpp"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -110,7 +133,7 @@ auto ParseFloatHelper(const PropertyValue& val, const float defaultVal = 0.0f) -
     if (const auto i = val.Get<std::int32_t>()) return static_cast<float>(*i);
     if (const auto s = val.Get<std::string>()) {
         float parsed = defaultVal;
-        const auto [ptr, ec] = std::from_chars(s->data(), s->data() + s->size(), parsed);
+        const auto [ptr, ec] = compat::from_chars(s->data(), s->data() + s->size(), parsed);
         if (ec == std::errc{} && ptr == s->data() + s->size()) {
             return parsed;
         }

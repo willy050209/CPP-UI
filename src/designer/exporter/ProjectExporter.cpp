@@ -6,12 +6,16 @@
  */
 
 #include "ui/designer/exporter/ProjectExporter.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/codegen/CMakeSnippetEmitter.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/codegen/FormCodegenPipeline.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/serialization/FormSerializer.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/serialization/ProjectSerializer.hpp"
+#include "compat/Compat.hpp"
 #include <cstddef>
-#include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -23,7 +27,7 @@ namespace exporter {
 
 namespace {
 
-auto WriteFileContent(const std::filesystem::path& path, const compat::string_view content) -> bool {
+auto WriteFileContent(const compat::filesystem::path& path, const compat::string_view content) -> bool {
     std::ofstream file(path.string(), std::ios::out | std::ios::trunc);
     if (!file.is_open()) {
         return false;
@@ -32,7 +36,7 @@ auto WriteFileContent(const std::filesystem::path& path, const compat::string_vi
     return file.good();
 }
 
-static auto ReadFileContent(const std::filesystem::path& path) -> compat::optional<std::string> {
+static auto ReadFileContent(const compat::filesystem::path& path) -> compat::optional<std::string> {
     std::ifstream file(path.string(), std::ios::in | std::ios::binary);
     if (!file.is_open()) {
         return compat::nullopt;
@@ -58,7 +62,7 @@ static auto IsLegacyBrokenMainCpp(const compat::string_view content) -> bool {
 
 static auto ExportPictureBoxAssetsTailRec(
     WidgetNode* const node,
-    const std::filesystem::path& assetsDir,
+    const compat::filesystem::path& assetsDir,
     std::map<std::string, std::string>& copiedMap,
     std::vector<std::string>& outGeneratedFiles
 ) -> void {
@@ -72,9 +76,11 @@ static auto ExportPictureBoxAssetsTailRec(
             const std::string rawSrc = srcProp->Get<std::string>().value();
             if (!rawSrc.empty()) {
                 std::error_code ec;
-                const std::filesystem::path srcPath(rawSrc);
-                if (std::filesystem::exists(srcPath, ec) && std::filesystem::is_regular_file(srcPath, ec)) {
-                    const std::string canonicalKey = std::filesystem::weakly_canonical(srcPath, ec).string();
+                const compat::filesystem::path srcPath(rawSrc);
+                if (compat::filesystem::exists(srcPath, ec) && compat::filesystem::is_regular_file(srcPath, ec)) {
+                    std::error_code canonEc;
+                    const compat::filesystem::path canonPath = compat::filesystem::canonical(srcPath, canonEc);
+                    const std::string canonicalKey = canonEc ? srcPath.lexically_normal().string() : canonPath.string();
                     const std::string lookupKey = canonicalKey.empty() ? rawSrc : canonicalKey;
 
                     auto it = copiedMap.find(lookupKey);
@@ -86,7 +92,7 @@ static auto ExportPictureBoxAssetsTailRec(
                         const std::string ext = srcPath.extension().string();
                         std::string candidateName = srcPath.filename().string();
                         std::size_t suffix = 1;
-                        while (std::filesystem::exists(assetsDir / candidateName, ec)) {
+                        while (compat::filesystem::exists(assetsDir / candidateName, ec)) {
                             // Avoid overwriting a distinct previously copied asset with the same filename
                             // 避免不同路徑的同名圖片互相覆蓋
                             bool usedByAnother = false;
@@ -103,10 +109,10 @@ static auto ExportPictureBoxAssetsTailRec(
                         }
 
                         const auto destPath = assetsDir / candidateName;
-                        if (std::filesystem::copy_file(
+                        if (compat::filesystem::copy_file(
                                 srcPath,
                                 destPath,
-                                std::filesystem::copy_options::overwrite_existing,
+                                compat::filesystem::copy_options::overwrite_existing,
                                 ec)) {
                             assetRelPath = "assets/" + candidateName;
                             copiedMap[lookupKey] = assetRelPath;
@@ -231,12 +237,12 @@ auto ProjectExporter::ExportProject(
     const ProjectExportOptions& options
 ) -> ExportResult {
     ExportResult res;
-    const std::filesystem::path root(options.outputDirectory);
+    const compat::filesystem::path root(options.outputDirectory);
 
     std::error_code ec;
-    std::filesystem::create_directories(root / "include" / options.targetNamespace, ec);
-    std::filesystem::create_directories(root / "src", ec);
-    std::filesystem::create_directories(root / "assets", ec);
+    compat::filesystem::create_directories(root / "include" / options.targetNamespace, ec);
+    compat::filesystem::create_directories(root / "src", ec);
+    compat::filesystem::create_directories(root / "assets", ec);
 
     if (ec) {
         res.success = false;
@@ -273,7 +279,7 @@ auto ProjectExporter::ExportProject(
     // 1. Generate or repair CMakeLists.txt / 生成或修復 CMakeLists.txt
     if (options.generateCMakeLists) {
         const auto cmakePath = root / "CMakeLists.txt";
-        const bool exists = std::filesystem::exists(cmakePath);
+        const bool exists = compat::filesystem::exists(cmakePath);
         if (!exists) {
             WriteFileContent(cmakePath, cr.cmakeSnippet);
             res.generatedFiles.push_back(cmakePath.string());
@@ -291,7 +297,7 @@ auto ProjectExporter::ExportProject(
     // 2. Generate .gitignore / 生成 .gitignore
     if (options.generateGitignore) {
         const auto gitignorePath = root / ".gitignore";
-        if (!std::filesystem::exists(gitignorePath)) {
+        if (!compat::filesystem::exists(gitignorePath)) {
             constexpr const char* gitignoreContent =
                 "build/\n"
                 "out/\n"
@@ -316,14 +322,14 @@ auto ProjectExporter::ExportProject(
 
     // 4. Generate or preserve <FormClass>.hpp / 生成或保留 <FormClass>.hpp
     const auto hppPath = root / "include" / options.targetNamespace / (options.formClassName + ".hpp");
-    if (!std::filesystem::exists(hppPath)) {
+    if (!compat::filesystem::exists(hppPath)) {
         WriteFileContent(hppPath, cr.userHeader);
         res.generatedFiles.push_back(hppPath.string());
     }
 
     // 5. Incrementally merge or generate <FormClass>.cpp / 增量合併或生成 <FormClass>.cpp
     const auto cppPath = root / "src" / (options.formClassName + ".cpp");
-    if (!std::filesystem::exists(cppPath)) {
+    if (!compat::filesystem::exists(cppPath)) {
         WriteFileContent(cppPath, cr.userSource);
         res.generatedFiles.push_back(cppPath.string());
     } else if (options.incrementalUserCode) {
@@ -360,7 +366,7 @@ auto ProjectExporter::ExportProject(
             << "}\n";
         const std::string mainCppContent = oss.str();
 
-        if (!std::filesystem::exists(mainCppPath)) {
+        if (!compat::filesystem::exists(mainCppPath)) {
             WriteFileContent(mainCppPath, mainCppContent);
             res.generatedFiles.push_back(mainCppPath.string());
         } else {
@@ -392,11 +398,11 @@ auto ProjectExporter::ExportMultiPageProject(
     const std::string targetNs = options.targetNamespace.empty()
         ? std::string(project.GetDefaultNamespace())
         : options.targetNamespace;
-    const std::filesystem::path root(options.outputDirectory);
+    const compat::filesystem::path root(options.outputDirectory);
     std::error_code ec;
-    std::filesystem::create_directories(targetNs.empty() ? (root / "include") : (root / "include" / targetNs), ec);
-    std::filesystem::create_directories(root / "src", ec);
-    std::filesystem::create_directories(root / "assets", ec);
+    compat::filesystem::create_directories(targetNs.empty() ? (root / "include") : (root / "include" / targetNs), ec);
+    compat::filesystem::create_directories(root / "src", ec);
+    compat::filesystem::create_directories(root / "assets", ec);
     if (ec) {
         res.success = false;
         res.errorMessage = "Failed to create project directories: " + ec.message();
@@ -444,19 +450,19 @@ auto ProjectExporter::ExportMultiPageProject(
 
         const auto includeDir = targetNs.empty() ? (root / "include") : (root / "include" / targetNs);
         const auto designerHppPath = includeDir / (clsName + ".designer.hpp");
-        if (options.overwriteDesignerHpp || !std::filesystem::exists(designerHppPath)) {
+        if (options.overwriteDesignerHpp || !compat::filesystem::exists(designerHppPath)) {
             WriteFileContent(designerHppPath, cr.designerHeader);
             res.generatedFiles.push_back(designerHppPath.string());
         }
 
         const auto hppPath = includeDir / (clsName + ".hpp");
-        if (!std::filesystem::exists(hppPath)) {
+        if (!compat::filesystem::exists(hppPath)) {
             WriteFileContent(hppPath, cr.userHeader);
             res.generatedFiles.push_back(hppPath.string());
         }
 
         const auto cppPath = root / "src" / (clsName + ".cpp");
-        if (!std::filesystem::exists(cppPath)) {
+        if (!compat::filesystem::exists(cppPath)) {
             WriteFileContent(cppPath, cr.userSource);
             res.generatedFiles.push_back(cppPath.string());
         } else if (options.incrementalUserCode) {
@@ -479,7 +485,7 @@ auto ProjectExporter::ExportMultiPageProject(
             : options.projectName;
         const std::string cmakeContent = cmakeEmitter.EmitMultiDocumentCMakeLists(classNames, cmakeOpts);
         const auto cmakePath = root / "CMakeLists.txt";
-        if (!std::filesystem::exists(cmakePath)) {
+        if (!compat::filesystem::exists(cmakePath)) {
             WriteFileContent(cmakePath, cmakeContent);
             res.generatedFiles.push_back(cmakePath.string());
         } else if (options.overwriteBuildFiles) {
@@ -517,7 +523,7 @@ auto ProjectExporter::ExportMultiPageProject(
         oss << "}\n";
 
         const auto mainCppPath = root / "src" / "main.cpp";
-        if (!std::filesystem::exists(mainCppPath)) {
+        if (!compat::filesystem::exists(mainCppPath)) {
             WriteFileContent(mainCppPath, oss.str());
             res.generatedFiles.push_back(mainCppPath.string());
         } else if (options.overwriteBuildFiles) {
@@ -538,13 +544,13 @@ auto ProjectExporter::SaveMultiPageProjectJson(
     if (!res.has_value()) {
         return false;
     }
-    return WriteFileContent(std::filesystem::path(std::string(filePath)), *res);
+    return WriteFileContent(compat::filesystem::path(std::string(filePath)), *res);
 }
 
 auto ProjectExporter::LoadMultiPageProjectJson(
     const compat::string_view filePath
 ) -> compat::expected<std::unique_ptr<ProjectDocument>, DesignerError> {
-    const auto content = ReadFileContent(std::filesystem::path(std::string(filePath)));
+    const auto content = ReadFileContent(compat::filesystem::path(std::string(filePath)));
     if (!content.has_value()) {
         DesignerError err;
         err.code = DesignerErrorCode::DeserializationError;
@@ -562,13 +568,13 @@ auto ProjectExporter::SaveProjectJson(
     if (!res.has_value()) {
         return false;
     }
-    return WriteFileContent(std::filesystem::path(std::string(filePath)), *res);
+    return WriteFileContent(compat::filesystem::path(std::string(filePath)), *res);
 }
 
 auto ProjectExporter::LoadProjectJson(
     const compat::string_view filePath
 ) -> compat::expected<std::unique_ptr<FormDocumentNode>, DesignerError> {
-    const auto content = ReadFileContent(std::filesystem::path(std::string(filePath)));
+    const auto content = ReadFileContent(compat::filesystem::path(std::string(filePath)));
     if (!content.has_value()) {
         DesignerError err;
         err.code = DesignerErrorCode::DeserializationError;

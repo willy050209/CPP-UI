@@ -7,11 +7,11 @@
  */
 
 #include "DirectWriteTextEngine.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <ranges>
 
 #ifdef _WIN32
 
@@ -69,9 +69,9 @@ DirectWriteTextEngine::DirectWriteTextEngine() {
 }
 
 DirectWriteTextEngine::~DirectWriteTextEngine() {
-    std::ranges::for_each(m_formatCache | std::views::values, [](IDWriteTextFormat* const format) noexcept -> void {
-        if (format != nullptr) {
-            format->Release();
+    compat::ranges::for_each(m_formatCache, [](const auto& entry) noexcept -> void {
+        if (entry.second != nullptr) {
+            entry.second->Release();
         }
     });
     m_formatCache.clear();

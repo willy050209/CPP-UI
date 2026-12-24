@@ -6,36 +6,56 @@
  */
 
 #include "DesignerMainWindow.hpp"
+#include "compat/Compat.hpp"
 #include "ui/Designer.hpp"
+#include "compat/Compat.hpp"
 #include "ui/app/Application.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/Button.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/CheckBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/Label.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/ListBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/TextBlock.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/TextBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/preview/CodePreviewWindow.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/serialization/FormSerializer.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/serialization/ProjectSerializer.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/toolbox/ToolboxPanel.hpp"
+#include "compat/Compat.hpp"
 #include "ui/dialogs/FolderBrowserDialog.hpp"
+#include "compat/Compat.hpp"
 #include "ui/dialogs/MessageBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/dialogs/OpenFileDialog.hpp"
+#include "compat/Compat.hpp"
 #include "ui/dialogs/SaveFileDialog.hpp"
+#include "compat/Compat.hpp"
 #include "ui/dsl/Fluent.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/Border.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/Grid.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/StackPanel.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <fstream>
 #include <map>
-#include <ranges>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -128,7 +148,7 @@ auto GetNodeTypeName(const NodeType type) noexcept -> const char* {
 }
 
 auto ToLowerString(std::string s) -> std::string {
-    std::ranges::transform(s, s.begin(), [](const char c) noexcept -> char {
+    compat::ranges::transform(s, s.begin(), [](const char c) noexcept -> char {
         return static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
     });
     return s;
@@ -420,7 +440,7 @@ struct DesignerMainWindow::Impl final {
         if (currentSelectedUuid.empty()) {
             selectIdx = 0;
         } else {
-            const auto it = std::ranges::find(m_hierarchyUuids, currentSelectedUuid);
+            const auto it = compat::ranges::find(m_hierarchyUuids, currentSelectedUuid);
             if (it != m_hierarchyUuids.end()) {
                 selectIdx = static_cast<std::int32_t>(std::distance(m_hierarchyUuids.begin(), it));
             }
@@ -572,7 +592,7 @@ DesignerMainWindow::DesignerMainWindow()
             } else {
                 const std::string& primaryUuid = selected.front();
                 std::int32_t foundIdx = -1;
-                const auto it = std::ranges::find(m_impl->m_hierarchyUuids, primaryUuid);
+                const auto it = compat::ranges::find(m_impl->m_hierarchyUuids, primaryUuid);
                 if (it != m_impl->m_hierarchyUuids.end()) {
                     foundIdx = static_cast<std::int32_t>(std::distance(m_impl->m_hierarchyUuids.begin(), it));
                 }
@@ -1007,7 +1027,7 @@ auto DesignerMainWindow::TriggerExportProject() -> void {
         dlg.SetInitialDirectory(m_impl->m_lastExportDir);
     } else {
         std::error_code ec;
-        const auto cwd = std::filesystem::current_path(ec);
+        const auto cwd = compat::filesystem::current_path(ec);
         if (!ec) {
             dlg.SetInitialDirectory(cwd.string());
         }
@@ -1026,7 +1046,7 @@ auto DesignerMainWindow::TriggerExportProject() -> void {
     }
     m_impl->m_lastExportDir = chosenDir;
 
-    const std::filesystem::path dirPath(chosenDir);
+    const compat::filesystem::path dirPath(chosenDir);
     std::string derivedProject = dirPath.filename().string();
     if (derivedProject.empty()) {
         derivedProject = std::string(m_impl->m_project.GetProjectName());

@@ -6,17 +6,17 @@
  */
 
 #include "ui/designer/inspector/PropertyEditors.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/ast/IdentifierValidator.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iomanip>
-#include <ranges>
 #include <sstream>
 #include <system_error>
 
@@ -42,7 +42,7 @@ auto Trim(const compat::string_view sv) -> std::string {
 }
 
 auto ToLower(std::string s) -> std::string {
-    std::ranges::transform(s, s.begin(), [](const char c) noexcept -> char {
+    compat::ranges::transform(s, s.begin(), [](const char c) noexcept -> char {
         return static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
     });
     return s;
@@ -72,7 +72,7 @@ auto SplitByCommaOrSpace(const compat::string_view sv) -> std::vector<std::strin
 auto ParseHexByte(const char hi, const char lo) noexcept -> std::uint8_t {
     const std::array<char, 2> buf = { hi, lo };
     std::uint8_t value = 0;
-    [[maybe_unused]] const auto res = std::from_chars(buf.data(), buf.data() + buf.size(), value, 16);
+    [[maybe_unused]] const auto res = compat::from_chars(buf.data(), buf.data() + buf.size(), value, 16);
     return value;
 }
 
@@ -132,7 +132,7 @@ auto PropertyValidators::ValidateInteger(
     }
 
     std::int64_t val = 0;
-    const auto [ptr, ec] = std::from_chars(first, last, val, 10);
+    const auto [ptr, ec] = compat::from_chars(first, last, val, 10);
     if (ec == std::errc::result_out_of_range) {
         std::ostringstream oss;
         oss << "Integer " << s << " out of valid range [" << minVal << ", " << maxVal << "]";
@@ -335,7 +335,7 @@ auto PropertyEditorModel::ParseNumber(
             ++first;
         }
         std::int64_t val = 0;
-        const auto [ptr, ec] = std::from_chars(first, last, val, 10);
+        const auto [ptr, ec] = compat::from_chars(first, last, val, 10);
         if (ec != std::errc{} || ptr != last) {
             return compat::unexpected("Invalid integer format: '" + s + "'");
         }

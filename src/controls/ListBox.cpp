@@ -6,16 +6,21 @@
  */
 
 #include "ui/controls/ListBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/FocusManager.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/KeyEventArgs.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/PointerEventArgs.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/Theme.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <iterator>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -196,7 +201,7 @@ auto ListBox::GetSelectedItem() const noexcept -> compat::string_view {
 }
 
 auto ListBox::SetSelectedItem(const compat::string_view item) -> void {
-    const auto it = std::ranges::find(m_items, item);
+    const auto it = compat::ranges::find(m_items, item);
     if (it != m_items.end()) {
         SetSelectedIndex(static_cast<std::int32_t>(std::distance(m_items.begin(), it)));
         return;
@@ -314,7 +319,7 @@ auto ListBox::OnRender(rendering::DrawingContext& dc) -> void {
 
     // Render only the visible virtualized slice
     // 僅繪製視區內虛擬化切片項目
-    for (const std::size_t i : std::views::iota(first, last)) {
+    for (const std::size_t i : compat::views::iota(first, last)) {
         const float itemY = contentY + static_cast<float>(i) * m_itemHeight - m_scrollOffset;
         if (itemY + m_itemHeight < contentY || itemY > contentY + contentH) {
             continue;

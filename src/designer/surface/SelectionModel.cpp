@@ -6,9 +6,9 @@
  */
 
 #include "ui/designer/surface/SelectionModel.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <functional>
-#include <string_view>
 #include <unordered_set>
 #include <utility>
 
@@ -24,7 +24,7 @@ struct StringHash final {
     using is_transparent = void;
 
     [[nodiscard]] auto operator()(const compat::string_view sv) const noexcept -> std::size_t {
-        return std::hash<std::string_view>{}(std::string_view(sv.data(), sv.size()));
+        return std::hash<compat::string_view>{}(sv);
     }
 };
 
@@ -68,7 +68,7 @@ auto SelectionModel::SetSelection(std::string nodeUuid) -> void {
 }
 
 auto SelectionModel::AddToSelection(std::string nodeUuid) -> void {
-    if (nodeUuid.empty() || m_impl->selectedSet.contains(nodeUuid)) {
+    if (nodeUuid.empty() || m_impl->selectedSet.find(nodeUuid) != m_impl->selectedSet.end()) {
         return;
     }
 
@@ -84,7 +84,8 @@ auto SelectionModel::RemoveFromSelection(const compat::string_view nodeUuid) -> 
     }
 
     m_impl->selectedSet.erase(it);
-    std::erase(m_impl->selectedUuids, nodeUuid);
+    auto& uuids = m_impl->selectedUuids;
+    uuids.erase(std::remove(uuids.begin(), uuids.end(), nodeUuid), uuids.end());
 
     m_impl->NotifyChanged();
 }
@@ -113,7 +114,7 @@ auto SelectionModel::SetSelectionRange(const std::vector<std::string>& uuids) ->
 }
 
 auto SelectionModel::IsSelected(const compat::string_view nodeUuid) const noexcept -> bool {
-    return m_impl->selectedSet.contains(nodeUuid);
+    return m_impl->selectedSet.find(nodeUuid) != m_impl->selectedSet.end();
 }
 
 auto SelectionModel::GetSelectedUuids() const noexcept -> const std::vector<std::string>& {

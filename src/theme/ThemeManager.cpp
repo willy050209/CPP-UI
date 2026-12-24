@@ -84,11 +84,16 @@ auto ThemeManager::AddThemeChangedHandler(ThemeChangedHandler handler) -> std::s
 
 auto ThemeManager::RemoveThemeChangedHandler(const std::size_t handlerId) -> void {
     // Declaratively erase matching handler entries by ID / 依識別碼以宣告式方法移除符合之監聽器項目
-    std::erase_if(
-        m_impl->m_handlers,
-        [handlerId](const std::pair<std::size_t, ThemeChangedHandler>& item) noexcept -> bool {
-            return item.first == handlerId;
-        }
+    auto& handlers = m_impl->m_handlers;
+    handlers.erase(
+        std::remove_if(
+            handlers.begin(),
+            handlers.end(),
+            [handlerId](const std::pair<std::size_t, ThemeChangedHandler>& item) noexcept -> bool {
+                return item.first == handlerId;
+            }
+        ),
+        handlers.end()
     );
 }
 

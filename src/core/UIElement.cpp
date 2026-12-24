@@ -8,13 +8,16 @@
  */
 
 #include "ui/core/UIElement.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/EventRoute.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/FocusManager.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/InputManager.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <ranges>
 #include <utility>
 
 namespace cppui {
@@ -544,9 +547,16 @@ auto UIElement::AddHandler(
 
 auto UIElement::RemoveHandler(const input::RoutedEvent& routedEvent) -> void {
     const std::uint32_t id = routedEvent.GetId();
-    std::erase_if(m_eventHandlers, [id](const HandlerEntry& entry) noexcept -> bool {
-        return entry.eventId == id;
-    });
+    m_eventHandlers.erase(
+        std::remove_if(
+            m_eventHandlers.begin(),
+            m_eventHandlers.end(),
+            [id](const HandlerEntry& entry) noexcept -> bool {
+                return entry.eventId == id;
+            }
+        ),
+        m_eventHandlers.end()
+    );
 }
 
 auto UIElement::RaiseEvent(input::RoutedEventArgs& e) -> void {

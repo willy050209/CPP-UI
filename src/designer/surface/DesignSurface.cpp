@@ -7,22 +7,31 @@
  */
 
 #include "ui/designer/surface/DesignSurface.hpp"
+#include "compat/Compat.hpp"
 #include "ui/core/LifetimeToken.hpp"
+#include "compat/Compat.hpp"
 #include "ui/reactive/Signal.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/surface/DesignerHitTest.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/surface/SnapEngine.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/surface/AdornerOverlay.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/commands/WidgetCommands.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/commands/PropertyCommands.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/commands/MacroCommand.hpp"
+#include "compat/Compat.hpp"
 #include "ui/graphics/Bitmap.hpp"
+#include "compat/Compat.hpp"
 #include "ui/text/Font.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
-#include <ranges>
 #include <unordered_map>
 #include <utility>
 
@@ -91,7 +100,7 @@ struct DesignSurface::Impl final {
             return it->second;
         }
         std::error_code ec;
-        if (!std::filesystem::exists(path, ec) || !std::filesystem::is_regular_file(path, ec)) {
+        if (!compat::filesystem::exists(path, ec) || !compat::filesystem::is_regular_file(path, ec)) {
             imageCache[path] = nullptr;
             return nullptr;
         }
@@ -128,7 +137,7 @@ struct DesignSurface::Impl final {
                 }
             }
         }
-        return std::ranges::fold_left(
+        return compat::ranges::fold_left(
             boundsMap,
             core::Size(maxX, maxY),
             [](const core::Size acc, const auto& kv) noexcept -> core::Size {

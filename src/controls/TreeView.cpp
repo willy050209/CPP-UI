@@ -6,17 +6,22 @@
  */
 
 #include "ui/controls/TreeView.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/FocusManager.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/KeyEventArgs.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/PointerEventArgs.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/Theme.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -72,7 +77,7 @@ auto TreeViewItem::RemoveItem(const std::shared_ptr<TreeViewItem>& item) -> void
     if (!item) {
         return;
     }
-    const auto it = std::ranges::find(m_items, item);
+    const auto it = compat::ranges::find(m_items, item);
     if (it != m_items.end()) {
         (*it)->SetParent(nullptr);
         m_items.erase(it);
@@ -173,7 +178,7 @@ auto TreeView::InitializeHandlers() -> void {
             return;
         }
 
-        const auto foundIt = std::ranges::find_if(flat, [this](const TreeViewFlatNode& node) noexcept -> bool {
+        const auto foundIt = compat::ranges::find_if(flat, [this](const TreeViewFlatNode& node) noexcept -> bool {
             return node.item == m_selectedItem;
         });
         const std::int32_t currentIndex = (foundIt != flat.end())
@@ -241,7 +246,7 @@ auto TreeView::RemoveRootItem(const std::shared_ptr<TreeViewItem>& item) -> void
     if (!item) {
         return;
     }
-    const auto it = std::ranges::find(m_rootItems, item);
+    const auto it = compat::ranges::find(m_rootItems, item);
     if (it != m_rootItems.end()) {
         if (m_selectedItem == it->get()) {
             SetSelectedItem(nullptr);
@@ -376,7 +381,7 @@ auto TreeView::OnRender(rendering::DrawingContext& dc) -> void {
 
     // Render only the visible virtualized slice of flattened nodes
     // 僅繪製可視視區內的扁平化節點切片
-    for (const std::size_t i : std::views::iota(first, last)) {
+    for (const std::size_t i : compat::views::iota(first, last)) {
         const auto& node = flat[i];
         const float itemY = contentY + static_cast<float>(i) * m_itemHeight - m_scrollOffset;
         if (itemY + m_itemHeight < contentY || itemY > contentY + contentH) {

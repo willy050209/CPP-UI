@@ -6,12 +6,15 @@
  */
 
 #include "ui/controls/ComboBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/MenuItem.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/Border.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/StackPanel.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cstddef>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -160,7 +163,7 @@ auto ComboBox::RebuildDropdownItems() -> void {
     m_dropdownPanel->ClearChildren();
 
     const auto token = GetLifetimeToken();
-    for (const std::size_t i : std::views::iota(std::size_t{0}, m_items.size())) {
+    for (const std::size_t i : compat::views::iota(std::size_t{0}, m_items.size())) {
         auto item = std::make_shared<MenuItem>(m_items[i]);
         const std::int32_t idx = static_cast<std::int32_t>(i);
         item->AddClickHandler([this, idx, token](MenuItem&) -> void {

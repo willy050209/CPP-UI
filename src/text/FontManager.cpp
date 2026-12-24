@@ -7,12 +7,12 @@
  */
 
 #include "ui/text/FontManager.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -25,6 +25,7 @@
 #endif
 #include <windows.h>
 #include "DirectWriteTextEngine.hpp"
+#include "compat/Compat.hpp"
 #endif
 
 namespace cppui {
@@ -55,7 +56,7 @@ COMPAT_NODISCARD auto FileExists(const char* const path) noexcept -> bool {
 COMPAT_NODISCARD auto FindFirstExistingPath(
     const compat::span<const char* const> candidates
 ) -> compat::optional<std::string> {
-    const auto it = std::ranges::find_if(candidates, FileExists);
+    const auto it = compat::ranges::find_if(candidates, FileExists);
     if (it != candidates.end()) {
         return std::string(*it);
     }
@@ -126,7 +127,7 @@ struct FontManager::Impl {
                 "/c/Windows/Fonts/mingliu.ttc",
                 "C:\\Windows\\Fonts\\mingliu.ttc"
             };
-            return std::ranges::any_of(kPaths, FileExists);
+            return compat::ranges::any_of(kPaths, FileExists);
         }
         if (familyName == "Microsoft JhengHei UI" || familyName == "Microsoft JhengHei" ||
             familyName == "微軟正黑體") {
@@ -135,7 +136,7 @@ struct FontManager::Impl {
                 "/c/Windows/Fonts/msjh.ttc",
                 "C:\\Windows\\Fonts\\msjh.ttc"
             };
-            return std::ranges::any_of(kPaths, FileExists);
+            return compat::ranges::any_of(kPaths, FileExists);
         }
         if (familyName == "Noto Sans CJK TC" || familyName == "Noto Sans CJK" ||
             familyName == "Noto Serif CJK TC") {
@@ -143,14 +144,14 @@ struct FontManager::Impl {
                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
                 "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"
             };
-            return std::ranges::any_of(kPaths, FileExists);
+            return compat::ranges::any_of(kPaths, FileExists);
         }
         if (familyName == "WenQuanYi Micro Hei" || familyName == "文泉驛微米黑" ||
             familyName == "文泉驿微米黑") {
             static constexpr std::array<const char*, 1> kPaths = {
                 "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"
             };
-            return std::ranges::any_of(kPaths, FileExists);
+            return compat::ranges::any_of(kPaths, FileExists);
         }
         return false;
     }
@@ -227,7 +228,7 @@ auto FontManager::HasFontFamily(const compat::string_view familyName) const -> b
 
     // Check manually registered custom font families first
     // 先行比對手動註冊之自訂字型家族
-    if (std::ranges::find(m_impl->registeredFamilies, familyName) != m_impl->registeredFamilies.end()) {
+    if (compat::ranges::find(m_impl->registeredFamilies, familyName) != m_impl->registeredFamilies.end()) {
         return true;
     }
 
@@ -322,7 +323,7 @@ auto FontManager::RegisterFontFile(
         }
 
         if (!family.empty()) {
-            if (std::ranges::find(m_impl->registeredFamilies, family) == m_impl->registeredFamilies.end()) {
+            if (compat::ranges::find(m_impl->registeredFamilies, family) == m_impl->registeredFamilies.end()) {
                 m_impl->registeredFamilies.push_back(family);
             }
             m_impl->registeredFiles.push_back(RegisteredFontFile{ std::move(family), pathStr });
@@ -358,7 +359,7 @@ auto FontManager::RegisterFontFromMemory(
 
     if (m_impl) {
         std::string family(customFamilyName.data(), customFamilyName.size());
-        if (std::ranges::find(m_impl->registeredFamilies, family) == m_impl->registeredFamilies.end()) {
+        if (compat::ranges::find(m_impl->registeredFamilies, family) == m_impl->registeredFamilies.end()) {
             m_impl->registeredFamilies.push_back(std::move(family));
         }
     }
@@ -375,7 +376,7 @@ auto FontManager::GetRegisteredFontFamilies() const -> std::vector<std::string> 
 
 auto FontManager::ResolveFontFilePath(const compat::string_view familyName) const -> std::string {
     if (m_impl) {
-        const auto regIt = std::ranges::find_if(
+        const auto regIt = compat::ranges::find_if(
             m_impl->registeredFiles,
             [familyName](const RegisteredFontFile& reg) noexcept -> bool {
                 return reg.family == familyName || familyName.empty();

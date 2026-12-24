@@ -6,11 +6,13 @@
  */
 
 #include "ui/controls/ContextMenu.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/Border.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/StackPanel.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cstdint>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -75,7 +77,7 @@ auto ContextMenu::RemoveMenuItem(const std::shared_ptr<MenuItem>& item) -> void 
     if (!item) {
         return;
     }
-    const auto it = std::ranges::find(m_items, item);
+    const auto it = compat::ranges::find(m_items, item);
     if (it != m_items.end()) {
         m_items.erase(it);
         m_panel->RemoveChild(item);

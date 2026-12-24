@@ -6,11 +6,13 @@
  */
 
 #include "ui/controls/RadioButton.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/Theme.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <cstddef>
-#include <ranges>
 #include <utility>
 
 namespace cppui {
@@ -31,7 +33,7 @@ auto CollectRadioButtons(core::Visual* const root, std::vector<RadioButton*>& ou
         outList.push_back(rb);
     }
     const std::size_t count = root->GetVisualChildrenCount();
-    for (const auto i : std::views::iota(std::size_t{0}, count)) {
+    for (const auto i : compat::views::iota(std::size_t{0}, count)) {
         CollectRadioButtons(root->GetVisualChild(i), outList);
     }
 }
@@ -104,7 +106,7 @@ auto RadioButton::ClearOtherRadioButtonsInGroup() -> void {
         return m_groupName.empty() ? rb->GetGroupName().empty() : (rb->GetGroupName() == m_groupName);
     };
 
-    for (auto* const rb : list | std::views::filter(isOtherCheckedInGroup)) {
+    for (auto* const rb : list | compat::views::filter(isOtherCheckedInGroup)) {
         rb->SetChecked(false);
     }
 }

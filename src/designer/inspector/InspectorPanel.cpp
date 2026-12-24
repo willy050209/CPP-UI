@@ -6,19 +6,33 @@
  */
 
 #include "ui/designer/inspector/InspectorPanel.hpp"
+#include "compat/Compat.hpp"
 #include "ui/core/LifetimeToken.hpp"
+#include "compat/Compat.hpp"
 #include "ui/reactive/Signal.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/inspector/InheritanceMetadataRegistry.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/inspector/PropertyEditors.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/ast/IdentifierValidator.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/commands/PropertyCommands.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/commands/WidgetCommands.hpp"
+#include "compat/Compat.hpp"
 #include "ui/designer/commands/MacroCommand.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include "compat/Compat.hpp"
 #include "ui/rendering/DrawingContext.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/TextBox.hpp"
+#include "compat/Compat.hpp"
 #include "ui/dialogs/OpenFileDialog.hpp"
+#include "compat/Compat.hpp"
 #include "ui/input/FocusManager.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -26,7 +40,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <ranges>
 #include <utility>
 
 namespace cppui {
@@ -49,7 +62,7 @@ constexpr std::array<CategoryGroupDef, 5> kCategoryGroups = {{
 }};
 
 auto ToLower(std::string s) -> std::string {
-    std::ranges::transform(s, s.begin(), [](const char c) noexcept -> char {
+    compat::ranges::transform(s, s.begin(), [](const char c) noexcept -> char {
         return static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
     });
     return s;
@@ -637,7 +650,7 @@ auto InspectorPanel::GetInspectedProperties() const -> std::vector<InspectedProp
         };
 
         const PropertyValue firstVal = readNodeValue(selectedNodes[0]);
-        const bool isMixed = std::ranges::any_of(
+        const bool isMixed = compat::ranges::any_of(
             selectedNodes | compat::views::drop(1),
             [&](const WidgetNode* const n) -> bool {
                 return readNodeValue(n) != firstVal;
@@ -671,7 +684,7 @@ auto InspectorPanel::GetInspectedEvents() const -> std::vector<EventBindingState
 
             if (m_impl->document->GetRoot()) {
                 const auto& bindings = m_impl->document->GetRoot()->GetEventBindings();
-                if (const auto it = std::ranges::find_if(bindings, [&](const auto& b) -> bool {
+                if (const auto it = compat::ranges::find_if(bindings, [&](const auto& b) -> bool {
                         return b.eventName == evDesc.eventName;
                     }); it != bindings.end()) {
                     state.boundHandlerOrCommand = it->handlerName;
@@ -701,7 +714,7 @@ auto InspectorPanel::GetInspectedEvents() const -> std::vector<EventBindingState
         state.isMvvmCommand = evDesc.isCommand;
 
         const auto& bindings = selectedNodes[0]->GetEventBindings();
-        if (const auto it = std::ranges::find_if(bindings, [&](const auto& b) -> bool {
+        if (const auto it = compat::ranges::find_if(bindings, [&](const auto& b) -> bool {
                 return b.eventName == evDesc.eventName;
             }); it != bindings.end()) {
             state.boundHandlerOrCommand = it->handlerName;
@@ -710,7 +723,7 @@ auto InspectorPanel::GetInspectedEvents() const -> std::vector<EventBindingState
 
         if (!state.isBound && evDesc.isCommand) {
             const auto& dataBindings = selectedNodes[0]->GetDataBindings();
-            if (const auto it = std::ranges::find_if(dataBindings, [&](const auto& db) -> bool {
+            if (const auto it = compat::ranges::find_if(dataBindings, [&](const auto& db) -> bool {
                     return db.propertyName == evDesc.eventName;
                 }); it != dataBindings.end()) {
                 state.boundHandlerOrCommand = it->sourcePath;
@@ -727,7 +740,7 @@ auto InspectorPanel::GetInspectedEvents() const -> std::vector<EventBindingState
 
 auto InspectorPanel::FindProperty(const compat::string_view name) const -> compat::optional<InspectedProperty> {
     const auto props = GetInspectedProperties();
-    const auto it = std::ranges::find_if(props, [name](const InspectedProperty& p) -> bool {
+    const auto it = compat::ranges::find_if(props, [name](const InspectedProperty& p) -> bool {
         return p.name == name;
     });
     if (it != props.end()) {

@@ -6,12 +6,16 @@
  */
 
 #include "ui/controls/MenuItem.hpp"
+#include "compat/Compat.hpp"
 #include "ui/controls/Popup.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/Border.hpp"
+#include "compat/Compat.hpp"
 #include "ui/layout/StackPanel.hpp"
+#include "compat/Compat.hpp"
 #include "ui/theme/ThemeManager.hpp"
+#include "compat/Compat.hpp"
 #include <algorithm>
-#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -99,7 +103,7 @@ auto MenuItem::RemoveMenuItem(const std::shared_ptr<MenuItem>& item) -> void {
     if (!item) {
         return;
     }
-    const auto it = std::ranges::find(m_submenuItems, item);
+    const auto it = compat::ranges::find(m_submenuItems, item);
     if (it != m_submenuItems.end()) {
         m_submenuItems.erase(it);
     }
