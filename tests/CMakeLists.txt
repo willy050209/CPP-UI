@@ -214,6 +214,11 @@ add_executable(io_serial_bluetooth_test io_serial_bluetooth_test.cpp)
 target_link_libraries(io_serial_bluetooth_test PRIVATE cppui_core)
 add_test(NAME IoSerialBluetoothTest COMMAND io_serial_bluetooth_test)
 
+# 畫面與視窗解耦 (Page / Navigator / PageHostForm) 與強型別返回值測試
+add_executable(navigation_page_test navigation_page_test.cpp)
+target_link_libraries(navigation_page_test PRIVATE cppui_core)
+add_test(NAME NavigationPageTest COMMAND navigation_page_test)
+
 # 獨立實體藍牙 RFCOMM 雙向連線驗證 CLI（不納入無硬體預設 CTest）
 add_executable(bluetooth_hardware_probe bluetooth_hardware_probe.cpp)
 target_link_libraries(bluetooth_hardware_probe PRIVATE cppui_core)
@@ -261,6 +266,10 @@ if(CPPUI_BUILD_DESIGNER)
     add_executable(designer_ui_coverage_test designer_ui_coverage_test.cpp)
     target_link_libraries(designer_ui_coverage_test PRIVATE cppui_designer_core cppui_core)
     add_test(NAME DesignerUiCoverageTest COMMAND designer_ui_coverage_test)
+
+    add_executable(designer_multipage_test designer_multipage_test.cpp)
+    target_link_libraries(designer_multipage_test PRIVATE cppui_designer_core cppui_core)
+    add_test(NAME DesignerMultiPageTest COMMAND designer_multipage_test)
 endif()
 
 # -----------------------------------------------------------------------------
@@ -285,7 +294,7 @@ set(CPPUI_ALL_TESTS
     ClipboardTest VirtualizationTest TreeViewTest DataGridTest DiagnosticsTest
     KeyTest AutoSizeTest SecuritySafetyTest ReliabilityStabilityTest UsabilityIntegrationTest
     ControlsCoverageTest GraphicsTextCoverageTest PlatformAppCoverageTest DialogsCoverageTest
-    IoSerialBluetoothTest
+    IoSerialBluetoothTest NavigationPageTest
 )
 if(CPPUI_HAS_X11)
     list(APPEND CPPUI_ALL_TESTS PalX11Test)
@@ -296,6 +305,7 @@ if(CPPUI_BUILD_DESIGNER)
         DesignerCommandUndoTest DesignerSerializationTest
         DesignerCodegenTest DesignerSurfaceTest DesignerInspectorTest
         DesignerE2eIntegrationTest DesignerCoreCoverageTest DesignerUiCoverageTest
+        DesignerMultiPageTest
     )
 endif()
 
@@ -324,7 +334,7 @@ if(WIN32)
     )
     set_tests_properties(
         AppFormTest DialogsTest DialogsCoverageTest PalTest
-        ExampleFeaturesTest ImeTest TimerTest
+        ExampleFeaturesTest ImeTest TimerTest NavigationPageTest
         PROPERTIES RESOURCE_LOCK "win32_gui"
     )
 endif()
