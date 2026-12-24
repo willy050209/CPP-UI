@@ -38,6 +38,9 @@ class IRenderContext;
 
 namespace app {
 
+class Navigator;
+class Page;
+
 /// <summary>
 /// Base class for modern desktop windows (Form), encapsulating platform window handles, message loop integration, two-pass layout, presentation, and lifecycle events.
 /// 現代化桌面視窗基底類別 (Form)，封裝底層平台視窗、訊息泵接駁、雙階段佈局、畫面呈現與生命週期事件。
@@ -346,6 +349,28 @@ public:
     COMPAT_NODISCARD auto GetOverlayLayer() const noexcept -> controls::OverlayLayer*;
 
     /// <summary>
+    /// Returns the lazily created Navigator bound to this Form.
+    /// 取得綁定於此表單之延遲建立 Navigator 實例。
+    /// </summary>
+    /// <returns>Navigator reference. / Navigator 參考。</returns>
+    COMPAT_NODISCARD auto GetNavigator() -> Navigator&;
+
+    /// <summary>
+    /// Queries whether a Navigator has been created for this Form.
+    /// 查詢此表單是否已建立 Navigator。
+    /// </summary>
+    /// <returns>True if initialized. / 若已初始化回傳 true。</returns>
+    COMPAT_NODISCARD auto HasNavigator() const noexcept -> bool;
+
+    /// <summary>
+    /// Convenience method setting the initial root Page on this Form's Navigator.
+    /// 便利方法：於此表單之 Navigator 設定根頁面。
+    /// </summary>
+    /// <param name="page">Non-null, inactive root Page. / 非空且尚未啟用之根頁面。</param>
+    /// <exception cref="std::invalid_argument">Thrown when page is nullptr or already active. / 當頁面為空或已啟用時擲出。</exception>
+    auto SetRootPage(std::shared_ptr<Page> page) -> void;
+
+    /// <summary>
     /// Triggers internal layout invalidation and visual redraw.
     /// 觸發內部畫面重新佈局與重繪。
     /// </summary>
@@ -424,6 +449,7 @@ private:
     std::vector<FormClosedHandler> m_closedHandlers;
     std::size_t m_themeHandlerId = 0;
     std::shared_ptr<controls::OverlayLayer> m_overlayLayer;
+    std::unique_ptr<Navigator> m_navigator;
 };
 
 } // namespace app

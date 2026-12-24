@@ -282,6 +282,9 @@ set(CPPUI_SOURCES
     src/mvvm/ViewModelBase.cpp
     src/mvvm/RelayCommand.cpp
     src/app/Form.cpp
+    src/app/Page.cpp
+    src/app/PageHostForm.cpp
+    src/app/Navigator.cpp
     src/app/Application.cpp
     src/app/AppBuilder.cpp
     src/app/Dispatcher.cpp

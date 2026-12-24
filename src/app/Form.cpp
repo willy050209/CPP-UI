@@ -7,6 +7,8 @@
 
 #include "ui/app/Form.hpp"
 #include "ui/app/Application.hpp"
+#include "ui/app/Navigator.hpp"
+#include "ui/app/Page.hpp"
 #include "ui/controls/OverlayLayer.hpp"
 #include "ui/input/InputManager.hpp"
 #include "ui/layout/LayoutManager.hpp"
@@ -71,6 +73,10 @@ Form::~Form() {
     if (m_renderContext) {
         m_renderContext->Destroy();
         m_renderContext.reset();
+    }
+    if (m_navigator) {
+        m_navigator->HandleOwnerClosed();
+        m_navigator.reset();
     }
     if (!wasDisposed) {
         Application::UnregisterForm(this);
@@ -323,6 +329,9 @@ auto Form::Close() -> void {
     for (const auto& handler : m_closingHandlers) {
         handler(*this, closingArgs);
     }
+    if (!closingArgs.Cancel && m_navigator) {
+        m_navigator->HandleOwnerClosing(closingArgs);
+    }
 
     if (closingArgs.Cancel) {
         // User code canceled closing / 使用者程式碼取消關閉操作
@@ -341,6 +350,10 @@ auto Form::Close() -> void {
         m_window->SetEventCallback(nullptr);
         m_window->SetPaintCallback(nullptr);
         m_window->Close();
+    }
+
+    if (m_navigator) {
+        m_navigator->HandleOwnerClosed();
     }
 
     FormClosedEventArgs closedArgs;
@@ -367,7 +380,8 @@ auto Form::ShowDialog(std::shared_ptr<Form> owner) -> DialogResult {
     Show();
     m_inModalLoop = true;
 
-    while (m_inModalLoop && !m_isDisposed && !m_window->IsClosed()) {
+    while (m_inModalLoop && !m_isDisposed && m_window && !m_window->IsClosed()) {
+        Application::DoEvents();
         m_window->WaitEvents(16);
         if (m_dialogResult != DialogResult::None) {
             Close();
@@ -458,6 +472,21 @@ auto Form::GetOverlayLayer() const noexcept -> controls::OverlayLayer* {
     return m_overlayLayer.get();
 }
 
+auto Form::GetNavigator() -> Navigator& {
+    if (!m_navigator) {
+        m_navigator = std::make_unique<Navigator>(this);
+    }
+    return *m_navigator;
+}
+
+auto Form::HasNavigator() const noexcept -> bool {
+    return m_navigator != nullptr;
+}
+
+auto Form::SetRootPage(std::shared_ptr<Page> page) -> void {
+    GetNavigator().SetRootPage(std::move(page));
+}
+
 auto Form::EnsurePlatformWindow() -> void {
     if (m_window) {
         return;
@@ -511,6 +540,11 @@ auto Form::SetupPlatformEvents() -> void {
 
         if (e.type == pal::RawEventType::WindowResize || e.type == pal::RawEventType::DpiChanged) {
             HandleWindowResize(e.window.width, e.window.height);
+            return;
+        }
+
+        if (m_navigator && m_navigator->HasActiveOverlay() && m_navigator->HandleOverlayRawInput(e)) {
+            InvalidateForm();
             return;
         }
 
