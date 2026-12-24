@@ -8,6 +8,10 @@
 
 ### 1. 官方 API 參考手冊 (MSDN-Style API Reference)
 * [📖 **CPPUI API 參考文件首頁**](api/README.md)
+  * [應用程式、表單與導覽 (`cppui::app`)](api/namespaces/cppui_app.md)（含 [Page / PageHostForm / Navigator](api/classes/app_page_and_navigator.md)）
+  * [跨平台硬體通訊 (`cppui::io`)](api/namespaces/cppui_io.md)（[SerialPort](api/classes/io_serialport.md) / [BluetoothPort](api/classes/io_bluetoothport.md)）
+  * [桌面對話方塊 (`cppui::dialogs`)](api/namespaces/cppui_dialogs.md)（含 [FolderBrowserDialog](api/classes/dialogs_folderbrowserdialog.md)）
+  * [視覺化表單設計器 (`cppui::designer`)](api/namespaces/cppui_designer.md)
   * [幾何與核心型別 (`cppui::core`)](api/namespaces/cppui_core.md)
   * [視覺樹與排版容器 (`cppui::layout`)](api/namespaces/cppui_layout.md)
   * [平台抽象層 (`cppui::pal`)](api/namespaces/cppui_pal.md)
@@ -23,6 +27,8 @@
   * [🖥️ 高分屏 DPI 與座標轉換指南](api/guides/dpi_and_coordinates.md)
   * [📝 工業級文字排版與雙向命中測試指南](api/guides/text_shaping_and_layout.md)
   * [📐 雙階段排版管線與髒標記追蹤指南](api/guides/layout_pipeline_and_dirty_tracking.md)
+  * [📂 對話方塊與檔案選取器實戰指南](api/guides/dialogs_and_file_picker_guide.md)
+  * [🛠️ 視覺化表單設計器官方使用手冊](api/guides/visual_form_designer_user_guide.md)
 
 ---
 
@@ -31,6 +37,8 @@
 * [02. 代碼規範與向下相容標準 (compat.hpp)](specs/02_coding_standards_compat.md)
 * [03. 命令錄製、DisplayList 與記憶體架構](specs/03_rendering_and_memory.md)
 * [04. Fluent RAD API 與路由事件標準](specs/04_fluent_api_and_events.md)
+* [05. 現代 Pimpl 慣用法、深常數性與編譯防火牆](specs/05_modern_pimpl_and_abi_firewall.md)
+* [06. 視覺化表單設計器核心架構](specs/06_visual_form_designer_architecture.md)
 
 ---
 

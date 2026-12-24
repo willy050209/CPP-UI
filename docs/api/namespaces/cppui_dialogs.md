@@ -6,7 +6,7 @@
 
 ## 概述
 
-`cppui::dialogs` 命名空間提供現代桌面應用程式不可或缺的互動對話方塊系統，涵蓋**模態訊息方塊 (`MessageBox`)**、**開啟檔案對話方塊 (`OpenFileDialog`)** 與**儲存檔案對話方塊 (`SaveFileDialog`)**。
+`cppui::dialogs` 命名空間提供現代桌面應用程式不可或缺的互動對話方塊系統，涵蓋**模態訊息方塊 (`MessageBox`)**、**開啟檔案對話方塊 (`OpenFileDialog`)**、**儲存檔案對話方塊 (`SaveFileDialog`)** 與**資料夾選擇對話方塊 (`FolderBrowserDialog`)**。
 
 架構採用先進的**雙後端混合派送 (Dual-Backend Hybrid Architecture)** 機制：
 1. **原生作業系統後端 (Native OS Dialogs)**：在 Windows 平台上優先呼叫系統 COM 介面（`IFileOpenDialog`、`IFileSaveDialog`）與 Win32 `MessageBoxW`，呈現完全原生的檔案總管與系統通知體驗。
@@ -24,6 +24,7 @@
 | [`FileDialog`](../classes/dialogs_filedialog.md#2-filedialog-通用檔案對話框基底) | `FileDialog.hpp` | [**FileDialog 檔案對話框基底**](../classes/dialogs_filedialog.md#2-filedialog-通用檔案對話框基底) | 檔案對話框通用基底，管理標題、起始目錄、檔名、篩選器、預設副檔名與檢查旗標。 |
 | [`OpenFileDialog`](../classes/dialogs_openfiledialog.md) | `OpenFileDialog.hpp` | [**OpenFileDialog 開檔對話框**](../classes/dialogs_openfiledialog.md) | 開啟檔案對話方塊，支援單選/多選 (`Multiselect`)、唯讀選項與檔案存在性檢查。 |
 | [`SaveFileDialog`](../classes/dialogs_savefiledialog.md) | `SaveFileDialog.hpp` | [**SaveFileDialog 存檔對話框**](../classes/dialogs_savefiledialog.md) | 儲存檔案對話方塊，支援覆寫確認 (`OverwritePrompt`) 與副檔名自動補齊。 |
+| [`FolderBrowserDialog`](../classes/dialogs_folderbrowserdialog.md) | `FolderBrowserDialog.hpp` | [**FolderBrowserDialog 資料夾選擇對話框**](../classes/dialogs_folderbrowserdialog.md) | 資料夾選擇對話方塊，支援 Win32 `IFileOpenDialog` (`FOS_PICKFOLDERS`) 與純 CPPUI `FileDialogForm` 雙後端派送。 |
 | [`FileDialogForm`](../classes/dialogs_filedialogform.md) | `FileDialogForm.hpp` | [**FileDialogForm 瀏覽視窗**](../classes/dialogs_filedialogform.md) | 純 CPPUI Form 檔案總管視窗，支援目錄導航、即時篩選、檔案大小顯示與程式化測試。 |
 | [`DialogUtilities`](../classes/dialogs_dialogcommon.md#1-dialogutilities-靜態純函數工具) | `DialogCommon.hpp` | [**DialogUtilities 工具類別**](../classes/dialogs_dialogcommon.md#1-dialogutilities-靜態純函數工具) | 純靜態演算法工具：篩選器字串解析、萬用字元比對、副檔名補齊與檔案大小易讀格式化。 |
 | [`DialogManager`](../classes/dialogs_dialogcommon.md#2-dialogmanager-全域服務管理) | `DialogCommon.hpp` | [**DialogManager 管理器**](../classes/dialogs_dialogcommon.md#2-dialogmanager-全域服務管理) | 全域對話框後端派送管理員，提供 `SetDefaultBackendMode` 執行期模式切換。 |

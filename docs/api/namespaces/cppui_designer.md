@@ -7,12 +7,12 @@
 ## 1. 命名空間總覽 (Overview)
 
 `cppui::designer` 為 CPPUI 提供完整且現代化的視覺化表單設計核心，涵蓋：
-1. **核心領域 AST 模型 (`cppui::designer::model`)**：高內聚、鬆耦合、具備深常數性 (Deep Constness) 的節點抽象樹，內建 C++ 識別字檢驗、容器基數驗證、反應式異動信號與完整的 Undo/Redo 命令狀態機。
-2. **多目標代碼發射管線 (`cppui::designer::codegen`)**：支援同時輸出宣告式 Fluent DSL、Classic Code-Behind (.designer.hpp/.hpp/.cpp) 與 CMakeLists.txt，並具備雙向 SourceMap 行號追蹤。
+1. **核心領域 AST 與多頁面專案模型 (`cppui::designer` / `model`)**：以 `ProjectDocument` 統一管理複數 `FormDocumentNode`（透過 `DocumentKind::Form` / `DocumentKind::Page` 區分獨立視窗與可重用頁面，並支援可選 `resultType` 與持久 `documentId`）；內建深常數性 (Deep Constness)、C++ 識別字檢驗、容器基數驗證、反應式異動信號、非視覺通訊元件 (`SerialPort` / `BluetoothPort`) 與每頁獨立 Undo/Redo 命令狀態機。
+2. **多目標代碼發射管線 (`cppui::designer::codegen`)**：支援同時輸出宣告式 Fluent DSL、Classic Code-Behind（`.designer.hpp` / `.hpp` / `.cpp`，支援 `TypedPage<TResult>` / `TypedPage<void>`、`SetPreferredSize`、元件名稱註解標頭、具型別事件參數與 `FontWeight` 列舉）與多頁 `CMakeLists.txt`，並具備雙向 SourceMap 行號追蹤。
 3. **視覺化畫布設計表面 (`cppui::designer::surface`)**：提供真實 UIElement 裝飾層 (Adorner)、8 向選取控制框、智慧對齊導引線 (Smart Snap Guides) 與拖曳排版互動。
-4. **型別安全屬性與事件檢查器 (`cppui::designer::inspector`)**：支援繼承鏈自動聚合、多選交集編輯 (`<Multiple Values>`)、動態附加屬性感測與主題語意代幣 (Theme Tokens) 整合。
-5. **即時代碼預覽與試運行 (`cppui::designer::preview`)**：多分頁即時代碼展示、SourceMap 行號聚焦高亮、以及一鍵無裝飾器「真實執行」獨立 Form 視窗。
-6. **標準專案匯出引擎 (`cppui::designer::exporter`)**：自動產出完整 CMake 專案目錄樹，並具備使用者業務邏輯檔（`.cpp`）增量保護機制（保留使用者代碼，僅追加新事件 Stubs）。
+4. **型別安全屬性與事件檢查器 (`cppui::designer::inspector`)**：支援繼承鏈自動聚合、多選交集編輯 (`<Multiple Values>`)、自訂元件名稱、`PictureBox` 圖片檔案選擇對話框、`DocumentKind` / `ResultType` 編輯、動態附加屬性感測與主題語意代幣 (Theme Tokens) 整合。
+5. **即時代碼預覽與試運行 (`cppui::designer::preview`)**：多分頁即時代碼展示、SourceMap 行號聚焦高亮、解耦 `LiveFormRunner::CreatePage` 以及一鍵無裝飾器「真實執行」獨立 `Form` / `PageHostForm` 視窗。
+6. **標準專案匯出與 v2.0.0 序列化引擎 (`cppui::designer::exporter` & `serialization`)**：支援 `ProjectSerializer` v2.0.0 多頁面 `.cppui.json` 序列化（100% 向下相容載入 v1.0.0 單表單檔案），以及 `ProjectExporter::ExportMultiPageProject` 輸出完整可編譯 CMake 專案目錄樹並落實使用者 `.cpp` 增量保護。
 
 > [!TIP]
 > **官方獨立工具與完整使用手冊**：
@@ -29,11 +29,13 @@
 ```mermaid
 graph TD
     subgraph "核心領域模型 (model)"
-        Doc["FormDocumentNode"] --> Root["WidgetNode"]
+        Proj["ProjectDocument (多視窗/多頁面)"] --> Doc["FormDocumentNode (Form / Page)"]
+        Doc --> Root["WidgetNode (含 SerialPort / BluetoothPort)"]
         Root --> Card["CardinalityValidator"]
         Root --> IdVal["IdentifierValidator"]
-        Doc --> Hist["CommandHistoryManager"]
-        Doc --> Ser["FormSerializer (.cppui.json)"]
+        Doc --> Hist["CommandHistoryManager (每頁獨立)"]
+        Doc --> Ser["FormSerializer (v1.0.0)"]
+        Proj --> PSer["ProjectSerializer (v2.0.0 + v1.0.0 相容)"]
     end
 
     subgraph "程式碼生成 (codegen)"
@@ -78,12 +80,14 @@ graph TD
 | 類別 / 結構 | 職責與特性 |
 | :--- | :--- |
 | [`WidgetNode`](#widgetnode-類別) | 代表畫布上單一控制項或排版容器的 AST 節點。採用現代 Pimpl 深常數性（`compat::propagate_const`），封裝型別、名稱、UUID、幾何邊界、屬性表、附加屬性表與子節點擁有權清單。 |
-| [`FormDocumentNode`](#formdocumentnode-類別) | 表單設計文件的最頂層根節點。持有根 `WidgetNode`、表單全域名稱、命名空間、視窗尺寸，並提供 `SignalModified` 反應式異動廣播。 |
+| [`FormDocumentNode`](#formdocumentnode-類別) | 表單或頁面設計文件的根節點。持有根 `WidgetNode`、持久 `documentId`、`DocumentKind` (`Form` / `Page`)、可選 `resultType`、表單全域名稱、命名空間與視窗尺寸，並提供反應式異動廣播。 |
+| `ProjectDocument` | 多視窗／多頁面專案根容器（`include/ui/designer/ast/ProjectDocument.hpp`），採 Pimpl 深常數性封裝。管理多份 `FormDocumentNode`、作用中分頁 (`GetActiveDocument` / `SetActiveDocument`)、啟動文件 (`GetStartupDocument` / `SetStartupDocument`) 與文件增刪切換信號。 |
 | `CardinalityValidator` | 容器子節點基數與循環引用純函數驗證器（如驗證 `ContentControl` 最多僅容納 1 個子元件，避免非法拓撲）。 |
 | `IdentifierValidator` | C++ 變數名合法性驗證器（檢查 C++ 關鍵字衝突、首字元規範，並提供重複命名消歧義序號自動補齊）。 |
 | `PropertyValue` | 型別安全之屬性變體封裝（支援 `bool`, `int32_t`, `float`, `string`, `Color`, `Thickness` 等）。 |
-| `PropertyMetadataRegistry` | 靜態屬性註冊表中樞，記錄各控制項屬性的預設值，支援輸出代碼與 JSON 時剔除無效預設值以達成檔案精簡。 |
-| `FormSerializer` | 提供完全確定性、無損且跨平台相容之 `.cppui.json` 序列化與反序列化引擎。 |
+| `PropertyMetadataRegistry` | 靜態屬性註冊表中樞，記錄各控制項（含非視覺 `SerialPort` 與 `BluetoothPort`）屬性的預設值，支援輸出代碼與 JSON 時剔除無效預設值以達成檔案精簡。 |
+| `FormSerializer` | 提供完全確定性、無損且跨平台相容之單表單 v1.0.0 `.cppui.json` 序列化與反序列化引擎（預設值省略 `documentKind` / `resultType` 以保持 100% 向下相容）。 |
+| `ProjectSerializer` | 多頁面專案 v2.0.0 `.cppui.json` 序列化器（`ProjectSchemaVersion = "2.0.0"`），載入時可透明升級既有 v1.0.0 單表單檔案。 |
 | `CommandHistoryManager` | 具備容量限制之 Undo/Redo 歷史命令管理中樞，支援單一操作回退與多選批次 `MacroCommand` 復原。 |
 
 ### 2.2 程式碼生成層：`cppui::designer::codegen`
@@ -92,8 +96,8 @@ graph TD
 | :--- | :--- |
 | `FormCodegenPipeline` | 程式碼生成編排中樞，協調各 Emitter 生成專案代碼並維護全域 `SourceMap`。 |
 | `FluentDslEmitter` | 將 AST 樹轉換為簡潔、現代的 CPPUI 宣告式 `UIBuilder<T>` (VStack/HStack/Grid/Button) 鏈式建構程式碼。 |
-| `FormClassEmitter` | 生成微軟標準 partial class / code-behind 風格代碼（包含 `.designer.hpp` 元件宣告與初始化、`.hpp` 類別定義與 `.cpp` 事件處理常式存根）。 |
-| `CMakeSnippetEmitter` | 生成完整相容現代 CMake 3.20+ 的 `CMakeLists.txt` 建置設定檔。 |
+| `FormClassEmitter` | 生成微軟標準 partial class / code-behind 風格代碼（包含 `.designer.hpp` 元件宣告、自訂名稱註解標頭、具型別事件參數、`FontWeight` 列舉、`Page` 之 `TypedPage<TResult>`/`TypedPage<void>` 與 `SetPreferredSize`，以及 `.hpp`/`.cpp` 存根）。 |
+| `CMakeSnippetEmitter` | 生成完整相容現代 CMake 3.20+ 的 `CMakeLists.txt` 建置設定檔；新增 `EmitMultiDocumentCMakeLists(...)` 以整合複數 Form/Page 類別原始碼。 |
 | `SourceMap` / `SourceSpan` | 記錄 AST 節點 UUID 與生成檔案各行號區間之雙向映射，支援點選畫布跳轉程式碼、以及點選程式碼高亮控制項。 |
 
 ### 2.3 視覺化設計表面：`cppui::designer::surface`
@@ -120,8 +124,8 @@ graph TD
 | 類別 / 結構 | 職責與特性 |
 | :--- | :--- |
 | `LiveCodePreviewPanel` | 即時代碼預覽面板，提供 5 種檢視模式（Fluent DSL、Classic Designer HPP、Classic Header、Classic Source、CMakeLists），訂閱 AST 信號即時重繪並自動高亮選取行號。 |
-| `LiveFormRunner` | 將 AST 動態轉換為真實獨立之 `app::Form` 實例，不含任何裝飾器，讓使用者直接體驗按鈕點擊、Tab 鍵焦點切換與深淺色主題熱切換。 |
-| `ProjectExporter` | 標準 CMake 專案結構匯出引擎，生成完整目錄樹並落實**增量使用者程式碼保護**（全量覆寫 `.designer.hpp`，增量附加新事件 Stubs 至 `.cpp`，不破壞使用者既有代碼）。 |
+| `LiveFormRunner` | 提供 `CreateWidget`、`CreatePage` 與 `CreateForm`（當文件為 `DocumentKind::Page` 時自動以 `app::PageHostForm` 包裝），讓使用者無裝飾器體驗真實按鈕點擊、Tab 焦點切換與深淺色主題熱切換。 |
+| `ProjectExporter` | 標準 CMake 專案結構匯出引擎，提供 `ExportProject` 與多頁面 `ExportMultiPageProject`（以及 `SaveMultiPageProjectJson` / `LoadMultiPageProjectJson`），落實**增量使用者程式碼保護**（全量覆寫 `.designer.hpp`，增量附加新事件 Stubs 至 `.cpp`）。 |
 
 ---
 
@@ -188,6 +192,37 @@ void ExportAdminProject(const FormDocumentNode& doc) {
             compat::println("  - 生成檔案: {}", file);
         }
     }
+}
+```
+
+### 3.3 多視窗／多頁面 `ProjectDocument` 序列化與匯出
+
+```cpp
+#include <ui/Designer.hpp>
+
+void SaveAndExportMultiPage() {
+    cppui::designer::ProjectDocument project("OrderApp", "OrderApp");
+
+    // 建立啟動 Form 與強型別返回值 Page
+    (void)project.CreateDocument(cppui::designer::DocumentKind::Form, "MainForm");
+    const auto pickerId = project.CreateDocument(cppui::designer::DocumentKind::Page, "CustomerPickerPage");
+    if (pickerId) {
+        auto* picker = project.FindDocumentById(*pickerId);
+        auto settings = picker->GetSettings();
+        settings.resultType = "std::string";
+        picker->SetSettings(settings);
+    }
+
+    // 序列化為 v2.0.0 .cppui.json（載入時亦相容 v1.0.0 單表單）
+    const auto json = cppui::designer::ProjectSerializer::Serialize(project);
+    if (json) {
+        (void)cppui::designer::ProjectSerializer::Deserialize(*json);
+    }
+
+    cppui::designer::exporter::ProjectExportOptions opts;
+    opts.outputDirectory = "./output/OrderApp";
+    opts.projectName = "OrderApp";
+    (void)cppui::designer::exporter::ProjectExporter::ExportMultiPageProject(project, opts);
 }
 ```
 

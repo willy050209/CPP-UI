@@ -10,6 +10,8 @@
 
 `Canvas` 是支援絕對坐標定位的版面容器。透過附加屬性靜態方法（`Canvas::SetLeft`, `Canvas::SetTop`）允許子元件自由放置於畫布上的任意像素坐標。
 
+> **生命週期與執行緒安全**：`Left` / `Top` 附加屬性直接儲存於各 [`core::UIElement`](core_uielement.md) 實例內部（透過 `GetCanvasLeft` / `SetCanvasLeft` 與 `GetCanvasTop` / `SetCanvasTop`），已移除舊版靜態 `std::unordered_map`，徹底杜絕元素銷毀後位址重用（ABA / Stale Pointer）問題。
+
 ---
 
 ## 核心成員方法

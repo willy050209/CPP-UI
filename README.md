@@ -2,8 +2,8 @@
 
 <div align="center">
 
-[![C++ Standard](https://img.shields.io/badge/C%2B%2B-14%20%7C%2017%20%7C%2020%20%7C%2023-blue.svg)](include/compat/Compat.hpp)
-[![CTest Suite](https://img.shields.io/badge/CTest-41%2F41%20Passing%20(100%25)-success.svg)](tests/)
+[![C++ Standard](https://img.shields.io/badge/C%2B%2B-20%20%7C%2023-blue.svg)](https://github.com/willy050209/CPP-Compat)
+[![CTest Suite](https://img.shields.io/badge/CTest-53%2F53%20Passing%20(100%25)-success.svg)](tests/)
 [![Compiler Warnings](https://img.shields.io/badge/Compiler%20Warnings-0%20Errors%20%2F%200%20Warnings-brightgreen.svg)](docs/specs/02_coding_standards_compat.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](docs/api/guides/cross_platform_architecture.md)
@@ -100,9 +100,10 @@ int main() {
 - 完整實作 **Unicode UAX #9** 雙向文字分析器（BiDi LTR / RTL）與 **UAX #14** 換行斷詞規範（支援 CJK 標點避頭尾禁則）。
 - 支援動態 TTF/OTF 字型檔案與記憶體字型載入，並提供雙向亞像素命中測試 (`HitTestPoint` / `HitTestTextPosition`)。
 
-### 4. Windows Forms 風格極速直覺開發體驗 (Intuitive RAD API)
+### 4. Windows Forms 風格極速直覺開發與解耦頁面導覽 (Form, Page & Navigator)
 - 具備 Windows Forms 開發者熟悉的 `Application::Run`、`Form` 多視窗生命週期、關閉攔截與驗證 (`FormClosingEventArgs`)。
 - 內建 `Dispatcher` 主執行緒非同步調度與跨平台低延遲計時器 (`Timer`)。
+- **畫面與視窗解耦**：透過 `Page` / `TypedPage<TResult>` / `PageHostForm` / `Navigator` 支援 5 種呈現模式（`Push`、`Replace`、`ModalOverlay`、`NewWindow`、`ModalWindow`），並保證取消、返回或直接關窗皆只觸發一次強型別結果回呼。
 
 ### 5. 宣告式 Fluent RAD DSL 與響應式信號 (Signals & Reactive)
 - 提供 `VStack`, `HStack`, `Grid`, `Border`, `Button`, `TextBox`, `PictureBox` 等流式建構器。
@@ -117,8 +118,8 @@ int main() {
 - 提供多執行緒並發影像處理管線 (`ImageFilters::Grayscale`, `ImageFilters::GaussianBlur`, `Convolution::Convolve3x3`)。
 
 ### 8. 智慧派送對話方塊系統 (Dialogs & File Pickers)
-- 包含 `MessageBox`, `OpenFileDialog`, `SaveFileDialog`。
-- **Auto 智慧派送**：Windows 下優先使用原生 COM Shell 介面 (`IFileOpenDialog` / `IFileSaveDialog`)；Linux 或單元測試環境透明切換為純 CPPUI 自繪主題視窗 (`FileDialogForm`)。
+- 包含 `MessageBox`, `OpenFileDialog`, `SaveFileDialog`, `FolderBrowserDialog`。
+- **Auto 智慧派送**：Windows 下優先使用原生 COM Shell 介面 (`IFileOpenDialog` / `FOS_PICKFOLDERS` / `IFileSaveDialog`)；Linux 或單元測試環境透明切換為純 CPPUI 自繪主題視窗 (`FileDialogForm`)。
 
 ### 9. 集中式設計代幣與動態主題中樞 (Theme & Design Tokens)
 - 封裝色彩、字型排版與間距圓角之語意代幣 (`ColorTokens`, `TypographyTokens`, `MetricTokens`)。
@@ -126,14 +127,16 @@ int main() {
 
 ### 10. 全編譯器零警告與全面向下相容 (Zero-Warnings & compat.hpp)
 - 在 MSVC (`/W4`)、GCC (`-Wall -Wextra -Wpedantic`)、Clang 下維持 **0 Warnings / 0 Errors**。
-- 單標頭檔 [`compat.hpp`](include/compat/Compat.hpp) 提供 `string_view`, `span`, `expected`, `ranges`, `format`, `print` 等現代 C++ 標準墊片，保證 C++14/17/20/23 跨標準相容。
+- 單標頭檔 [`compat.hpp`](https://github.com/willy050209/CPP-Compat) 提供 `string_view`, `span`, `expected`, `ranges`, `views`, `filesystem`, `from_chars`, `format`, `print` 等現代 C++ 標準墊片，使 CPPUI 完整專案相容 **C++20** 與 **C++23**（語言層級語法門檻為 C++20 `requires`）。
 
 ### 11. 視覺化表單設計器核心體系 (Visual Form Designer Architecture)
-- **核心領域 AST 模型 (`cppui::designer::model`)**：高內聚、鬆耦合、具備深常數性 (Deep Constness) 的節點抽象樹，內建 C++ 識別字檢驗、容器基數驗證、反應式異動信號與完整的 Undo/Redo 命令狀態機。
-- **多目標程式碼發射管道 (`cppui::designer::codegen`)**：支援同時輸出宣告式 Fluent DSL、Classic Code-Behind (.designer.hpp/.hpp/.cpp) 與 CMakeLists.txt，並具備雙向 SourceMap 行號追蹤。
-- **視覺化畫布設計表面 (`cppui::designer::surface`)**：提供真實 UIElement 裝飾層 (Adorner)、8 向選取控制框、智慧對齊導引線 (Smart Snap Guides) 與拖曳排版互動。
-- **型別安全屬性與事件檢查器 (`cppui::designer::inspector`)**：支援繼承鏈自動聚合、多選交集編輯 (`<Multiple Values>`)、動態附加屬性感測與主題語意代幣 (Theme Tokens) 整合。
-- **即時代碼預覽、試運行與專案匯出 (`cppui::designer::preview` & `exporter`)**：5 模式即時程式碼展示、一鍵無裝飾器「真實執行」獨立 Form 視窗、以及 CMake 專案匯出增量使用者程式碼保護機制。
+- **多視窗／多頁面專案模型 (`ProjectDocument` & `ProjectSerializer`)**：支援多份 `Form` / `Page` 分頁同時設計、每頁獨立 Undo/Redo、可選 `ResultType` 與 v2.0.0 `.cppui.json` 序列化（100% 向下相容載入 v1.0.0 單表單檔案）。
+- **核心領域 AST 與非視覺硬體元件**：高內聚、深常數性 (Deep Constness) AST 樹，內建 C++ 識別字檢驗、容器基數驗證、自訂元件名稱與註解標頭，並整合 `SerialPort` / `BluetoothPort` 元件。
+- **多目標程式碼發射與增量匯出**：同時輸出 Fluent DSL、Classic Code-Behind（支援 `TypedPage<TResult>`、`FontWeight` 列舉、具型別事件參數）與多頁 `CMakeLists.txt`，匯出時透過 `FolderBrowserDialog` 選擇目錄並保護使用者 `.cpp` 代碼。
+- **畫布表面、檢查器與試運行**：支援 8 向控制框、智慧對齊導引線、`PictureBox` 圖片來源檔案對話框、5 模式即時程式碼預覽與一鍵真實執行獨立視窗。
+
+### 12. 跨平台硬體通訊 (`cppui::io`: SerialPort & Classic Bluetooth RFCOMM)
+- 封裝 Windows Win32 COM / Winsock `AF_BTH` 與 Linux POSIX `termios` / BlueZ `AF_BLUETOOTH` 原生 API，支援同步讀寫、裝置探索、DI 傳輸層注入測試與受 `LifetimeToken` 保護之自動 UI 執行緒背景監聽派送。
 
 ---
 
@@ -173,7 +176,9 @@ int main() {
 | **入門教學** | [🚀 **快速入門手冊 (Quickstart)**](docs/api/guides/quickstart.md) | 5 分鐘建立第一個桌面視窗程式 |
 | **實戰教學** | [💡 **打造 BMI 健康計算機 (Tutorial)**](docs/api/guides/tutorial_bmi_calculator.md) | 從零打造卡片式現代深色應用程式 |
 | **繪圖教學** | [🎨 **2D 圖形繪圖與影像濾鏡指南 (Tutorial)**](docs/api/guides/tutorial_graphics_drawing.md) | 掌握向量繪圖、畫刷路徑、圖檔載入與灰階處理 |
-| **對話方塊** | [📂 **對話方塊與檔案選取器指南**](docs/api/guides/dialogs_and_file_picker_guide.md) | 深入 MessageBox 與 FileDialog 雙後端派送架構 |
+| **對話方塊** | [📂 **對話方塊與檔案選取器指南**](docs/api/guides/dialogs_and_file_picker_guide.md) | 深入 MessageBox、FileDialog 與 FolderBrowserDialog 雙後端派送架構 |
+| **頁面導覽** | [🧭 **Page、PageHostForm 與 Navigator**](docs/api/classes/app_page_and_navigator.md) | 解耦畫面與視窗外殼、5 種呈現模式與單次強型別返回值 |
+| **硬體通訊** | [🔌 **序列埠與藍牙 API (`cppui::io`)**](docs/api/namespaces/cppui_io.md) | 跨平台 `SerialPort` 與 Classic Bluetooth RFCOMM (`BluetoothPort`) 介面與 DI 測試 |
 | **架構架構** | [🏗️ **MVVM 與 IoC 依賴注入架構**](docs/api/guides/mvvm_and_ioc_architecture.md) | 視圖模型、指令綁定與依賴反轉實踐 |
 | **跨平台** | [🐧 **跨平台抽象與 Linux X11 支援**](docs/api/guides/cross_platform_architecture.md) | PAL 抽象層、X11 原生視窗與通用視窗支援 |
 | **表單設計器** | [📐 **視覺化表單設計器使用手冊**](docs/api/guides/visual_form_designer_user_guide.md) • [📖 **API 參考**](docs/api/namespaces/cppui_designer.md) • [📜 **架構設計規範**](docs/specs/06_visual_form_designer_architecture.md) | 官方獨立 `cppui-designer` 工具完整使用指南、AST 領域模型、Pimpl 深常數性與專案匯出保護 |
@@ -184,7 +189,7 @@ int main() {
 ## 🛠️ 建置與測試指南 (Build & Test Guide)
 
 ### 系統與環境需求
-- **C++ 標準**：C++20 (相容 C++14/17/23)
+- **C++ 標準**：C++23（預設）與 **C++20**（可透過 `-DCMAKE_CXX_STANDARD=20` 覆蓋並完整通過 Windows MSVC、WSL GCC/Clang 驗證）
 - **建置工具**：CMake 3.20+、Ninja 或 MSBuild
 - **支援編譯器**：
   - **Windows**：Visual Studio 2022 (MSVC `cl.exe` 19.30+)、Clang++ 14+、MinGW-w64 GCC 11+
@@ -198,20 +203,21 @@ int main() {
 git clone https://github.com/willy050209/CPP-UI.git
 cd CPP-UI
 
-# 設定與生成建置目錄 (以 Release 為例)
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-
-# 編譯所有目標 (包含核心庫、單元測試與範例專案)
-cmake --build build --config Release
+# 設定與生成建置目錄 (亦可使用 CMakePresets.json: msvc-release / msvc-debug / clang-asan / clang-coverage)
+cmake --preset msvc-release
+cmake --build --preset msvc-release
 ```
 
-### 2. 執行單元測試套件 (CTest)
+### 2. 執行單元測試套件與覆蓋率閘門 (CTest & Coverage)
 
-專案包含 41 組高覆蓋率自動化單元測試，全面驗證平台抽象、佈局排版、雙引擎渲染、路由事件、MVVM/IoC、對話框、鍵盤碼、虛擬化、自適應 (AutoSize)、記憶體安全、高並發、跨平台穩定性、以及 Visual Form Designer 全五階段領域管線（AST 模型、Code-Behind 程式碼發射、Design Surface 畫布命中與智慧導引線、屬性檢查器多選交集、Live Form 試運行與 CMake 專案匯出）：
+專案包含 53 組自動化單元測試（Linux 53/53；Windows 未啟用 X11 時為 52/52），全面驗證平台抽象、佈局排版、雙引擎渲染、路由事件、MVVM/IoC、對話框、硬體通訊 (`SerialPort` / `BluetoothPort`)、解耦頁面導覽 (`Page` / `Navigator`)、記憶體安全、高並發、以及 Visual Form Designer 多視窗／多頁面全流程：
 
 ```bash
-# 執行 CTest 自動化測試 (41/41 PASS)
-ctest --test-dir build -C Release --output-on-failure
+# 執行 CTest 自動化測試
+ctest --preset msvc-release
+
+# 執行 LLVM Clang 覆蓋率閘門 (>95% 行/分支覆蓋率)
+powershell.exe -ExecutionPolicy Bypass -File scripts/run_coverage.ps1
 ```
 
 ### 3. 安裝與導出 (CMake Install & Packaging)

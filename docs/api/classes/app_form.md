@@ -10,7 +10,7 @@
 * **標頭檔**：`#include <ui/app/Form.hpp>`
 * **基底類別**：[`cppui::controls::ContentControl`](controls_contentcontrol.md)
 * **模組**：`CPPUI Application Framework`
-* **相容性**：`C++14`, `C++17`, `C++20`, `C++23`
+* **相容性**：`C++20`, `C++23`
 
 ---
 
@@ -84,8 +84,12 @@ public:
     void AddClosingHandler(FormClosingHandler handler);
     void AddClosedHandler(FormClosedHandler handler);
 
-    // 原生視窗存取
+    // 原生視窗、覆蓋層與導覽器存取
     COMPAT_NODISCARD std::shared_ptr<pal::IPlatformWindow> GetPlatformWindow() const noexcept;
+    COMPAT_NODISCARD auto GetOverlayLayer() const noexcept -> controls::OverlayLayer*;
+    COMPAT_NODISCARD auto GetNavigator() -> Navigator&;
+    COMPAT_NODISCARD auto HasNavigator() const noexcept -> bool;
+    auto SetRootPage(std::shared_ptr<Page> page) -> void;
 };
 
 } // namespace app
@@ -115,6 +119,11 @@ public:
 
 ### `ShowDialog(std::shared_ptr<Form> owner)`
 以模態（Modal）方式呈現表單，阻塞當前呼叫點並運行私有事件泵，直到設定 `SetDialogResult` 或表單關閉，回傳 `DialogResult`。
+
+### `GetOverlayLayer()` / `GetNavigator()` / `HasNavigator()` / `SetRootPage(page)`
+* `GetOverlayLayer()`：取得此表單頂層覆蓋畫布（供 `Popup`、`ToolTip` 與 `ModalOverlay` 頁面使用）。
+* `GetNavigator()`：回傳延遲建立並綁定於本表單之 [`Navigator`](app_page_and_navigator.md) 實例參考；`HasNavigator()` 可無副作用查詢是否已初始化。
+* `SetRootPage(page)`：便利方法，將指定之非空且尚未啟用 [`Page`](app_page_and_navigator.md) 設為此表單的導覽根頁面。
 
 ---
 
@@ -174,6 +183,7 @@ int main() {
 
 ## 請參閱 (See Also)
 * [`Application` 靜態中樞類別](app_application.md)
+* [`Page`、`PageHostForm` 與 `Navigator` 導覽架構](app_page_and_navigator.md)
 * [`ThemeManager` 全域主題中樞](theme_thememanager.md)
 * [`主題與樣式系統指南`](../guides/theme_and_styling_system.md)
 * [`ViewModelBase` 視圖模型基底](mvvm_viewmodelbase.md)

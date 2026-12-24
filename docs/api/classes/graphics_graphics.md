@@ -9,7 +9,7 @@
 * **命名空間**：[`cppui::graphics`](../namespaces/cppui_graphics.md)
 * **標頭檔**：`#include "ui/graphics/Graphics.hpp"`
 * **實作檔**：`src/graphics/Graphics.cpp`
-* **相容性規範**：遵循 C++14 / C++17 / C++20，無平台相依型別（全固定寬度整數與 `float`）。
+* **相容性規範**：相容 C++20 / C++23（預設 C++23），無平台相依型別（全固定寬度整數與 `float`）。
 
 ### 雙模式架構 (Dual-Mode Execution Architecture)
 

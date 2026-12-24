@@ -11,12 +11,23 @@ CPPUI 採用嚴格解耦的分層架構設計，自底向上分為平台抽象�
 ```mermaid
 graph TD
     subgraph DesignerLayer["視覺化表單設計器層 (cppui::designer)"]
+        Proj["ProjectDocument & ProjectSerializer (v2.0.0 / v1.0.0)"]
         AST["FormDocumentNode & WidgetNode (核心領域 AST)"]
         Codegen["FormCodegenPipeline & Emitters (代碼生成)"]
         Surface["DesignSurface & AdornerOverlay (設計表面)"]
         Inspector["InspectorPanel (屬性與事件檢查器)"]
         Preview["LiveCodePreviewPanel & LiveFormRunner (預覽與試運行)"]
-        Exporter["ProjectExporter (標準 CMake 專案匯出)"]
+        Exporter["ProjectExporter (單/多頁 CMake 專案匯出)"]
+    end
+
+    subgraph AppLayer["應用程式與導覽層 (cppui::app)"]
+        AppHub["Application / Dispatcher / Form / Timer"]
+        Nav["Page / TypedPage / PageHostForm / Navigator"]
+    end
+
+    subgraph IoLayer["跨平台硬體通訊層 (cppui::io)"]
+        Serial["SerialPort / ISerialTransport"]
+        BT["BluetoothPort / IBluetoothTransport"]
     end
 
     subgraph DSLLayer["宣告式與響應式層 (cppui::dsl & reactive)"]
@@ -125,7 +136,8 @@ graph TD
 | 命名空間 (Namespace) | 模組標題 | 簡述與職責 | 核心型別導覽 |
 | :--- | :--- | :--- | :--- |
 | [`cppui::dsl`](namespaces/cppui_dsl.md) | **宣告式 Fluent RAD DSL** | 提供極簡鏈式 UI 建構樣板 `UIBuilder<T>` 與 `VStack`, `HStack`, `Grid`, `Button`, `PictureBox` 等語意化元件工廠函式。 | [`UIBuilder<T>`](namespaces/cppui_dsl.md), `VStack`, `HStack`, `Grid`, `Border`, `Button`, `TextBox`, `CheckBox`, `Label`, `PictureBox` |
-| [`cppui::app`](namespaces/cppui_app.md) | **應用程式與視窗中樞** | 封裝生命週期、訊息泵、非同步調度器 (Dispatcher)、表單控制器、UI 計時器 (Timer) 與 Generic Host 應用程式構建器。 | [`Application`](classes/app_application.md), [`Dispatcher`](classes/app_dispatcher.md), [`Form`](classes/app_form.md), [`Timer`](classes/app_timer.md), [`AppBuilder`](classes/app_appbuilder.md) |
+| [`cppui::app`](namespaces/cppui_app.md) | **應用程式與視窗中樞** | 封裝生命週期、訊息泵、非同步調度器 (Dispatcher)、表單控制器、解耦畫面導覽 (`Page` / `Navigator` / `PageHostForm`)、UI 計時器 (Timer) 與 Generic Host 應用程式構建器。 | [`Application`](classes/app_application.md), [`Dispatcher`](classes/app_dispatcher.md), [`Form`](classes/app_form.md), [`Page / Navigator`](classes/app_page_and_navigator.md), [`Timer`](classes/app_timer.md), [`AppBuilder`](classes/app_appbuilder.md) |
+| [`cppui::io`](namespaces/cppui_io.md) | **跨平台硬體通訊 (Serial / Bluetooth)** | 封裝原生序列埠 (Win32 COM / POSIX `termios`) 與 Classic Bluetooth RFCOMM (Winsock `AF_BTH` / BlueZ `AF_BLUETOOTH`)，支援同步讀寫、裝置探索、DI 測試注入與自動 UI 執行緒背景監聽。 | [`SerialPort`](classes/io_serialport.md), [`BluetoothPort`](classes/io_bluetoothport.md), `ISerialTransport`, `IBluetoothTransport`, `IoUtilities` |
 | [`cppui::ioc`](namespaces/cppui_ioc.md) | **依賴反轉 (IoC / DI)** | 提供執行期型別安全之依賴注入容器與服務解析機制。 | [`ServiceCollection`](classes/ioc_servicecollection.md), [`IServiceProvider`](classes/ioc_servicecollection.md) |
 | [`cppui::mvvm`](namespaces/cppui_mvvm.md) | **現代 MVVM 架構** | 提供視圖模型屬性通知機制與命令模式委派實作。 | [`ViewModelBase`](classes/mvvm_viewmodelbase.md), [`RelayCommand`](classes/mvvm_relaycommand.md), [`ICommand`](classes/mvvm_relaycommand.md) |
 | [`cppui::reactive`](namespaces/cppui_reactive.md) | **響應式資料流與信號** | 提供零依賴、型別安全且具備弱引用生命週期保護之 `Signal<T>` 狀態信號，實現資料到介面的自動同步與綁定。 | [`Signal<T>`](classes/reactive_signal.md) |
@@ -139,9 +151,9 @@ graph TD
 | [`cppui::rendering`](namespaces/cppui_rendering.md) | **繪圖與渲染管線** | 實作高效命令錄製架構，透過自研二進位 DisplayList 與連續平坦 LinearArena 徹底隔離 UI 與光柵化後端，支援 Google Skia (m151) 向量核心與純 C++ 軟體回退。 | [`DrawingContext`](classes/rendering_drawingcontext.md), [`DisplayList`](classes/rendering_displaylist.md), [`DisplayListRenderer`](classes/rendering_displaylistrenderer.md), [`LinearArena`](classes/rendering_lineararena.md), [`DrawOp`](classes/rendering_drawop.md), [`SkiaRenderContext`](classes/rendering_skiarendercontext.md) |
 | [`cppui::text`](namespaces/cppui_text.md) | **文字排版與塑形管線** | 雙軌架構文字引擎，支援系統字型匹配、OpenType 字形塑形、BiDi 雙向分析、UAX #14 斷行、多行折行、省略號與雙向命中測試。 | [`FontDescriptor`](classes/text_font.md), [`FontManager`](classes/text_fontmanager.md), [`TextShaper`](classes/text_textshaper.md), [`BiDiAnalyzer`](classes/text_bidianalyzer.md), [`LineBreaker`](classes/text_linebreaker.md), [`TextLayout`](classes/text_textlayout.md), [`TextLayoutEngine`](classes/text_textlayoutengine.md) |
 | [`cppui::theme`](namespaces/cppui_theme.md) | **集中式主題與設計規格** | 提供設計代幣 (`ColorTokens`, `TypographyTokens`, `MetricTokens`)、語意主題 (`Theme`)、單例管理與動態切換廣播器 (`ThemeManager`)，支援深淺色與高對比模式。 | [`Theme`](classes/theme_theme.md), [`ThemeManager`](classes/theme_thememanager.md), [`ColorTokens`](classes/theme_tokens.md#1-colortokens-色彩代幣), [`TypographyTokens`](classes/theme_tokens.md#2-typographytokens-排版代幣), [`MetricTokens`](classes/theme_tokens.md#3-metricstokens-度量代幣) |
-| [`cppui::dialogs`](namespaces/cppui_dialogs.md) | **桌面對話方塊系統** | 封裝模態訊息方塊 (`MessageBox`)、開檔 (`OpenFileDialog`)、存檔 (`SaveFileDialog`)、純 CPPUI 主題視窗與雙後端派送架構。 | [`MessageBox`](classes/dialogs_messagebox.md), [`OpenFileDialog`](classes/dialogs_openfiledialog.md), [`SaveFileDialog`](classes/dialogs_savefiledialog.md), [`FileDialogForm`](classes/dialogs_filedialogform.md), [`DialogManager`](classes/dialogs_dialogcommon.md) |
-| [`cppui::designer`](namespaces/cppui_designer.md) | **視覺化表單設計器核心體系** | 涵蓋核心 AST 領域模型、基數循環驗證、多目標程式碼生成管線 (Fluent DSL / Classic C++ / CMakeLists.txt)、視覺化畫布設計表面 (8 向控制框與智慧導引線)、屬性與事件檢查器、即時代碼預覽、實例試運行 (Live Run) 與標準 CMake 專案匯出（具備使用者程式碼增量保護機制）。 | [`WidgetNode`](namespaces/cppui_designer.md#widgetnode-類別), [`FormDocumentNode`](namespaces/cppui_designer.md#formdocumentnode-類別), `DesignSurface`, `SelectionModel`, `SnapEngine`, `InspectorPanel`, `LiveCodePreviewPanel`, `LiveFormRunner`, `ProjectExporter` |
-| [`compat`](namespaces/compat.md) | **向下相容與微架構層** | 提供零依賴現代 C++ Polyfill（C++14/17/20/23/26 雙軌切換）與 12 大功能模組。<br>- [視圖與管道 (`compat::views`)](namespaces/compat_views.md)<br>- [範圍與演算法 (`compat::ranges`)](namespaces/compat_ranges.md)<br>- [錯誤處理 (`compat::expected`)](namespaces/compat_expected.md)<br>- [格式化與終端 (`compat::format/print`)](namespaces/compat_format_print.md) | `compat::string_view`, `compat::span`, `compat::views::*`, `compat::optional`, `compat::expected`, `compat::format`, `compat::print`, `COMPAT_CONSTEXPR_14` |
+| [`cppui::dialogs`](namespaces/cppui_dialogs.md) | **桌面對話方塊系統** | 封裝模態訊息方塊 (`MessageBox`)、開檔 (`OpenFileDialog`)、存檔 (`SaveFileDialog`)、資料夾選擇 (`FolderBrowserDialog`)、純 CPPUI 主題視窗與雙後端派送架構。 | [`MessageBox`](classes/dialogs_messagebox.md), [`OpenFileDialog`](classes/dialogs_openfiledialog.md), [`SaveFileDialog`](classes/dialogs_savefiledialog.md), [`FolderBrowserDialog`](classes/dialogs_folderbrowserdialog.md), [`FileDialogForm`](classes/dialogs_filedialogform.md), [`DialogManager`](classes/dialogs_dialogcommon.md) |
+| [`cppui::designer`](namespaces/cppui_designer.md) | **視覺化表單設計器核心體系** | 涵蓋多視窗／多頁面 `ProjectDocument`、v2.0.0 序列化（相容 v1.0.0）、核心 AST 領域模型（含非視覺 `SerialPort` / `BluetoothPort`）、多目標程式碼生成管線、視覺化畫布設計表面、屬性檢查器、即時代碼預覽、實例試運行與 CMake 專案匯出。 | `ProjectDocument`, `ProjectSerializer`, [`WidgetNode`](namespaces/cppui_designer.md#widgetnode-類別), [`FormDocumentNode`](namespaces/cppui_designer.md#formdocumentnode-類別), `DesignSurface`, `InspectorPanel`, `LiveCodePreviewPanel`, `LiveFormRunner`, `ProjectExporter` |
+| [`compat`](namespaces/compat.md) | **向下相容與微架構層** | 提供零依賴現代 C++ Polyfill 墊片與微架構巨集，透過 `compat::ranges` / `compat::views` / `compat::filesystem` / `compat::from_chars` 支援 CPPUI 全專案於 **C++20 / C++23** 建置。<br>- [視圖與管道 (`compat::views`)](namespaces/compat_views.md)<br>- [範圍與演算法 (`compat::ranges`)](namespaces/compat_ranges.md)<br>- [錯誤處理 (`compat::expected`)](namespaces/compat_expected.md)<br>- [格式化與終端 (`compat::format/print`)](namespaces/compat_format_print.md) | `compat::string_view`, `compat::span`, `compat::views::*`, `compat::optional`, `compat::expected`, `compat::filesystem`, `compat::from_chars`, `compat::format`, `compat::print` |
 
 ---
 
@@ -150,7 +162,8 @@ graph TD
 ### 現代應用程式與 MVVM (Milestone 7 & 8 Application, Form, Dispatcher, IoC & MVVM)
 * [`Application`](classes/app_application.md)：應用程式密封靜態中樞，支援 `Application::Run(new Form1())` 極簡進入點、訊息泵循環、`DoEvents()`、`Post(action)` 非同步投遞、渲染平台切換 (`PlatformBackend`)、視窗清單管理與依賴注入中繼。
 * [`Dispatcher`](classes/app_dispatcher.md)：UI 執行緒非同步事件調度器，支援跨執行緒安全任務派發 (`Post` / `InvokeAsync`) 與執行緒親和性判定 (`CheckAccess`)。
-* [`Form`](classes/app_form.md)：桌面視窗基底類別，繼承自 `ContentControl`，封裝原生視窗與渲染管線（支援 Win32 軟體與 Skia 後端），具備 `OnLoad`、`OnShown`、支援取消關閉之 `OnFormClosing`、`OnFormClosed` 與模態 `ShowDialog()`。
+* [`Form`](classes/app_form.md)：桌面視窗基底類別，繼承自 `ContentControl`，封裝原生視窗與渲染管線（支援 Win32 軟體與 Skia 後端），具備 `OnLoad`、`OnShown`、支援取消關閉之 `OnFormClosing`、`OnFormClosed`、模態 `ShowDialog()` 與延遲建立之 `GetNavigator()`。
+* [`Page` / `TypedPage<TResult>` / `PageHostForm` / `Navigator`](classes/app_page_and_navigator.md)：解耦畫面與視窗外殼，支援 5 種呈現模式（`Push`、`Replace`、`ModalOverlay`、`NewWindow`、`ModalWindow`）與保證單次觸發的強型別可選返回值回呼。
 * [`Timer`](classes/app_timer.md)：UI 執行緒週期性計時器，對標 `System.Windows.Forms.Timer`，具備 `Interval` 毫秒間隔、`Tick` 事件派發、`PerformTick` 程式化測試與防堆疊合流機制。
 * [`AppBuilder` / `AppHost`](classes/app_appbuilder.md)：現代 Generic Host 應用程式構建器，支援鏈式相依服務配置、平台切換 (`UseSkia()` / `UseWin32()`) 與表單自動解析啟動。
 * [`FormClosingEventArgs` / `DialogResult`](classes/app_formeventargs.md)：表單生命週期事件引數（支援 `Cancel = true` 攔截取消）與視窗狀態列舉。
@@ -163,8 +176,13 @@ graph TD
 * [`CommonDialog`](classes/dialogs_filedialog.md#1-commondialog-抽象基底類別) 與 [`FileDialog`](classes/dialogs_filedialog.md#2-filedialog-通用檔案對話框基底)：通用檔案對話框抽象基底，封裝標題、起始路徑、篩選器、預設副檔名、檢查旗標與 `ShowDialog(owner)`。
 * [`OpenFileDialog`](classes/dialogs_openfiledialog.md)：開啟檔案對話方塊，支援單選/多選 (`Multiselect`)、唯讀選項與檔案存在性檢查，底層透明銜接 COM `IFileOpenDialog` 與純 CPPUI 主題瀏覽視窗。
 * [`SaveFileDialog`](classes/dialogs_savefiledialog.md)：儲存檔案對話方塊，支援副檔名自動補齊 (`DefaultExt`)、檔案存在時覆寫提示 (`OverwritePrompt`) 與雙後端派送。
+* [`FolderBrowserDialog`](classes/dialogs_folderbrowserdialog.md)：資料夾選擇對話方塊，Windows 優先採用原生 COM `IFileOpenDialog` (`FOS_PICKFOLDERS`)，Linux/WSL 與測試模式退回純 CPPUI `FileDialogForm`。
 * [`FileDialogForm`](classes/dialogs_filedialogform.md)：純 CPPUI Form 佈景主題檔案瀏覽總管，支援目錄導航、即時篩選器切換、格式化大小顯示、深淺主題自適應與單元測試程式化模擬 (`SimulateConfirm`)。
 * [`DialogUtilities`](classes/dialogs_dialogcommon.md#1-dialogutilities-靜態純函數工具) 與 [`DialogManager`](classes/dialogs_dialogcommon.md#2-dialogmanager-全域服務管理)：提供篩選器解析 (`ParseFilterString`)、萬用字元比對 (`MatchesPattern`)、副檔名補齊、大小格式化純函數與全域後端模式管理器。
+
+### 跨平台硬體通訊 (Hardware I/O: SerialPort & BluetoothPort)
+* [`SerialPort`](classes/io_serialport.md)：非視覺跨平台序列埠元件（Win32 COM / Linux POSIX `termios`），支援同步讀寫、`ListAvailablePorts()` 與受 `LifetimeToken` 保護之自動 UI 執行緒背景接收派送。
+* [`BluetoothPort`](classes/io_bluetoothport.md)：非視覺跨平台 Classic Bluetooth RFCOMM 元件（Winsock `AF_BTH` / BlueZ `AF_BLUETOOTH`），支援 Client/Server 雙角色、配對清單/鄰近裝置探索與自動 UI 執行緒背景接收。
 
 ### 核心控制項與排版網格 (Milestone 6 & 8 Controls & Grid)
 * [`Control`](classes/controls_control.md)：控制項抽象基底，提供 Location 幾何坐標、Padding、Background、Foreground、BorderBrush、BorderThickness、CornerRadius 與 Deflate/Inflate 邊界度量。
@@ -283,13 +301,15 @@ graph TD
 
 ---
 
-## 5. 跨標準相容性契約 (Compatibility Matrix)
+## 5. C++ 標準與編譯器相容性契約 (Compatibility Matrix)
 
-本 API 在以下主流編譯器與語言標準下通過了全矩陣測試（**168/168 通過，12 賽道 x 14 標靶，零報錯、零警告**）：
+CPPUI 完整專案（含 `cppui_designer_core` / `cppui-designer`、19 個範例與全測試套件）預設採用 **C++23**，並透過 [CPP-Compat](https://github.com/willy050209/CPP-Compat) 完整相容 **C++20**（可使用 `-DCMAKE_CXX_STANDARD=20` 覆蓋）：
 
-| 編譯器 | C++14 | C++17 | C++20 | C++23 / Latest | 通過率 |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Clang++ (LLVM 19)** | ✔ 通過 (14/14) | ✔ 通過 (14/14) | ✔ 通過 (14/14) | ✔ 通過 (14/14) | 56/56 (100%) |
-| **G++ (MinGW UCRT64 14.2)** | ✔ 通過 (14/14) | ✔ 通過 (14/14) | ✔ 通過 (14/14) | ✔ 通過 (14/14) | 56/56 (100%) |
-| **MSVC (cl.exe 19.50)** | ✔ 通過 (14/14) | ✔ 通過 (14/14) | ✔ 通過 (14/14) | ✔ 通過 (14/14) | 56/56 (100%) |
-| **矩陣合計** | **42/42 PASS** | **42/42 PASS** | **42/42 PASS** | **42/42 PASS** | **168/168 (100%)** |
+| 平台 / 編譯器 | C++20 | C++23 | 備註 |
+| :--- | :---: | :---: | :--- |
+| **Windows MSVC (`cl.exe 19.52`)** | ✔ **52/52 PASS** (`12.22s`, 0 警告) | ✔ **52/52 PASS** (`9.62s`, 0 警告) | `COMPAT_FORCE_SELF_IMPLEMENTATION=1` C++20 探測 9 檔全過 |
+| **WSL Clang++ (`18.1.3` + GCC 14 libstdc++)** | ✔ **53/53 PASS** (`1.98s`, 0 警告) | —（已於前期以 ASan+UBSan 驗證） | 預設搭 GCC 16 libstdc++ 會有 `__builtin_popcountg` 標頭不相容 |
+| **WSL G++ (`16.0.1`)** | ✔ **53/53 PASS** (`2.15s`, 0 警告) | ✔ **53/53 PASS** (0 警告) | `DialogsCoverageTest` 單獨重跑通過（避免並行共享暫存檔碰撞） |
+| **Raspberry Pi 4 (`aarch64` / `g++ 14.2`)** | ⏳ 待補測（本次略過） | ✔ **53/53 PASS** (前期驗證) | 本次依指示暫緩連線，待後續補測 C++20 |
+
+> **語言層級門檻**：公開標頭 `AppBuilder.hpp`、`Form.hpp`、`Navigator.hpp` 保留 4 處 C++20 `requires` 約束，因此實際最低支援標準為 **C++20**（不支援 C++17 / C++14）。

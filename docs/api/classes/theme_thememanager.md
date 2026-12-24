@@ -9,7 +9,7 @@
 * **命名空間**：[`cppui::theme`](../namespaces/cppui_theme.md)
 * **標頭檔**：`#include <ui/theme/ThemeManager.hpp>`
 * **模組**：`CPPUI Theme`
-* **相容性**：`C++14`, `C++17`, `C++20`, `C++23`
+* **相容性**：`C++20`, `C++23`
 
 ---
 

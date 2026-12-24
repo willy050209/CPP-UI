@@ -4,7 +4,7 @@
 
 現代 C++ 提供了豐富的語法與標準庫功能（如 C++17 `std::string_view`、`std::optional`，C++20 `std::format`、`std::span`，C++23 `std::expected`），但在許多工業環境與既有編譯器上，無法保證支援最新標準。
 
-CPPUI 專案全面引入自行研發的 [`compat.hpp`](../../include/compat/Compat.hpp) 作為基礎相容層：
+CPPUI 專案全面引入自行研發的 [`compat.hpp`](https://github.com/willy050209/CPP-Compat) 作為基礎相容層：
 1. **在新版編譯器（如 C++20/23）下**：`compat::` 自動無縫 alias 到原生 `std::` 實作，享有零開銷（Zero-Overhead）與極致編譯器最佳化。
 2. **在舊版編譯器（如 C++14/17）下**：`compat::` 自動提供完整的 Polyfill 退回實作，確保相同語法能無痛通過編譯。
 
@@ -37,7 +37,7 @@ CPPUI 專案全面引入自行研發的 [`compat.hpp`](../../include/compat/Comp
 - **錯誤處理雙軌制**：
   - 契約破壞（傳入 Null、無效引數）：使用 **Exceptions**（`std::invalid_argument` 等）。
   - 預期內的業務錯誤或管線查詢：使用 **`compat::expected<T, E>`** 或 `compat::optional<T>`。
-- **編譯期檢查與現代屬性**：積極使用 `COMPAT_NODISCARD`（純查詢方法）。盡量使用 `constexpr` 讓運算提前至編譯期。廣泛應用 `compat::ranges` 與 `compat::views`。
+- **編譯期檢查與現代屬性**：積極使用 `COMPAT_NODISCARD`（純查詢方法）與 `include/ui/core/Attributes.hpp` 定義之 `CPPUI_LIFETIMEBOUND`（防範回傳懸空視圖）及 `CPPUI_MAYBE_UNUSED`。盡量使用 `constexpr` 讓運算提前至編譯期。廣泛應用 `compat::ranges` 與 `compat::views`。
 
 ### 2.6 現代 Pimpl 慣用法與編譯防火牆規範 (Modern Pimpl & Compilation Firewall Standard) [Strict]
 - **深常數性指標強制 (Deep Constness)**：凡公開介面類別（如複雜資源、多執行緒鎖、平台代碼、繪圖管線等）採用 Pimpl 模式時，**強制使用 `compat::propagate_const<std::unique_ptr<Impl>>`**。嚴格禁止使用原生 `std::unique_ptr<Impl>` 或裸指針，防止淺常數性（Shallow Constness）漏洞導致 `const` 成員方法能意外修改 `Impl` 狀態。
@@ -111,8 +111,11 @@ CPPUI 專案全面引入自行研發的 [`compat.hpp`](../../include/compat/Comp
    - 核心邏輯皆偏好純函數，單元測試必須極度輕量且全面，涵蓋 Happy Path 與 Edge Cases。
 2. **負向例外測試 (Negative Exception Tests) [Strict]**：
    - 所有公開 API 必須包含對傳入 Null、空值或非法參數時是否正確擲出例外（如 `std::invalid_argument`、`cppui::core::InvalidOperationException`）的斷言測試。
-3. **矩陣編譯驗證**：
-   - 任何規格變更與重構均須通過 `tests/run_matrix_suite.ps1` 跨編譯器矩陣驗證（MSVC, Clang++, G++ x C++14, C++17, C++20, C++23 共 168+ 項測試全數 PASS）。
+3. **編譯標準、矩陣驗證與覆蓋率閘門**：
+   - 完整專案（含 Designer 與全部範例）預設採用 **C++23**，並已透過 `CPP-Compat` 遷移支援 **C++20**（`CMakeLists.txt` 可由外部 `-DCMAKE_CXX_STANDARD=20` 覆蓋）。
+   - 公開標頭保留 C++20 `requires` 約束作為語言層級門檻，因此不支援 C++17 / C++14。
+   - 任何規格變更與重構均須通過 Windows MSVC 與 WSL (GCC / Clang) 零警告驗證與 `tests/run_matrix_suite.ps1`。
+   - 使用 `CMakePresets.json`（預設 C++23：`msvc-release`、`msvc-debug`、`clang-asan`、`clang-coverage`）搭配 `scripts/run_coverage.ps1` 執行 LLVM 行/分支覆蓋率閘門（目標 >95%）。
 
 ---
 
@@ -120,7 +123,7 @@ CPPUI 專案全面引入自行研發的 [`compat.hpp`](../../include/compat/Comp
 
 1. **命名空間 (Namespaces)**：
    - 頂層：`cppui`
-   - 子模組：`cppui::core`, `cppui::pal`, `cppui::rendering`, `cppui::text`, `cppui::layout`, `cppui::input`, `cppui::controls`, `cppui::app`, `cppui::mvvm`
+   - 子模組：`cppui::core`, `cppui::pal`, `cppui::rendering`, `cppui::text`, `cppui::layout`, `cppui::input`, `cppui::controls`, `cppui::graphics`, `cppui::theme`, `cppui::diagnostics`, `cppui::dialogs`, `cppui::io`, `cppui::app`, `cppui::ioc`, `cppui::mvvm`, `cppui::reactive`, `cppui::dsl`, `cppui::designer`
    - 私有細節：`cppui::detail`
    - 嚴禁巢狀命名空間 `namespace A::B`，必須拆分：
      ```cpp
@@ -146,7 +149,7 @@ CPPUI 專案全面引入自行研發的 [`compat.hpp`](../../include/compat/Comp
 
 ## 7. 跨標準巨集與微架構最佳化規範 (Macros & Micro-Architecture)
 
-為了確保在 C++14、C++17、C++20、C++23 下零語法報錯、零擴展警告（`-Wc++17-extensions`、`error C2429`、`error C7525`），專案強制遵循以下巨集契約：
+CPPUI 完整專案官方支援 **C++20** 與 **C++23**（預設 C++23）；若與外部 `compat.hpp` 跨標準墊片併用或撰寫可攜標頭，應遵循以下巨集契約：
 
 ### 7.1 `constexpr` 規範
 - 函式/方法具備 C++14 合法分支或局部變數時：**強制使用 `COMPAT_CONSTEXPR_14`**。
@@ -165,3 +168,15 @@ CPPUI 專案全面引入自行研發的 [`compat.hpp`](../../include/compat/Comp
 - **分支預測**：高頻核心路徑使用 `COMPAT_LIKELY(expr)` / `COMPAT_UNLIKELY(expr)`。
 - **不可達程式碼**：使用 `COMPAT_UNREACHABLE()`。
 - **傳回值檢查**：所有狀態查詢與純計算函式強制標記 `COMPAT_NODISCARD`。
+- **生命週期與未使用屬性**（`include/ui/core/Attributes.hpp`）：回傳內部視圖的成員函式標註 `CPPUI_LIFETIMEBOUND`；跨標準（C++14~C++23）可能未使用的變數/參數標註 `CPPUI_MAYBE_UNUSED`。
+
+### 7.4 `CPP-Compat` 尚未支援之標準函式缺口統計
+
+| 層級 | 標準函式 / 型別 | 引入標準 | `CPP-UI` 處置方式 |
+| :--- | :--- | :---: | :--- |
+| **Tier 1 (C++23 → C++20)** | `std::views::values` | C++20 | 改用 `compat::ranges::for_each` 遍歷 pair 之 `.second` |
+| **Tier 1 (C++23 → C++20)** | `std::erase` / `std::erase_if` | C++20 | 改用 erase-remove 慣用法（`std::remove` / `std::remove_if`） |
+| **Tier 1 (C++23 → C++20)** | `std::filesystem::weakly_canonical` | C++17 | `SelfFilesystem.hpp` 缺口；已存在檔案改用 `canonical` + `lexically_normal` 回退 |
+| **Tier 1 (C++23 → C++20)** | `std::unordered_set::contains` | C++20 | 改用 `.find(key) != set.end()` |
+| **Tier 2 (C++17 → C++14)** | `std::variant` / `std::monostate` / `std::holds_alternative` / `std::get_if` | C++17 | 保留使用（因 C++20 為目前語言門檻） |
+| **Tier 2 (C++17 → C++14)** | `std::is_invocable_v` / `std::is_base_of_v` / `std::is_default_constructible_v` / `std::is_constructible_v` | C++17 | 保留使用（供 `CPP-Compat` 後續補齊參考） |

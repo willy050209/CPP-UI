@@ -9,7 +9,7 @@
 * **命名空間**：[`cppui::core`](../namespaces/cppui_core.md)
 * **標頭檔**：`#include <ui/core/Geometry.hpp>`
 * **模組**：`CPPUI Core`
-* **相容性**：`C++14`, `C++17`, `C++20`, `C++23`
+* **相容性**：`C++20`, `C++23`
 
 ---
 

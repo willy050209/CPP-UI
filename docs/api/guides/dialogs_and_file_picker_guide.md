@@ -1,6 +1,6 @@
 # 對話方塊與檔案選取器實戰指南 (Dialogs & File Pickers Guide)
 
-本指南介紹如何在 CPPUI 應用程式中使用 **訊息方塊 (`MessageBox`)**、**開啟檔案對話方塊 (`OpenFileDialog`)** 與 **儲存檔案對話方塊 (`SaveFileDialog`)**。
+本指南介紹如何在 CPPUI 應用程式中使用 **訊息方塊 (`MessageBox`)**、**開啟檔案對話方塊 (`OpenFileDialog`)**、**儲存檔案對話方塊 (`SaveFileDialog`)** 與 **資料夾選擇對話方塊 (`FolderBrowserDialog`)**。
 
 ---
 
@@ -12,7 +12,7 @@ CPPUI 採用獨特的**雙後端混合架構 (Dual-Backend Hybrid Architecture)*
 graph TD
     App["應用程式程式碼"] --> Facade["對話框 API (MessageBox / FileDialog)"]
     Facade --> Route{"後端模式判斷 (Auto / Native / BuiltIn)"}
-    Route -->|Auto (Windows) 或 Native| Win32["Win32 原生 COM 服務<br>(IFileOpenDialog, IFileSaveDialog, MessageBoxW)"]
+    Route -->|Auto (Windows) 或 Native| Win32["Win32 原生 COM 服務<br>(IFileOpenDialog / FOS_PICKFOLDERS, IFileSaveDialog, MessageBoxW)"]
     Route -->|Auto (Linux/WSL) 或 BuiltIn| BuiltIn["純 CPPUI Form 佈景主題視窗<br>(MessageBoxForm, FileDialogForm)"]
     BuiltIn --> Theme["ThemeManager 主題引擎<br>(自動同步深色/淺色模式色彩)"]
 ```
@@ -135,7 +135,29 @@ if (dialog.ShowDialog(thisForm) == DialogResult::OK) {
 
 ---
 
-## 5. 執行期後端模式切換
+## 5. 資料夾選擇 (FolderBrowserDialog) 實戰
+
+適用於匯出路徑選擇、工作區開啟等需要指定目錄的場景（如 `cppui-designer` 匯出 CMake 專案時即採用此對話方塊）：
+
+```cpp
+#include "ui/dialogs/FolderBrowserDialog.hpp"
+
+using namespace cppui::dialogs;
+using namespace cppui::app;
+
+FolderBrowserDialog dialog;
+dialog.SetTitle("選擇匯出目錄");
+dialog.SetInitialDirectory(".");
+dialog.SetCheckPathExists(true);
+
+if (dialog.ShowDialog(thisForm) == DialogResult::OK) {
+    compat::println("已選取目錄: {}", dialog.GetSelectedPath());
+}
+```
+
+---
+
+## 6. 執行期後端模式切換
 
 應用程式可在執行期全域切換，或在單次呼叫時指定後端模式：
 
@@ -160,7 +182,7 @@ MessageBox::ShowWithMode(
 
 ---
 
-## 6. 單元測試與 CI 自動化策略
+## 7. 單元測試與 CI 自動化策略
 
 原生 OS 對話框（如 Win32 `MessageBoxW`）在無人點擊時會阻塞主執行緒，導致 CI 掛起超時。CPPUI 提供雙重機制徹底解決此痛點：
 
@@ -183,6 +205,6 @@ MessageBox::ShowWithMode(
 
 ---
 
-## 7. 範例展示程式 (`dialog_gallery`)
+## 8. 範例展示程式 (`dialog_gallery`)
 
 請參見 [`examples/dialog_gallery/main.cpp`](../../../examples/dialog_gallery/main.cpp)，可直接建置並啟動此完整展示專案，體驗包含訊息方塊、開檔、多選、存檔、即時主題切換與後端模式動態切換之所有特性。

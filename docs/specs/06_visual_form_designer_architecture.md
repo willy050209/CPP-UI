@@ -19,14 +19,16 @@
 ```mermaid
 graph TD
     subgraph "階段 1：核心 AST 領域模型 (cppui_designer_core)"
-        Doc["FormDocumentNode (文件根)"] --> Root["WidgetNode (深常數 AST 樹)"]
+        Proj["ProjectDocument (多視窗 / 多頁面)"] --> Doc["FormDocumentNode (Form / Page + documentId)"]
+        Doc --> Root["WidgetNode (深常數 AST 樹，含 SerialPort / BluetoothPort)"]
         Root --> Card["CardinalityValidator (基數/循環驗證)"]
         Root --> IdVal["IdentifierValidator (C++語法/命名消歧義)"]
         Root --> Prop["PropertyValue (型別安全變體)"]
         Root --> Reg["PropertyMetadataRegistry (預設值剔除)"]
         Doc --> Bus["DesignerEvent (反應式異動匯流排)"]
-        Doc --> Hist["CommandHistoryManager (Undo/Redo 狀態機)"]
-        Doc --> Ser["FormSerializer (無損確定性 .cppui.json)"]
+        Doc --> Hist["CommandHistoryManager (每頁獨立 Undo/Redo)"]
+        Doc --> Ser["FormSerializer (v1.0.0 .cppui.json)"]
+        Proj --> PSer["ProjectSerializer (v2.0.0 + v1.0.0 相容)"]
     end
 
     subgraph "階段 2：程式碼生成引擎 (Codegen Engine)"
@@ -84,8 +86,12 @@ graph TD
 ## 3. 分層架構與技術實作細節
 
 ### 3.1 階段 1：核心 AST 領域模型 (`cppui::designer::model`)
+* **`ProjectDocument`**：
+  * 多視窗／多頁面專案根容器（`include/ui/designer/ast/ProjectDocument.hpp`），以 `compat::propagate_const<std::unique_ptr<Impl>>` 封裝，管理複數 `FormDocumentNode`、作用中分頁與啟動文件識別碼，並廣播文件新增／移除／切換信號。
+* **`FormDocumentNode` / `DocumentKind`**：
+  * 新增 `DocumentKind` (`Form` / `Page`)、持久 `documentId` 與 `FormSettings::resultType`，區分獨立視窗與可重用 `TypedPage<TResult>` / `TypedPage<void>` 頁面。
 * **`WidgetNode`**：
-  * 代表表單上任何可視化控制項或佈局容器。
+  * 代表表單上任何可視化控制項、佈局容器或非視覺元件（`Timer`、`MessageBox`、`OpenFileDialog`、`SaveFileDialog`、`SerialPort`、`BluetoothPort`）。
   * 擁有拓撲指標（弱引用 `WidgetNode* m_parent`、強引用唯一擁有權 `std::vector<std::unique_ptr<WidgetNode>> m_children`），徹底根除智慧指標循環引用（Circular Shared-Ptr Reference）所產生的記憶體洩漏。
   * 屬性字典 `std::unordered_map<std::string, PropertyValue>` 與附加屬性字典 `m_attachedProperties`。
 * **`CardinalityValidator`**：
@@ -95,9 +101,10 @@ graph TD
 * **`IdentifierValidator`**：
   * 內建全套 C++20 關鍵字與保留字字典（`int`, `class`, `default`, `template`, `const` 等）。
   * 若使用者輸入非法字元或重複命名，自動執行 ASCII 淨化並依序派發消歧義序號（如 `button1`, `button2`）。
-* **`FormSerializer`**：
-  * 以純 C++ 實作 `.cppui.json` 讀寫。
-  * 屬性鍵值排序輸出，保證序列化結果具有位元組級別的確定性 (Byte-level Determinism)。
+* **`FormSerializer` / `ProjectSerializer`**：
+  * 以純 C++ 實作 `.cppui.json` 讀寫，屬性鍵值排序輸出以保證位元組級別確定性 (Byte-level Determinism)。
+  * `FormSerializer` 維持 `CurrentSchemaVersion = "1.0.0"`（預設省略 `documentKind` / `resultType`）。
+  * `ProjectSerializer` 採用 `ProjectSchemaVersion = "2.0.0"` 序列化多頁面 `ProjectDocument`，並透過 `expected::and_then` 管線透明向下相容載入既有 v1.0.0 單表單 `.cppui.json`。
 * **`CommandHistoryManager`**：
   * 實作命令模式（`IUndoableCommand`），支援 `AddWidgetCommand`、`RemoveWidgetCommand`、`MoveWidgetCommand`、`ChangePropertyCommand`。
   * 支援複合命令 `MacroCommand`，在多選批次修改或拖曳合併時，撤銷堆疊僅記錄一筆操作，確保極致的使用者體驗。
@@ -109,9 +116,11 @@ graph TD
   * 深度優先遞迴走訪 AST，生成宣告式 `VStack(...)`, `HStack(...)`, `Grid(...)`, `Button(...)` 鏈式調用程式碼。
 * **`FormClassEmitter`**：
   * 遵循微軟標準二分法架構：
-    1. `<FormName>.designer.hpp`：由設計器全權掌控的元件宣告、幾何佈局、事件綁定與初始化函式 `InitializeComponent()`。
+    1. `<FormName>.designer.hpp`：由設計器全權掌控的元件宣告、自訂名稱註解標頭、幾何佈局、具型別事件參數綁定、`FontWeight` 強型別列舉發射、初始化函式 `InitializeComponent()`（`Page` 文件改為繼承 `app::TypedPage<TResult>` / `app::TypedPage<void>` 並呼叫 `SetPreferredSize(...)`）。
     2. `<FormName>.hpp`：使用者自訂類別介面定義。
     3. `<FormName>.cpp`：使用者業務邏輯檔與事件處理常式存根（Event Handlers）。
+* **`CMakeSnippetEmitter`**：
+  * 除了單表單片段與獨立專案，亦提供 `EmitMultiDocumentCMakeLists(...)` 產生涵蓋多份 Form/Page 類別原始碼的獨立 `CMakeLists.txt`。
 * **`SourceMap`**：
   * 記錄每行輸出的起訖位置對應至哪一個 AST 節點 UUID，實現與 IDE 或設計面板雙向行號高亮選取。
 
@@ -157,9 +166,10 @@ graph TD
     5. `CMakeLists` (`CMakeLists.txt`)
   * 訂閱 AST 異動信號，拖曳或修改屬性時自動觸發背景代碼重新發射，並依 `SourceMap` 精確滾動聚焦至選取元件對應行號。
 * **`LiveFormRunner`**：
-  * 將 AST 轉換為真實、無 Adorner 裝飾層的 `app::Form`。
+  * 提供 `CreatePage(doc, eventCallback)` 建構解耦 `app::Page` 實例，以及 `CreateForm(doc, eventCallback)` 將 AST 轉換為真實無 Adorner 裝飾層的 `app::Form`（若為 `DocumentKind::Page` 則自動以 `app::PageHostForm` 包裝）。
   * 支援真實互動：按鈕點擊觸發、文字輸入框輸入、ComboBox 下拉層、Tab 鍵焦點流轉、以及深淺色主題熱切換。
 * **`ProjectExporter`**：
+  * 同時支援單表單 `ExportProject` 與多視窗／多頁面 `ExportMultiPageProject`（以及 `SaveMultiPageProjectJson` / `LoadMultiPageProjectJson`），並於 UI 工具中整合 `FolderBrowserDialog` 選擇輸出目錄。
   * 生成標準跨平台 CMake 專案結構：
     ```text
     MyProject/
@@ -190,3 +200,5 @@ graph TD
   * `designer_surface_test` (選取、8 向命中、Snap 智慧導引線求解)
   * `designer_inspector_test` (繼承鏈聚合、多選交集、附加屬性、非法輸入攔截)
   * `designer_e2e_integration_test` (完整後台管理表單組裝、即時預覽、試運行按鈕觸發、主題切換、CMake 目錄結構匯出與增量保護)
+  * `designer_core_coverage_test` / `designer_ui_coverage_test` (核心與 UI 覆蓋率補強測試)
+  * `designer_multipage_test` (`ProjectDocument` 管理、v2.0.0 序列化與 v1.0.0 向下相容、`TypedPage` 代碼發射、`EmitMultiDocumentCMakeLists` 與多頁專案匯出往返測試)

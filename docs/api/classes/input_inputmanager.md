@@ -9,7 +9,7 @@
 * **命名空間**：[`cppui::input`](../namespaces/cppui_input.md)
 * **標頭檔**：`#include <ui/input/InputManager.hpp>`
 * **模組**：`CPPUI Input`
-* **相容性**：`C++14`, `C++17`, `C++20`, `C++23`
+* **相容性**：`C++20`, `C++23`
 
 ---
 

@@ -45,6 +45,8 @@
 - `static void SetColumnSpan(core::UIElement& element, size_t span) / static size_t GetColumnSpan(const core::UIElement& element)`:
   設定或取得子元件橫跨之欄數（預設為 1）。
 
+> **生命週期與執行緒安全**：`Row` / `Column` / `RowSpan` / `ColumnSpan` 附加屬性直接儲存於各 [`core::UIElement`](core_uielement.md) 實例內部，不再依賴全域靜態映射表，隨元件解構自動釋放，徹底避免位址重用造成的懸空指標。
+
 ### 排版度量與排列
 - `core::Size MeasureOverride(core::Size availableSize) override`: 執行多階段求解（第一階段評估 Pixel 與 Auto 儲存格，第二階段依據比例權重求解 Star 儲存格）。
 - `void ArrangeOverride(core::Size finalSize) override`: 將所有子元件依其配置之 `(Row, Column, RowSpan, ColumnSpan)` 正確置放於計算所得之矩形邊界。

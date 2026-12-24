@@ -9,7 +9,7 @@
 * **命名空間**：[`cppui::app`](../namespaces/cppui_app.md)
 * **標頭檔**：`#include <ui/app/Application.hpp>`
 * **模組**：`CPPUI Application Framework`
-* **相容性**：`C++14`, `C++17`, `C++20`, `C++23`
+* **相容性**：`C++20`, `C++23`
 
 ---
 

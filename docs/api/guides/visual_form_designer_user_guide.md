@@ -69,11 +69,13 @@ CPPUI 表單設計器主視窗採用專業的三欄式現代化佈局：
 |   🌲 樹狀檢視 (TreeView) |                                                             |                         |
 |   🖼 圖片方塊 (PictureBox)                                                              |                         |
 |   ➖ 分隔線 (Separator)  |                                                             |                         |
-| ▼ 元件與對話框 (4)       |                                                             |                         |
+| ▼ 元件與對話框 (6)       |                                                             |                         |
 |   ⏱ 計時器 (Timer)       |                                                             |                         |
 |   💬 訊息對話框 (MessageBox)                                                            |                         |
 |   📂 開啟檔案 (OpenFileDialog)                                                          |                         |
 |   💾 儲存檔案 (SaveFileDialog)                                                          |                         |
+|   🔌 序列埠 (SerialPort) |                                                             |                         |
+|   📶 藍牙 (BluetoothPort)|                                                             |                         |
 |                          |                                                             |                         |
 | 🌳 元件層級樹 (Hierarchy)|                                                             |                         |
 +--------------------------+-------------------------------------------------------------+-------------------------+
@@ -87,7 +89,8 @@ CPPUI 表單設計器主視窗採用專業的三欄式現代化佈局：
 * **▶ 預覽執行 (Live Run)**：一鍵以獨立原生 `app::Form` 視窗啟動當前表單，不含設計期 Adorner，支援真實點擊、鍵盤焦點導航與 ComboBox 彈出測試。
 * **⚡ 程式碼預覽 (Code Preview)**：彈出獨立代碼檢視視窗，釋放中央畫布垂直工作空間。
 * **🎨 切換主題**：在深色 (Dark) 與淺色 (Light，柔和淺灰) 主題間熱切換，即時檢視設計成果對主題色彩 Token 的適配性。
-* **📦 匯出 CMake 專案**：將 AST 產出為包含 `CMakeLists.txt`、`.designer.hpp`、`.hpp`、`.cpp`、`main.cpp` 的完整可編譯專案。
+* **📦 匯出 CMake 專案**：開啟 [`FolderBrowserDialog`](../classes/dialogs_folderbrowserdialog.md) 詢問匯出目錄，將 `ProjectDocument` 中所有 `Form` / `Page` 產出為包含 `CMakeLists.txt`、`.designer.hpp`、`.hpp`、`.cpp`、`main.cpp` 的完整可編譯專案。
+* **多視窗／多頁面分頁列 (`ProjectDocument`)**：支援同時建立與切換多份 `Form`（獨立視窗）與 `Page`（可重用頁面，支援設定 `ResultType`）設計分頁、指定啟動文件，且每份文件各自擁有獨立的 `CommandHistoryManager` Undo/Redo 堆疊；開啟／儲存 `.cppui.json` 支援 v2.0.0 多頁面格式並 100% 向下相容載入 v1.0.0 單表單檔案。
 
 ### 2. 左側欄 (垂直可折疊分類工具箱與層級樹)
 * **垂直單欄分類工具箱 (`ToolboxPanel`)**：
@@ -96,7 +99,7 @@ CPPUI 表單設計器主視窗採用專業的三欄式現代化佈局：
     1. **常用控制項 (Common Controls)**：Button、Label、TextBox、TextBlock、CheckBox、RadioButton、ComboBox、Slider、ProgressBar。
     2. **版面容器 (Containers & Layout)**：Grid、StackPanel、Canvas、Border、ScrollViewer。
     3. **資料與集合 (Data & Lists)**：ListBox、DataGrid、TreeView、PictureBox、Separator。
-    4. **元件與對話框 (Components & Dialogs)**：Timer、MessageBox、OpenFileDialog、SaveFileDialog。
+    4. **元件與對話框 (Components & Dialogs)**：Timer、MessageBox、OpenFileDialog、SaveFileDialog、SerialPort、BluetoothPort。
   * **即時搜尋過濾**：頂部搜尋列可依中英文名稱即時過濾可用控制項。
   * **拖曳與雙擊支援**：
     * **拖曳放置 (Drag-and-Drop)**：按住項目拖入中央畫布，釋放滑鼠即在目標座標放置元件。
@@ -124,12 +127,15 @@ CPPUI 表單設計器主視窗採用專業的三欄式現代化佈局：
 ### 5. 右側欄 (詳細屬性與事件檢查器 `InspectorPanel`)
 * **屬性分頁 (Properties Tab)**：
   * 依外觀 (Appearance)、版面 (Layout)、文字 (Text)、行為 (Behavior)、常用 (Common) 分組排列。
+  * **自訂元件名稱**：可於檢查器為各元件命名；產出 `.designer.hpp` 時會在該元件初始化區塊上方自動生成名稱註解標頭。
+  * **`PictureBox` 圖片來源選取器**：設定 `PictureBox` 的 `ImageLocation` 時提供開啟檔案對話框直接選取圖檔。
+  * **文件類型與返回型別**：支援設定文件之 `DocumentKind`（`Form` / `Page`）與 `Page` 可選強型別 `ResultType`。
   * **色彩即時預覽色塊**：`Background`、`Foreground` 欄位即時渲染色彩方塊與 Hex 色碼。
   * **互動式布林切換**：`IsEnabled`、`IsChecked` 欄位提供可點擊核取方塊。
   * **動態附加屬性感測**：`Canvas.Left`、`Canvas.Top`、`Grid.Row` 等附加屬性顯式標註 `*`。
 * **事件分頁 (Events Tab)**：
   * 列出控制項支援的所有事件與命令（如 `Click`, `TextChanged`）。
-  * 未綁定事件呈現 `[+ 點擊建立常式]`，點擊立即自動產出符合規格的常式名稱（如 `OnSaveSettingsClick`）並推入 Undo 堆疊。
+  * 未綁定事件呈現 `[+ 點擊建立常式]`，點擊立即自動產出符合規格且帶有對應事件參數型別的常式名稱（如 `OnSaveSettingsClick`）並推入 Undo 堆疊。
 
 ---
 
@@ -179,7 +185,8 @@ CPPUI 表單設計器主視窗採用專業的三欄式現代化佈局：
 
 | 驗證維度 | 測試規範 | 測試結果 |
 | :--- | :--- | :--- |
-| **自動化單元測試** | 41 項 CTest 測試（覆蓋 AST、命令、序列化、代碼生成、畫布與檢查器） | **100% 通過 (41/41 Passed)** |
+| **自動化單元測試** | 53 項 CTest 測試（覆蓋核心、硬體 I/O、多模式導覽、AST、命令、序列化、代碼生成、多頁面專案、畫布與檢查器） | **100% 通過 (Linux 53/53；Windows 52/52 無 X11)** |
+| **覆蓋率品質閘門** | `scripts/run_coverage.ps1` / `llvm-cov` 行與分支覆蓋率檢驗 | **目標模組 >95% 覆蓋率** |
 | **編譯品質** | MSVC `/W4`、GCC `-Wall -Wextra -Wpedantic`、Clang 嚴格編譯 | **0 Errors / 0 Warnings** |
 | **記憶體安全** | RAII 智能指標，Pimpl 深常數性 `compat::propagate_const` | **0 Leaks** |
 | **主題適配** | 淺色舒適淺灰與深色專業深灰熱切換 | **正常** |

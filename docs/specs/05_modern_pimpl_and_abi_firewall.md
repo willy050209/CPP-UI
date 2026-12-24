@@ -229,6 +229,8 @@ int32_t Widget::Query() const {
 1. **`cppui::app::Dispatcher` / `Timer`**、**`cppui::ioc::ServiceCollection`**、**`cppui::pal::PlatformWindowGeneric`**、**`cppui::diagnostics::VisualTreeInspector`**：保留完整 Pimpl 防火牆，確保平台標頭檔零洩漏與 ABI 穩定。
 2. **`cppui::graphics::Graphics`**：封裝離線 `Bitmap` 畫布狀態與可複用暫存路徑。
 3. **`cppui::graphics::Bitmap`**、**`cppui::text::FontManager`**、**`cppui::theme::ThemeManager`**：封裝資源快取與讀寫並發鎖。
+4. **`cppui::io::SerialPort`**、**`cppui::io::BluetoothPort`**：封裝跨平台序列埠/RFCOMM 傳輸層實例、背景監聽執行緒與 UI 執行緒回呼狀態，對外標頭零洩漏 Win32 / POSIX / BlueZ 標頭檔。
+5. **`cppui::app::Page`**、**`cppui::app::PageHostForm`**、**`cppui::app::Navigator`**、**`cppui::designer::ProjectDocument`**：封裝解耦畫面生命週期、返回堆疊、浮層與視窗追蹤、以及多頁面專案文件狀態。
 
 ### 5.2 外層 Pimpl ABI + 內部平坦 SoA 緩衝區
 4. **`cppui::layout::LayoutManager`**：保留 8-byte Pimpl 外層介面，內部採用 `SoaLayoutBuffers`（平行連續向量 + 顯式迭代堆疊）與純迭代收斂迴圈。

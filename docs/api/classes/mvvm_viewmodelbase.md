@@ -9,7 +9,7 @@ MVVM 架構核心視圖模型基底類別，提供型別安全的屬性變更通
 * **命名空間**：[`cppui::mvvm`](../namespaces/cppui_mvvm.md)
 * **標頭檔**：`#include <ui/mvvm/ViewModelBase.hpp>`
 * **模組**：`CPPUI MVVM Framework`
-* **相容性**：`C++14`, `C++17`, `C++20`, `C++23`
+* **相容性**：`C++20`, `C++23`
 
 ---
 

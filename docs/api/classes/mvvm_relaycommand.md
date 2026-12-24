@@ -10,7 +10,7 @@
 * **標頭檔**：`#include <ui/mvvm/RelayCommand.hpp>`
 * **介面標頭檔**：`#include <ui/mvvm/ICommand.hpp>`
 * **模組**：`CPPUI MVVM Framework`
-* **相容性**：`C++14`, `C++17`, `C++20`, `C++23`
+* **相容性**：`C++20`, `C++23`
 
 ---
 

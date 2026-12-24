@@ -10,7 +10,7 @@
 * **標頭檔**：`#include <ui/ioc/ServiceCollection.hpp>`
 * **介面標頭檔**：`#include <ui/ioc/IServiceProvider.hpp>`
 * **模組**：`CPPUI IoC Container`
-* **相容性**：`C++14`, `C++17`, `C++20`, `C++23`
+* **相容性**：`C++20`, `C++23`
 
 ---
 

@@ -38,7 +38,7 @@
 ### 路由事件註冊與派發
 - `size_t AddHandler(const input::RoutedEvent& routedEvent, input::RoutedEventHandler handler, bool handledEventsToo = false)`: 註冊事件監聽常式，支援 `handledEventsToo` 參數。
 - `void RemoveHandler(const input::RoutedEvent& routedEvent, size_t handlerId)`: 依據註冊 Token 解除事件監聽。
-- `void RaiseEvent(input::RoutedEventArgs& args)`: 以當前節點為目標引發路由事件。
+- `void RaiseEvent(input::RoutedEventArgs& args)`: 以當前節點為目標引發路由事件。派發前會先擷取 `LifetimeToken`，若事件回呼中移除了自身或觸發解構，後續收尾階段會安全略過，防止 Use-After-Free (UAF)。
 
 ### 指標事件快捷回呼 (Pointer Shortcuts)
 - `size_t OnPointerPressed(input::PointerEventHandler handler)`: 註冊滑鼠/觸控按壓事件 (`PointerPressed`)。
@@ -59,6 +59,16 @@
 - `COMPAT_NODISCARD bool IsTabStop() const noexcept / void SetTabStop(bool tabStop) noexcept`: 查詢或設定是否參與 Tab 鍵輪詢導航。
 - `size_t OnGotFocus(input::FocusEventHandler handler)`: 註冊獲得焦點事件 (`GotFocus`)。
 - `size_t OnLostFocus(input::FocusEventHandler handler)`: 註冊失去焦點事件 (`LostFocus`)。
+
+### 附加排版屬性與生命週期託管服務
+為根除全域靜態映射表在記憶體位址重用時可能引發的懸空指標（ABA / Stale Pointer）問題，`Canvas` 與 `Grid` 的附加屬性及生命週期託管服務直接儲存於各 `UIElement` 實例內部，並隨 `~UIElement()` 自動釋放：
+- `GetCanvasLeft() / SetCanvasLeft(float left)`: 取得或設定 `Canvas.Left` 邏輯像素偏移（預設 `0.0f`）。
+- `GetCanvasTop() / SetCanvasTop(float top)`: 取得或設定 `Canvas.Top` 邏輯像素偏移（預設 `0.0f`）。
+- `GetGridRow() / SetGridRow(std::size_t row)`: 取得或設定 `Grid.Row` 列索引（預設 `0`）。
+- `GetGridColumn() / SetGridColumn(std::size_t col)`: 取得或設定 `Grid.Column` 欄索引（預設 `0`）。
+- `GetGridRowSpan() / SetGridRowSpan(std::size_t span)`: 取得或設定 `Grid.RowSpan` 跨列數（預設 `1`）。
+- `GetGridColumnSpan() / SetGridColumnSpan(std::size_t span)`: 取得或設定 `Grid.ColumnSpan` 跨欄數（預設 `1`）。
+- `void SetAttachedService(std::uint32_t key, std::shared_ptr<void> service)` / `GetAttachedService(std::uint32_t key) const noexcept`: 依鍵值將附屬服務物件生命週期綁定至此元件（傳入 `nullptr` 可移除），解構時自動釋放。
 
 ---
 

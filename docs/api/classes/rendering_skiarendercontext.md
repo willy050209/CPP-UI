@@ -10,7 +10,7 @@ Google Skia 2D 向量繪圖核心渲染後端，提供高效能的向量畫布�
 * **標頭檔**：`#include "src/rendering/backend/SkiaRenderContext.hpp"`
 * **介面標頭檔**：`#include <ui/rendering/backend/IRenderContext.hpp>`
 * **模組**：`CPPUI Rendering Engine`
-* **相容性**：`C++14`, `C++17`, `C++20`, `C++23`
+* **相容性**：`C++20`, `C++23`
 
 ---
 
@@ -47,7 +47,7 @@ public:
 2. **原生 DisplayList 轉譯**：配合 `DisplayListRenderer`，直接將 `DisplayList` 中的 `DrawOp` 指令流映射為原生 `SkCanvas` 呼叫（如 `drawRect`, `drawRRect`, `save`, `restore`, `clipRect`）。
 3. **雙引擎優雅回退 (Dual-Engine Fallback)**：
    * 當專案以 `-DCPPUI_ENABLE_SKIA=ON` 建置且包含 Skia 庫時，`CPPUI_HAS_SKIA=1`，`IsSkiaActive()` 為 `true`，全面啟用向量引擎加速。
-   * 當處於未安裝 Skia 的輕量環境、相容性 CI 測試或 C++14 矩陣編譯時，`SkiaRenderContext` 自動降級委派給內部 `SoftwareRenderContext`，確保編譯與測試 100% 綠燈無中斷。
+   * 當處於未安裝 Skia 的輕量環境或相容性 CI 測試時，`SkiaRenderContext` 自動降級委派給內部 `SoftwareRenderContext`，確保編譯與測試 100% 綠燈無中斷。
 
 ---
 
