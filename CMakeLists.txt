@@ -11,9 +11,11 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 project(CPPUI VERSION 0.2.0 LANGUAGES CXX C)
 
 # -----------------------------------------------------------------------------
-# C++23 標準設定 (C++23 Standard Profile)
+# C++ 標準設定 (預設 C++23，支援外部以 -DCMAKE_CXX_STANDARD=20 覆蓋)
 # -----------------------------------------------------------------------------
-set(CMAKE_CXX_STANDARD 23)
+if(NOT DEFINED CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 23 CACHE STRING "C++ standard version (20 or 23)")
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
