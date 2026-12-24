@@ -464,7 +464,14 @@ struct FormClassEmitter::Impl {
         SourceMap* const outSourceMap
     ) -> std::string {
         std::ostringstream ss;
-        const std::string baseClass = options.customBaseClass.empty() ? "cppui::app::Form" : options.customBaseClass;
+        const auto& settings = document.GetSettings();
+        const bool isPageDoc = (settings.documentKind == DocumentKind::Page);
+        std::string defaultBaseClass = "cppui::app::Form";
+        if (isPageDoc) {
+            const std::string rt = settings.resultType.empty() ? std::string("void") : settings.resultType;
+            defaultBaseClass = "cppui::app::TypedPage<" + rt + ">";
+        }
+        const std::string baseClass = options.customBaseClass.empty() ? defaultBaseClass : options.customBaseClass;
         const std::string className = options.formClassName.empty() ? "MainForm" : options.formClassName;
         const std::string designerClassName = className + "_Designer";
 
@@ -538,7 +545,7 @@ struct FormClassEmitter::Impl {
            << "#include <string>\n"
            << "#include <vector>\n"
            << "#include \"compat/Compat.hpp\"\n"
-           << "#include \"ui/app/Form.hpp\"\n"
+           << (isPageDoc ? "#include \"ui/app/Page.hpp\"\n" : "#include \"ui/app/Form.hpp\"\n")
            << "#include \"ui/input/PointerEventArgs.hpp\"\n"
            << "#include \"ui/input/KeyEventArgs.hpp\"\n"
            << "#include \"ui/input/FocusEventArgs.hpp\"\n"
@@ -624,16 +631,21 @@ struct FormClassEmitter::Impl {
 
         ss << "inline void " << designerClassName << "::InitializeComponent() {\n";
 
-        // Configure form settings / 設定表單基本屬性
-        const auto& settings = document.GetSettings();
+        // Configure form or page settings / 設定表單或頁面基本屬性
         ss << "    SetTitle(\"" << escapeString(settings.title) << "\");\n";
-        ss << "    SetFormSize(" << static_cast<std::uint32_t>(settings.initialSize.width) << ", "
-           << static_cast<std::uint32_t>(settings.initialSize.height) << ");\n";
+        if (isPageDoc) {
+            ss << "    SetPreferredSize("
+               << formatFloat(static_cast<double>(settings.initialSize.width)) << ", "
+               << formatFloat(static_cast<double>(settings.initialSize.height)) << ");\n";
+        } else {
+            ss << "    SetFormSize(" << static_cast<std::uint32_t>(settings.initialSize.width) << ", "
+               << static_cast<std::uint32_t>(settings.initialSize.height) << ");\n";
 
-        if (settings.autoSize) {
-            ss << "    SetAutoSize(true);\n";
-            if (settings.autoSizeMode == "GrowOnly") {
-                ss << "    SetAutoSizeMode(cppui::app::AutoSizeMode::GrowOnly);\n";
+            if (settings.autoSize) {
+                ss << "    SetAutoSize(true);\n";
+                if (settings.autoSizeMode == "GrowOnly") {
+                    ss << "    SetAutoSizeMode(cppui::app::AutoSizeMode::GrowOnly);\n";
+                }
             }
         }
         ss << "\n";

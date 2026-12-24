@@ -6,12 +6,44 @@
  */
 
 #include "ui/designer/ast/FormDocumentNode.hpp"
+#include <array>
+#include <cstdint>
+#include <iomanip>
+#include <random>
+#include <sstream>
 #include <utility>
 
 namespace cppui {
 namespace designer {
 
+namespace {
+
+static auto generateDocumentUuidV4() -> std::string {
+    std::random_device rd;
+    std::mt19937_64 gen(rd());
+    std::uniform_int_distribution<std::uint32_t> dist(0U, 255U);
+    std::array<std::uint8_t, 16> bytes{};
+    for (std::uint8_t& b : bytes) {
+        b = static_cast<std::uint8_t>(dist(gen));
+    }
+    bytes[6] = static_cast<std::uint8_t>((bytes[6] & 0x0FU) | 0x40U);
+    bytes[8] = static_cast<std::uint8_t>((bytes[8] & 0x3FU) | 0x80U);
+
+    std::ostringstream ss;
+    ss << std::hex << std::setfill('0');
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) {
+            ss << '-';
+        }
+        ss << std::setw(2) << static_cast<std::uint32_t>(bytes[i]);
+    }
+    return ss.str();
+}
+
+} // namespace
+
 struct FormDocumentNode::Impl {
+    std::string m_documentId;
     FormSettings m_settings;
     std::unique_ptr<WidgetNode> m_root;
 
@@ -21,7 +53,9 @@ struct FormDocumentNode::Impl {
     DesignerEvent<PropertyChangedPayload> m_propertyChanged;
     DesignerEvent<FormSettingsChangedPayload> m_settingsChanged;
 
-    explicit Impl(FormSettings settings) : m_settings(std::move(settings)) {}
+    explicit Impl(FormSettings settings)
+        : m_documentId(generateDocumentUuidV4())
+        , m_settings(std::move(settings)) {}
 };
 
 FormDocumentNode::FormDocumentNode()
@@ -35,6 +69,16 @@ FormDocumentNode::~FormDocumentNode() = default;
 FormDocumentNode::FormDocumentNode(FormDocumentNode&& other) noexcept = default;
 
 auto FormDocumentNode::operator=(FormDocumentNode&& other) noexcept -> FormDocumentNode& = default;
+
+auto FormDocumentNode::GetDocumentId() const noexcept -> const std::string& {
+    return m_impl->m_documentId;
+}
+
+auto FormDocumentNode::SetDocumentId(const compat::string_view id) -> void {
+    if (!id.empty()) {
+        m_impl->m_documentId.assign(id.data(), id.size());
+    }
+}
 
 auto FormDocumentNode::GetSettings() const noexcept -> const FormSettings& {
     return m_impl->m_settings;

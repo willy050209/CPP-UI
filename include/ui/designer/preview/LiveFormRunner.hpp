@@ -14,6 +14,7 @@
 #include "ui/core/Exports.hpp"
 #include "ui/core/UIElement.hpp"
 #include "ui/app/Form.hpp"
+#include "ui/app/Page.hpp"
 #include "ui/designer/ast/FormDocumentNode.hpp"
 #include "ui/designer/ast/WidgetNode.hpp"
 
@@ -49,8 +50,21 @@ public:
     ) -> std::shared_ptr<core::UIElement>;
 
     /// <summary>
+    /// Assembles a decoupled runtime app::Page from a FormDocumentNode AST.
+    /// 依據 AST 根節點組裝解耦之真實 app::Page 畫面實例（不含視窗外殼）。
+    /// </summary>
+    /// <param name="doc">Document AST reference. / 文件 AST。</param>
+    /// <param name="eventCallback">Optional event notification callback. / 可選之事件觸發回呼函式。</param>
+    /// <returns>Instantiated Page shared pointer. / 實例化之 Page 智慧指標。</returns>
+    COMPAT_NODISCARD static auto CreatePage(
+        const FormDocumentNode& doc,
+        LiveEventCallback eventCallback = nullptr
+    ) -> std::shared_ptr<app::Page>;
+
+    /// <summary>
     /// Assembles a complete runtime app::Form window from a FormDocumentNode AST.
-    /// 依據表單文件 AST 根節點組裝完整的真實 app::Form 視窗，不掛載任何設計期飾條。
+    /// When doc is a Page document, automatically wraps it inside app::PageHostForm.
+    /// 依據表單文件 AST 根節點組裝真實 app::Form 視窗；若文件為 Page 則自動以 PageHostForm 包裝。
     /// </summary>
     /// <param name="doc">Form document AST reference. / 表單文件 AST。</param>
     /// <param name="eventCallback">Optional event notification callback. / 可選之事件觸發回呼函式。</param>

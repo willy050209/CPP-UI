@@ -234,6 +234,8 @@ auto BuildDescriptors(const NodeType type) -> std::vector<PropertyDescriptor> {
         }
         case NodeType::FormDocument: {
             return {
+                { "DocumentKind", PropertyValue(std::string("Form")), PropertyCategory::Common, false },
+                { "ResultType", PropertyValue(std::string("")), PropertyCategory::Common, false },
                 { "ClassName", PropertyValue(std::string("MainForm")), PropertyCategory::Common, false },
                 { "TargetNamespace", PropertyValue(std::string("MyApp")), PropertyCategory::Common, false },
                 { "Title", PropertyValue(std::string("Form")), PropertyCategory::Common, false },
@@ -540,6 +542,9 @@ auto InheritanceMetadataRegistry::GetEnumOptions(const compat::string_view propN
     }
     if (propName == "AutoSizeMode") {
         return { "GrowAndShrink", "GrowOnly" };
+    }
+    if (propName == "DocumentKind") {
+        return { "Form", "Page" };
     }
     if (propName == "BaudRate") {
         return { "9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600" };

@@ -14,6 +14,7 @@
 #include "ui/core/Exports.hpp"
 #include "ui/designer/ast/AstTypes.hpp"
 #include "ui/designer/ast/FormDocumentNode.hpp"
+#include "ui/designer/ast/ProjectDocument.hpp"
 
 namespace cppui {
 namespace designer {
@@ -81,6 +82,40 @@ public:
         const FormDocumentNode& doc,
         const ProjectExportOptions& options
     ) -> ExportResult;
+
+    /// <summary>
+    /// Exports a multi-window / multi-page ProjectDocument into a unified standalone CMake project.
+    /// 將多視窗／多頁面 ProjectDocument 匯出為單一獨立 CMake 專案目錄。
+    /// </summary>
+    /// <param name="project">Project document containing Form and Page documents. / 多頁面專案文件。</param>
+    /// <param name="options">Export configuration options. / 匯出設定選項。</param>
+    /// <returns>ExportResult summary. / 匯出結果結構。</returns>
+    COMPAT_NODISCARD static auto ExportMultiPageProject(
+        const ProjectDocument& project,
+        const ProjectExportOptions& options
+    ) -> ExportResult;
+
+    /// <summary>
+    /// Saves a ProjectDocument as a deterministic v2.0.0 .cppui.json project file.
+    /// 將多頁面 ProjectDocument 儲存為確定性 v2.0.0 .cppui.json 專案檔。
+    /// </summary>
+    /// <param name="project">Project document. / 專案文件。</param>
+    /// <param name="filePath">Destination file path. / 目標檔案路徑。</param>
+    /// <returns>True if written successfully. / 若寫入成功回傳 true。</returns>
+    static auto SaveMultiPageProjectJson(
+        const ProjectDocument& project,
+        compat::string_view filePath
+    ) -> bool;
+
+    /// <summary>
+    /// Loads a v2.0.0 multi-page or v1.0.0 single-form .cppui.json file into a ProjectDocument.
+    /// 從磁碟載入 v2.0.0 多頁面或 v1.0.0 單表單 .cppui.json 至 ProjectDocument。
+    /// </summary>
+    /// <param name="filePath">Source file path. / 檔案路徑。</param>
+    /// <returns>ProjectDocument unique_ptr or DesignerError. / 還原之專案文件或錯誤資訊。</returns>
+    COMPAT_NODISCARD static auto LoadMultiPageProjectJson(
+        compat::string_view filePath
+    ) -> compat::expected<std::unique_ptr<ProjectDocument>, DesignerError>;
 
     /// <summary>
     /// Incrementally merges newly generated event handler stubs into an existing user .cpp source.

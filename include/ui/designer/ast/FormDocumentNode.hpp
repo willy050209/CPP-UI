@@ -24,12 +24,23 @@ namespace cppui {
 namespace designer {
 
 /// <summary>
+/// Distinguishes standalone OS window forms from decoupled reusable pages.
+/// 區分獨立視窗外殼表單 (Form) 與解耦可重用畫面 (Page)。
+/// </summary>
+enum class DocumentKind : std::uint8_t {
+    Form, // Standalone app::Form window shell / 獨立 app::Form 視窗
+    Page  // Decoupled app::TypedPage<TResult> view / 解耦 app::TypedPage<TResult> 頁面
+};
+
+/// <summary>
 /// Form metadata and code generation settings.
 /// 表單元資料與生成組態 (FormSettings)。
 /// </summary>
 struct FormSettings {
+    DocumentKind documentKind = DocumentKind::Form;
     std::string className = "MainForm";
     std::string targetNamespace = "MyAPP";
+    std::string resultType{}; // Optional C++ value type for Page (empty or "void" for no return value) / Page 可選返回型別
     core::Size initialSize{ 800.0f, 600.0f };
     std::string title = "MainForm";
     std::string defaultTheme = "Dark";
@@ -49,8 +60,10 @@ struct FormSettings {
     /// <param name="other">Other form settings. / 另一份表單組態。</param>
     /// <returns>True if all fields match. / 若所有欄位皆相等則回傳 true。</returns>
     COMPAT_NODISCARD auto operator==(const FormSettings& other) const noexcept -> bool {
-        return className == other.className &&
+        return documentKind == other.documentKind &&
+               className == other.className &&
                targetNamespace == other.targetNamespace &&
+               resultType == other.resultType &&
                initialSize == other.initialSize &&
                title == other.title &&
                defaultTheme == other.defaultTheme &&
@@ -261,6 +274,22 @@ public:
 
     FormDocumentNode(const FormDocumentNode&) = delete;
     auto operator=(const FormDocumentNode&) -> FormDocumentNode& = delete;
+
+    // --- Document Identity / 文件識別碼 ---
+
+    /// <summary>
+    /// Gets the unique persistent identifier for this document inside a ProjectDocument.
+    /// 取得此文件於多頁面專案中之唯一持久識別碼。
+    /// </summary>
+    /// <returns>Document ID string reference. / 文件識別碼字串參考。</returns>
+    COMPAT_NODISCARD auto GetDocumentId() const noexcept -> const std::string&;
+
+    /// <summary>
+    /// Sets the document identifier (ignored when empty).
+    /// 設定文件識別碼（空字串將忽略）。
+    /// </summary>
+    /// <param name="id">Non-empty document identifier. / 非空文件識別碼。</param>
+    auto SetDocumentId(compat::string_view id) -> void;
 
     // --- Form Settings Access / 表單組態存取 ---
 

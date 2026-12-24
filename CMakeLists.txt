@@ -452,6 +452,7 @@ if(CPPUI_BUILD_DESIGNER)
     set(CPPUI_DESIGNER_SOURCES
         src/designer/ast/WidgetNode.cpp
         src/designer/ast/FormDocumentNode.cpp
+        src/designer/ast/ProjectDocument.cpp
         src/designer/ast/CardinalityValidator.cpp
         src/designer/ast/IdentifierValidator.cpp
         src/designer/metadata/PropertyValue.cpp
@@ -462,6 +463,7 @@ if(CPPUI_BUILD_DESIGNER)
         src/designer/commands/MacroCommand.cpp
         src/designer/serialization/JsonParserInternal.cpp
         src/designer/serialization/FormSerializer.cpp
+        src/designer/serialization/ProjectSerializer.cpp
         src/designer/codegen/CodegenTypes.cpp
         src/designer/codegen/FluentDslEmitter.cpp
         src/designer/codegen/FormClassEmitter.cpp

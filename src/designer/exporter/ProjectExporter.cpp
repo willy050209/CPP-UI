@@ -6,8 +6,10 @@
  */
 
 #include "ui/designer/exporter/ProjectExporter.hpp"
+#include "ui/designer/codegen/CMakeSnippetEmitter.hpp"
 #include "ui/designer/codegen/FormCodegenPipeline.hpp"
 #include "ui/designer/serialization/FormSerializer.hpp"
+#include "ui/designer/serialization/ProjectSerializer.hpp"
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -374,6 +376,182 @@ auto ProjectExporter::ExportProject(
 
     res.success = true;
     return res;
+}
+
+auto ProjectExporter::ExportMultiPageProject(
+    const ProjectDocument& project,
+    const ProjectExportOptions& options
+) -> ExportResult {
+    ExportResult res;
+    if (project.GetDocumentCount() == 0U) {
+        res.success = false;
+        res.errorMessage = "ProjectDocument contains no documents to export.";
+        return res;
+    }
+
+    const std::string targetNs = options.targetNamespace.empty()
+        ? std::string(project.GetDefaultNamespace())
+        : options.targetNamespace;
+    const std::filesystem::path root(options.outputDirectory);
+    std::error_code ec;
+    std::filesystem::create_directories(targetNs.empty() ? (root / "include") : (root / "include" / targetNs), ec);
+    std::filesystem::create_directories(root / "src", ec);
+    std::filesystem::create_directories(root / "assets", ec);
+    if (ec) {
+        res.success = false;
+        res.errorMessage = "Failed to create project directories: " + ec.message();
+        return res;
+    }
+
+    codegen::FormCodegenPipeline pipeline;
+    codegen::CMakeSnippetEmitter cmakeEmitter;
+    std::vector<std::string> classNames;
+    std::map<std::string, std::string> copiedAssets;
+
+    const FormDocumentNode* const startupDoc = project.GetStartupDocument()
+        ? project.GetStartupDocument()
+        : project.GetDocument(0U);
+
+    for (std::size_t i = 0U; i < project.GetDocumentCount(); ++i) {
+        const FormDocumentNode* const srcDoc = project.GetDocument(i);
+        if (!srcDoc) {
+            continue;
+        }
+        const std::string clsName = srcDoc->GetSettings().className;
+        classNames.push_back(clsName);
+
+        FormDocumentNode exportDoc(srcDoc->GetSettings());
+        if (srcDoc->GetRoot()) {
+            auto clonedRoot = srcDoc->GetRoot()->Clone(false);
+            ExportPictureBoxAssetsTailRec(clonedRoot.get(), root / "assets", copiedAssets, res.generatedFiles);
+            exportDoc.SetRoot(std::move(clonedRoot));
+        }
+
+        codegen::CodegenOptions codegenOpts;
+        codegenOpts.rootNamespace = targetNs;
+        codegenOpts.formClassName = clsName;
+        codegenOpts.projectName = options.projectName.empty()
+            ? std::string(project.GetProjectName())
+            : options.projectName;
+
+        const auto codegenRes = pipeline.Generate(exportDoc, codegenOpts);
+        if (!codegenRes.has_value()) {
+            res.success = false;
+            res.errorMessage = codegenRes.error().message;
+            return res;
+        }
+        const auto& cr = *codegenRes;
+
+        const auto includeDir = targetNs.empty() ? (root / "include") : (root / "include" / targetNs);
+        const auto designerHppPath = includeDir / (clsName + ".designer.hpp");
+        if (options.overwriteDesignerHpp || !std::filesystem::exists(designerHppPath)) {
+            WriteFileContent(designerHppPath, cr.designerHeader);
+            res.generatedFiles.push_back(designerHppPath.string());
+        }
+
+        const auto hppPath = includeDir / (clsName + ".hpp");
+        if (!std::filesystem::exists(hppPath)) {
+            WriteFileContent(hppPath, cr.userHeader);
+            res.generatedFiles.push_back(hppPath.string());
+        }
+
+        const auto cppPath = root / "src" / (clsName + ".cpp");
+        if (!std::filesystem::exists(cppPath)) {
+            WriteFileContent(cppPath, cr.userSource);
+            res.generatedFiles.push_back(cppPath.string());
+        } else if (options.incrementalUserCode) {
+            const auto existingContent = ReadFileContent(cppPath);
+            if (existingContent.has_value()) {
+                const std::string mergedContent = MergeUserSource(*existingContent, cr.userSource, clsName);
+                if (mergedContent != *existingContent) {
+                    WriteFileContent(cppPath, mergedContent);
+                    res.updatedFiles.push_back(cppPath.string());
+                }
+            }
+        }
+    }
+
+    if (options.generateCMakeLists) {
+        codegen::CodegenOptions cmakeOpts;
+        cmakeOpts.rootNamespace = targetNs;
+        cmakeOpts.projectName = options.projectName.empty()
+            ? std::string(project.GetProjectName())
+            : options.projectName;
+        const std::string cmakeContent = cmakeEmitter.EmitMultiDocumentCMakeLists(classNames, cmakeOpts);
+        const auto cmakePath = root / "CMakeLists.txt";
+        if (!std::filesystem::exists(cmakePath)) {
+            WriteFileContent(cmakePath, cmakeContent);
+            res.generatedFiles.push_back(cmakePath.string());
+        } else if (options.overwriteBuildFiles) {
+            WriteFileContent(cmakePath, cmakeContent);
+            res.updatedFiles.push_back(cmakePath.string());
+        }
+    }
+
+    if (options.generateMainCpp && startupDoc != nullptr) {
+        const std::string startupClass = startupDoc->GetSettings().className;
+        const bool startupIsPage = (startupDoc->GetSettings().documentKind == DocumentKind::Page);
+        const std::string headerInclude = targetNs.empty()
+            ? (startupClass + ".hpp")
+            : (targetNs + "/" + startupClass + ".hpp");
+        const std::string qualifiedClass = targetNs.empty()
+            ? startupClass
+            : (targetNs + "::" + startupClass);
+
+        std::ostringstream oss;
+        oss << "/**\n"
+            << " * @file main.cpp\n"
+            << " * @brief Application Entry Point\n"
+            << " */\n\n"
+            << "#include \"ui/CppUI.hpp\"\n"
+            << "#include \"" << headerInclude << "\"\n\n"
+            << "int main() {\n";
+        if (startupIsPage) {
+            oss << "    auto page = std::make_shared<" << qualifiedClass << ">();\n"
+                << "    auto form = std::make_shared<cppui::app::PageHostForm>(page);\n"
+                << "    return cppui::app::Application::Run(form);\n";
+        } else {
+            oss << "    auto form = std::make_shared<" << qualifiedClass << ">();\n"
+                << "    return cppui::app::Application::Run(form);\n";
+        }
+        oss << "}\n";
+
+        const auto mainCppPath = root / "src" / "main.cpp";
+        if (!std::filesystem::exists(mainCppPath)) {
+            WriteFileContent(mainCppPath, oss.str());
+            res.generatedFiles.push_back(mainCppPath.string());
+        } else if (options.overwriteBuildFiles) {
+            WriteFileContent(mainCppPath, oss.str());
+            res.updatedFiles.push_back(mainCppPath.string());
+        }
+    }
+
+    res.success = true;
+    return res;
+}
+
+auto ProjectExporter::SaveMultiPageProjectJson(
+    const ProjectDocument& project,
+    const compat::string_view filePath
+) -> bool {
+    const auto res = ProjectSerializer::Serialize(project);
+    if (!res.has_value()) {
+        return false;
+    }
+    return WriteFileContent(std::filesystem::path(std::string(filePath)), *res);
+}
+
+auto ProjectExporter::LoadMultiPageProjectJson(
+    const compat::string_view filePath
+) -> compat::expected<std::unique_ptr<ProjectDocument>, DesignerError> {
+    const auto content = ReadFileContent(std::filesystem::path(std::string(filePath)));
+    if (!content.has_value()) {
+        DesignerError err;
+        err.code = DesignerErrorCode::DeserializationError;
+        err.message = "Failed to open project file: " + std::string(filePath);
+        return compat::unexpected(std::move(err));
+    }
+    return ProjectSerializer::Deserialize(*content);
 }
 
 auto ProjectExporter::SaveProjectJson(

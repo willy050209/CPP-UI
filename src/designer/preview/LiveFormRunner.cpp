@@ -6,6 +6,7 @@
  */
 
 #include "ui/designer/preview/LiveFormRunner.hpp"
+#include "ui/app/PageHostForm.hpp"
 #include "ui/controls/Button.hpp"
 #include "ui/controls/CheckBox.hpp"
 #include "ui/controls/ComboBox.hpp"
@@ -463,13 +464,44 @@ auto LiveFormRunner::CreateWidget(
     return element;
 }
 
+auto LiveFormRunner::CreatePage(
+    const FormDocumentNode& doc,
+    LiveEventCallback eventCallback
+) -> std::shared_ptr<app::Page> {
+    auto page = std::make_shared<app::Page>();
+    const auto& settings = doc.GetSettings();
+    page->SetTitle(settings.title);
+    page->SetPreferredSize(settings.initialSize.width, settings.initialSize.height);
+
+    if (const auto* const rootNode = doc.GetRoot()) {
+        page->SetContent(CreateWidget(*rootNode, std::move(eventCallback)));
+        if (const auto p = rootNode->GetProperty("Background")) {
+            page->SetBackground(ParseColorHelper(*p));
+        }
+        if (const auto p = rootNode->GetProperty("Padding")) {
+            if (p->Is<core::Thickness>()) page->SetPadding(p->Get<core::Thickness>().value());
+        }
+    }
+
+    return page;
+}
+
 auto LiveFormRunner::CreateForm(
     const FormDocumentNode& doc,
     LiveEventCallback eventCallback
 ) -> std::shared_ptr<app::Form> {
+    const auto& settings = doc.GetSettings();
+    if (settings.documentKind == DocumentKind::Page) {
+        auto page = CreatePage(doc, std::move(eventCallback));
+        app::NavigationOptions opts;
+        opts.mode = app::PresentationMode::NewWindow;
+        opts.windowTitle = settings.title;
+        opts.windowSize = settings.initialSize;
+        return std::make_shared<app::PageHostForm>(std::move(page), opts);
+    }
+
     auto form = std::make_shared<app::Form>();
 
-    const auto& settings = doc.GetSettings();
     form->SetTitle(settings.title);
     form->SetFormSize(
         static_cast<std::uint32_t>(settings.initialSize.width),

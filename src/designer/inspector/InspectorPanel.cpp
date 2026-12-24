@@ -510,7 +510,11 @@ auto InspectorPanel::GetInspectedProperties() const -> std::vector<InspectedProp
             p.valueState = MultiValueState::SingleValue;
             p.enumOptions = InheritanceMetadataRegistry::GetEnumOptions(desc.name);
 
-            if (desc.name == "ClassName") {
+            if (desc.name == "DocumentKind") {
+                p.currentValue = PropertyValue(std::string(s.documentKind == DocumentKind::Page ? "Page" : "Form"));
+            } else if (desc.name == "ResultType") {
+                p.currentValue = PropertyValue(s.resultType);
+            } else if (desc.name == "ClassName") {
                 p.currentValue = PropertyValue(s.className);
             } else if (desc.name == "TargetNamespace") {
                 p.currentValue = PropertyValue(s.targetNamespace);
@@ -744,7 +748,17 @@ auto InspectorPanel::ChangeProperty(const compat::string_view propName, const Pr
     if (selectedNodes.empty()) {
         auto s = m_impl->document->GetSettings();
         bool handled = false;
-        if (propName == "ClassName" && newValue.Is<std::string>()) {
+        if (propName == "DocumentKind" && newValue.Is<std::string>()) {
+            const std::string kindStr = newValue.Get<std::string>().value_or("Form");
+            if (kindStr != "Form" && kindStr != "Page") {
+                return false;
+            }
+            s.documentKind = (kindStr == "Page") ? DocumentKind::Page : DocumentKind::Form;
+            handled = true;
+        } else if (propName == "ResultType" && newValue.Is<std::string>()) {
+            s.resultType = newValue.Get<std::string>().value_or("");
+            handled = true;
+        } else if (propName == "ClassName" && newValue.Is<std::string>()) {
             s.className = newValue.Get<std::string>().value();
             handled = true;
         } else if (propName == "TargetNamespace" && newValue.Is<std::string>()) {

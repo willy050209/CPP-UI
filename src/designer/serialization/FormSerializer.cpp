@@ -480,6 +480,12 @@ auto FormSerializer::Serialize(const FormDocumentNode& doc) -> compat::expected<
     // FormSettings / 表單組態
     const auto& s = doc.GetSettings();
     detail::JsonValue::ObjectType settingsObj;
+    if (s.documentKind == DocumentKind::Page) {
+        settingsObj["documentKind"] = detail::JsonValue("Page");
+    }
+    if (!s.resultType.empty()) {
+        settingsObj["resultType"] = detail::JsonValue(s.resultType);
+    }
     settingsObj["className"] = detail::JsonValue(s.className);
     settingsObj["targetNamespace"] = detail::JsonValue(s.targetNamespace);
     settingsObj["title"] = detail::JsonValue(s.title);
@@ -535,6 +541,10 @@ auto FormSerializer::Deserialize(const compat::string_view jsonText) -> compat::
             FormSettings settings;
             if (const auto* const setVal = rootVal.Find("formSettings")) {
                 if (setVal->IsObject()) {
+                    if (const auto* const dk = setVal->Find("documentKind")) {
+                        settings.documentKind = (dk->AsString() == "Page") ? DocumentKind::Page : DocumentKind::Form;
+                    }
+                    if (const auto* const rt = setVal->Find("resultType")) settings.resultType = rt->AsString();
                     if (const auto* const cn = setVal->Find("className")) settings.className = cn->AsString();
                     if (const auto* const ns = setVal->Find("targetNamespace")) settings.targetNamespace = ns->AsString();
                     if (const auto* const tl = setVal->Find("title")) settings.title = tl->AsString();
@@ -557,6 +567,9 @@ auto FormSerializer::Deserialize(const compat::string_view jsonText) -> compat::
             }
 
             auto doc = std::make_unique<FormDocumentNode>(std::move(settings));
+            if (const auto* const idVal = rootVal.Find("documentId"); idVal && idVal->IsString()) {
+                doc->SetDocumentId(idVal->AsString());
+            }
 
             if (const auto* const rVal = rootVal.Find("root")) {
                 if (!rVal->IsNull()) {

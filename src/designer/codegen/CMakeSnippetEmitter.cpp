@@ -93,12 +93,12 @@ struct CMakeSnippetEmitter::Impl {
         return ss.str();
     }
 
-    static auto emitStandaloneCMakeListsInternal(
-        [[maybe_unused]] const FormDocumentNode& document,
+    static auto emitMultiDocumentCMakeListsInternal(
+        const std::vector<std::string>& classNames,
         const CodegenOptions& options
     ) -> std::string {
-        const std::string className = resolveClassName(options);
-        const std::string targetName = resolveProjectName(options, className);
+        const std::string fallbackName = classNames.empty() ? resolveClassName(options) : classNames.front();
+        const std::string targetName = resolveProjectName(options, fallbackName);
         const std::string includePrefix = resolveIncludePrefix(options);
 
         std::ostringstream ss{};
@@ -126,11 +126,13 @@ struct CMakeSnippetEmitter::Impl {
            << "    GIT_SHALLOW TRUE\n"
            << ")\n"
            << "FetchContent_MakeAvailable(cppui)\n\n"
-           << "add_executable(" << targetName << "\n"
-           << "    " << includePrefix << className << ".hpp\n"
-           << "    " << includePrefix << className << ".designer.hpp\n"
-           << "    src/" << className << ".cpp\n"
-           << "    src/main.cpp\n"
+           << "add_executable(" << targetName << "\n";
+        for (const auto& cls : classNames) {
+            ss << "    " << includePrefix << cls << ".hpp\n"
+               << "    " << includePrefix << cls << ".designer.hpp\n"
+               << "    src/" << cls << ".cpp\n";
+        }
+        ss << "    src/main.cpp\n"
            << ")\n\n"
            << "target_include_directories(" << targetName << " PRIVATE\n"
            << "    \"${CMAKE_CURRENT_SOURCE_DIR}/include\"\n";
@@ -149,6 +151,13 @@ struct CMakeSnippetEmitter::Impl {
            << "endif()\n";
 
         return ss.str();
+    }
+
+    static auto emitStandaloneCMakeListsInternal(
+        [[maybe_unused]] const FormDocumentNode& document,
+        const CodegenOptions& options
+    ) -> std::string {
+        return emitMultiDocumentCMakeListsInternal({ resolveClassName(options) }, options);
     }
 };
 
@@ -169,6 +178,13 @@ auto CMakeSnippetEmitter::EmitStandaloneCMakeLists(
     const CodegenOptions& options
 ) const -> std::string {
     return m_impl->emitStandaloneCMakeListsInternal(document, options);
+}
+
+auto CMakeSnippetEmitter::EmitMultiDocumentCMakeLists(
+    const std::vector<std::string>& classNames,
+    const CodegenOptions& options
+) const -> std::string {
+    return m_impl->emitMultiDocumentCMakeListsInternal(classNames, options);
 }
 
 } // namespace codegen

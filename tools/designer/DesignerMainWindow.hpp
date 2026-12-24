@@ -15,6 +15,7 @@
 namespace cppui {
 namespace designer {
 class FormDocumentNode;
+class ProjectDocument;
 
 namespace tool {
 
@@ -46,11 +47,18 @@ public:
     auto operator=(DesignerMainWindow&&) -> DesignerMainWindow& = delete;
 
     /// <summary>
-    /// Returns the active form document AST instance.
-    /// 取得設計器當前表單文件實例。
+    /// Returns the active form/page document AST instance.
+    /// 取得設計器當前作用中之表單/頁面文件實例。
     /// </summary>
     /// <returns>FormDocumentNode reference. / FormDocumentNode 參照。</returns>
     COMPAT_NODISCARD auto GetDocument() noexcept -> FormDocumentNode&;
+
+    /// <summary>
+    /// Returns the multi-window / multi-page ProjectDocument instance.
+    /// 取得設計器多視窗／多頁面專案文件實例。
+    /// </summary>
+    /// <returns>ProjectDocument reference. / ProjectDocument 參照。</returns>
+    COMPAT_NODISCARD auto GetProject() noexcept -> ProjectDocument&;
 
     /// <summary>
     /// Launches live preview execution mode (Live Run).

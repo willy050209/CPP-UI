@@ -16,6 +16,7 @@
 #include "ui/controls/TextBox.hpp"
 #include "ui/designer/preview/CodePreviewWindow.hpp"
 #include "ui/designer/serialization/FormSerializer.hpp"
+#include "ui/designer/serialization/ProjectSerializer.hpp"
 #include "ui/designer/toolbox/ToolboxPanel.hpp"
 #include "ui/dialogs/FolderBrowserDialog.hpp"
 #include "ui/dialogs/MessageBox.hpp"
@@ -33,6 +34,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <ranges>
 #include <sstream>
 #include <string>
@@ -184,13 +186,14 @@ auto AppendHierarchyTailRec(
 } // anonymous namespace
 
 struct DesignerMainWindow::Impl final {
-    FormDocumentNode m_doc{ CreateInitialSettings() };
-    CommandHistoryManager m_history;
+    ProjectDocument m_project{ "MyCppUIApp", "MyApp" };
+    std::map<std::string, std::unique_ptr<CommandHistoryManager>> m_histories;
     std::shared_ptr<surface::DesignSurface> m_surface;
     std::shared_ptr<toolbox::ToolboxPanel> m_toolbox;
     std::shared_ptr<preview::CodePreviewWindow> m_codeWindow;
     std::shared_ptr<inspector::InspectorPanel> m_inspector;
     std::shared_ptr<controls::ListBox> m_hierarchyBox;
+    std::shared_ptr<layout::StackPanel> m_docTabBar;
     std::vector<std::string> m_hierarchyUuids;
     std::string m_hierarchyFilter;
     bool m_isSyncingHierarchy = false;
@@ -205,15 +208,187 @@ struct DesignerMainWindow::Impl final {
     std::shared_ptr<controls::TextBox> m_treeSearch;
 
     std::vector<reactive::ScopedConnection> m_connections;
+    std::vector<reactive::ScopedConnection> m_activeDocConnections;
     float m_fontScale = 1.0f;
 
-    std::string m_saveBtnUuid;
-    std::string m_cancelBtnUuid;
-    std::string m_userInputUuid;
     std::string m_lastExportDir;
 
+    auto GetActiveDoc() noexcept -> FormDocumentNode* {
+        return m_project.GetActiveDocument();
+    }
+
+    auto GetHistoryFor(const std::string& docId) -> CommandHistoryManager* {
+        auto it = m_histories.find(docId);
+        if (it == m_histories.end()) {
+            auto inserted = m_histories.emplace(docId, std::make_unique<CommandHistoryManager>());
+            it = inserted.first;
+        }
+        return it->second.get();
+    }
+
+    auto GetActiveHistory() -> CommandHistoryManager* {
+        auto* const doc = GetActiveDoc();
+        return doc ? GetHistoryFor(doc->GetDocumentId()) : nullptr;
+    }
+
+    auto BindActiveDocumentSignals() -> void {
+        m_activeDocConnections.clear();
+        auto* const doc = GetActiveDoc();
+        if (!doc) return;
+
+        m_activeDocConnections.push_back(
+            doc->NodeAddedSignal().Connect([this](const NodeAddedPayload&) -> void {
+                RebuildHierarchyTree();
+                UpdateStatus();
+            })
+        );
+        m_activeDocConnections.push_back(
+            doc->NodeRemovedSignal().Connect([this](const NodeRemovedPayload&) -> void {
+                RebuildHierarchyTree();
+                UpdateStatus();
+            })
+        );
+        m_activeDocConnections.push_back(
+            doc->NodeMovedSignal().Connect([this](const NodeMovedPayload&) -> void {
+                RebuildHierarchyTree();
+                UpdateStatus();
+            })
+        );
+        m_activeDocConnections.push_back(
+            doc->PropertyChangedSignal().Connect([this](const PropertyChangedPayload& p) -> void {
+                if (p.propertyName == "Name" || p.propertyName == "DisplayName" || p.propertyName == "MemberName") {
+                    RebuildHierarchyTree();
+                }
+                if (m_surface) m_surface->InvalidateVisual();
+                if (m_inspector) m_inspector->InvalidateVisual();
+                UpdateStatus();
+            })
+        );
+        m_activeDocConnections.push_back(
+            doc->SettingsChangedSignal().Connect([this](const FormSettingsChangedPayload&) -> void {
+                RebuildTabBar();
+                RebuildHierarchyTree();
+                if (m_surface) m_surface->InvalidateVisual();
+                if (m_inspector) m_inspector->InvalidateVisual();
+                UpdateStatus();
+            })
+        );
+    }
+
+    auto SwitchToActiveDocument() -> void {
+        auto* const doc = GetActiveDoc();
+        if (!doc) return;
+        auto* const hist = GetHistoryFor(doc->GetDocumentId());
+
+        if (m_surface) {
+            m_surface->SetDocument(doc);
+            m_surface->SetHistoryManager(hist);
+            if (doc->GetRoot()) {
+                m_surface->SetNodeBounds(
+                    doc->GetRoot()->GetUuid(),
+                    core::Rect(0.0f, 0.0f, doc->GetSettings().initialSize.width, doc->GetSettings().initialSize.height)
+                );
+            }
+            m_surface->GetSelectionModel().ClearSelection();
+            m_surface->InvalidateVisual();
+        }
+        if (m_inspector) {
+            m_inspector->SetDocument(doc);
+            m_inspector->SetHistoryManager(hist);
+            m_inspector->InvalidateVisual();
+        }
+        if (m_codeWindow && !m_codeWindow->IsDisposed()) {
+            m_codeWindow->SetDocument(doc);
+            m_codeWindow->RefreshCode();
+        }
+        BindActiveDocumentSignals();
+        RebuildTabBar();
+        RebuildHierarchyTree();
+        UpdateStatus();
+    }
+
+    auto RebuildTabBar() -> void {
+        if (!m_docTabBar) return;
+        m_docTabBar->ClearChildren();
+
+        const std::string activeId(m_project.GetActiveDocumentId());
+        const std::string startupId(m_project.GetStartupDocumentId());
+
+        for (std::size_t i = 0U; i < m_project.GetDocumentCount(); ++i) {
+            const FormDocumentNode* const doc = m_project.GetDocument(i);
+            if (!doc) continue;
+            const std::string docId = doc->GetDocumentId();
+            const bool isActive = (docId == activeId);
+            const bool isStartup = (docId == startupId);
+            const std::string kindTag = (doc->GetSettings().documentKind == DocumentKind::Page) ? "Page" : "Form";
+            const std::string label = doc->GetSettings().className + " [" + kindTag + (isStartup ? " ★]" : "]");
+
+            auto tabBtn = std::make_shared<controls::Button>(label);
+            tabBtn->SetPadding(core::Thickness(10.0f, 4.0f, 10.0f, 4.0f));
+            tabBtn->SetMargin(core::Thickness(2.0f, 0.0f, 2.0f, 0.0f));
+            if (isActive) {
+                tabBtn->SetBackground(core::Color(0, 122, 204));
+                tabBtn->SetForeground(core::Color(255, 255, 255));
+            }
+            tabBtn->OnClick([this, docId]() -> void {
+                if (m_project.SetActiveDocument(docId).has_value()) {
+                    SwitchToActiveDocument();
+                }
+            });
+            m_docTabBar->AddChild(tabBtn);
+        }
+
+        auto addFormBtn = std::make_shared<controls::Button>("+ Form");
+        addFormBtn->SetPadding(core::Thickness(8.0f, 4.0f, 8.0f, 4.0f));
+        addFormBtn->SetMargin(core::Thickness(6.0f, 0.0f, 2.0f, 0.0f));
+        addFormBtn->OnClick([this]() -> void {
+            const auto res = m_project.CreateDocument(DocumentKind::Form);
+            if (res.has_value() && m_project.SetActiveDocument(*res).has_value()) {
+                SwitchToActiveDocument();
+            }
+        });
+        m_docTabBar->AddChild(addFormBtn);
+
+        auto addPageBtn = std::make_shared<controls::Button>("+ Page");
+        addPageBtn->SetPadding(core::Thickness(8.0f, 4.0f, 8.0f, 4.0f));
+        addPageBtn->SetMargin(core::Thickness(2.0f, 0.0f, 2.0f, 0.0f));
+        addPageBtn->OnClick([this]() -> void {
+            const auto res = m_project.CreateDocument(DocumentKind::Page);
+            if (res.has_value() && m_project.SetActiveDocument(*res).has_value()) {
+                SwitchToActiveDocument();
+            }
+        });
+        m_docTabBar->AddChild(addPageBtn);
+
+        auto setStartupBtn = std::make_shared<controls::Button>("★ 設為啟動");
+        setStartupBtn->SetPadding(core::Thickness(8.0f, 4.0f, 8.0f, 4.0f));
+        setStartupBtn->SetMargin(core::Thickness(4.0f, 0.0f, 2.0f, 0.0f));
+        setStartupBtn->OnClick([this]() -> void {
+            (void)m_project.SetStartupDocument(m_project.GetActiveDocumentId());
+            RebuildTabBar();
+            UpdateStatus();
+        });
+        m_docTabBar->AddChild(setStartupBtn);
+
+        auto removeBtn = std::make_shared<controls::Button>("✕ 刪除頁");
+        removeBtn->SetPadding(core::Thickness(8.0f, 4.0f, 8.0f, 4.0f));
+        removeBtn->SetMargin(core::Thickness(2.0f, 0.0f, 2.0f, 0.0f));
+        removeBtn->OnClick([this]() -> void {
+            const std::string curId(m_project.GetActiveDocumentId());
+            const auto rem = m_project.RemoveDocument(curId);
+            if (rem.has_value()) {
+                m_histories.erase(curId);
+                SwitchToActiveDocument();
+            } else if (m_statusLabel) {
+                m_statusLabel->SetText("無法刪除: " + rem.error().message);
+            }
+        });
+        m_docTabBar->AddChild(removeBtn);
+    }
+
     auto RebuildHierarchyTree() -> void {
-        if (!m_hierarchyBox) return;
+        auto* const doc = GetActiveDoc();
+        if (!m_hierarchyBox || !doc) return;
 
         std::string currentSelectedUuid;
         if (m_surface) {
@@ -226,16 +401,17 @@ struct DesignerMainWindow::Impl final {
         m_hierarchyBox->ClearItems();
         m_hierarchyUuids.clear();
 
-        // 0: Form root document (empty UUID denotes FormDocument itself)
-        // 0: Form 根文件節點（空 UUID 代表 FormDocument 本身）
-        const std::string formTitle = "▾ 📄 " + m_doc.GetSettings().className + " (Form)";
+        // 0: Active document root (empty UUID denotes Form/Page settings)
+        // 0: 作用中根文件節點（空 UUID 代表 Form/Page 組態本身）
+        const std::string kindLabel = (doc->GetSettings().documentKind == DocumentKind::Page) ? "Page" : "Form";
+        const std::string formTitle = "▾ 📄 " + doc->GetSettings().className + " (" + kindLabel + ")";
         m_hierarchyBox->AddItem(formTitle);
         m_hierarchyUuids.push_back("");
 
-        if (m_doc.GetRoot()) {
+        if (doc->GetRoot()) {
             const std::string lowerFilter = m_hierarchyFilter.empty() ? std::string() : ToLowerString(m_hierarchyFilter);
             std::vector<HierarchyWorkItem> worklist;
-            worklist.push_back({ m_doc.GetRoot(), 1 });
+            worklist.push_back({ doc->GetRoot(), 1 });
             AppendHierarchyTailRec(worklist, lowerFilter, *m_hierarchyBox, m_hierarchyUuids);
         }
 
@@ -256,19 +432,24 @@ struct DesignerMainWindow::Impl final {
     }
 
     auto UpdateStatus() -> void {
-        if (!m_statusLabel || !m_surface) return;
+        auto* const doc = GetActiveDoc();
+        auto* const hist = GetActiveHistory();
+        if (!m_statusLabel || !m_surface || !doc) return;
+        const std::size_t undoCount = hist ? hist->GetUndoCount() : 0U;
+        const std::string kindLabel = (doc->GetSettings().documentKind == DocumentKind::Page) ? "Page" : "Form";
         const auto sel = m_surface->GetSelectionModel().GetPrimarySelection();
         if (!sel.has_value() || sel.value().empty()) {
             m_statusLabel->SetText(
-                "狀態: 就緒 | 當前選取: " + m_doc.GetSettings().className +
-                " (FormDocument) | 尺寸: " +
-                std::to_string(static_cast<std::int32_t>(m_doc.GetSettings().initialSize.width)) + " x " +
-                std::to_string(static_cast<std::int32_t>(m_doc.GetSettings().initialSize.height)) +
-                " | 歷史: " + std::to_string(m_history.GetUndoCount()) + " 步"
+                "狀態: 就緒 | 當前文件: " + doc->GetSettings().className +
+                " (" + kindLabel + ") | 尺寸: " +
+                std::to_string(static_cast<std::int32_t>(doc->GetSettings().initialSize.width)) + " x " +
+                std::to_string(static_cast<std::int32_t>(doc->GetSettings().initialSize.height)) +
+                " | 文件數: " + std::to_string(m_project.GetDocumentCount()) +
+                " | 歷史: " + std::to_string(undoCount) + " 步"
             );
         } else {
             const std::string& uuid = sel.value();
-            const auto* const node = m_doc.FindByUuid(uuid);
+            const auto* const node = doc->FindByUuid(uuid);
             const auto bounds = m_surface->GetNodeBounds(uuid);
             std::string name = uuid;
             if (node) {
@@ -287,25 +468,24 @@ struct DesignerMainWindow::Impl final {
             m_statusLabel->SetText(
                 "狀態: 就緒 | 當前選取: " + name + " (" + typeName + ")" +
                 boundsStr + " | 導引線: 啟用 | 歷史: " +
-                std::to_string(m_history.GetUndoCount()) + " 步"
+                std::to_string(undoCount) + " 步"
             );
         }
     }
 
     auto BuildDefaultAst() -> void {
+        auto initialDoc = std::make_unique<FormDocumentNode>(CreateInitialSettings());
         auto rootGrid = std::make_unique<WidgetNode>(NodeType::Canvas, "mainCanvas");
         rootGrid->SetProperty("Background", PropertyValue(core::Color(28, 30, 36)));
         rootGrid->SetProperty("Padding", PropertyValue(core::Thickness(16.0f)));
-
         const std::string rootUuid = rootGrid->GetUuid();
-        m_doc.SetRoot(std::move(rootGrid));
+        initialDoc->SetRoot(std::move(rootGrid));
 
-        // Cache root bounds for surface rendering and hit testing
-        // 佈局座標快取映射（提供畫布渲染與選取）
-        m_surface->SetNodeBounds(rootUuid, core::Rect(0.0f, 0.0f, 800.0f, 600.0f));
-
-        // Clear initial selection so inspector defaults to FormDocument
-        // 初始狀態為空表單，清除所有選取（檢查器預設聚焦表單本身）
+        const auto addRes = m_project.AddDocument(std::move(initialDoc));
+        if (addRes.has_value()) {
+            (void)GetHistoryFor(*addRes);
+            m_surface->SetNodeBounds(rootUuid, core::Rect(0.0f, 0.0f, 800.0f, 600.0f));
+        }
         m_surface->GetSelectionModel().ClearSelection();
     }
 };
@@ -318,13 +498,13 @@ DesignerMainWindow::DesignerMainWindow()
 
     // Instantiate surface and inspector with Stretch alignment
     // 實例化畫布與檢查器（使用 Stretch 自適應展開）
-    m_impl->m_surface = std::make_shared<surface::DesignSurface>(&m_impl->m_doc, &m_impl->m_history);
+    m_impl->m_surface = std::make_shared<surface::DesignSurface>(nullptr, nullptr);
     m_impl->m_surface->SetHorizontalAlignment(layout::HorizontalAlignment::Stretch);
     m_impl->m_surface->SetVerticalAlignment(layout::VerticalAlignment::Stretch);
 
     m_impl->m_inspector = std::make_shared<inspector::InspectorPanel>(
-        &m_impl->m_doc,
-        &m_impl->m_history,
+        nullptr,
+        nullptr,
         &m_impl->m_surface->GetSelectionModel()
     );
     m_impl->m_inspector->SetHorizontalAlignment(layout::HorizontalAlignment::Stretch);
@@ -371,55 +551,10 @@ DesignerMainWindow::DesignerMainWindow()
         }
     });
 
-    // Build initial AST / 建立 AST 拓撲
+    // Build initial project AST / 建立初始多頁面專案 AST
     m_impl->BuildDefaultAst();
+    m_impl->SwitchToActiveDocument();
 
-    // Subscribe to reactive AST signals to keep hierarchy tree and status bar in sync
-    // 訂閱 AST 反應式信號通道（動態維護階層樹與狀態列）
-    m_impl->m_connections.push_back(
-        m_impl->m_doc.NodeAddedSignal().Connect([this](const NodeAddedPayload&) -> void {
-            m_impl->RebuildHierarchyTree();
-            m_impl->UpdateStatus();
-        })
-    );
-    m_impl->m_connections.push_back(
-        m_impl->m_doc.NodeRemovedSignal().Connect([this](const NodeRemovedPayload&) -> void {
-            m_impl->RebuildHierarchyTree();
-            m_impl->UpdateStatus();
-        })
-    );
-    m_impl->m_connections.push_back(
-        m_impl->m_doc.NodeMovedSignal().Connect([this](const NodeMovedPayload&) -> void {
-            m_impl->RebuildHierarchyTree();
-            m_impl->UpdateStatus();
-        })
-    );
-    m_impl->m_connections.push_back(
-        m_impl->m_doc.PropertyChangedSignal().Connect([this](const PropertyChangedPayload& p) -> void {
-            if (p.propertyName == "Name" || p.propertyName == "DisplayName" || p.propertyName == "MemberName") {
-                m_impl->RebuildHierarchyTree();
-            }
-            if (m_impl->m_surface) {
-                m_impl->m_surface->InvalidateVisual();
-            }
-            if (m_impl->m_inspector) {
-                m_impl->m_inspector->InvalidateVisual();
-            }
-            m_impl->UpdateStatus();
-        })
-    );
-    m_impl->m_connections.push_back(
-        m_impl->m_doc.SettingsChangedSignal().Connect([this](const FormSettingsChangedPayload&) -> void {
-            m_impl->RebuildHierarchyTree();
-            if (m_impl->m_surface) {
-                m_impl->m_surface->InvalidateVisual();
-            }
-            if (m_impl->m_inspector) {
-                m_impl->m_inspector->InvalidateVisual();
-            }
-            m_impl->UpdateStatus();
-        })
-    );
     m_impl->m_connections.push_back(
         m_impl->m_inspector->EventChangedSignal().Connect([this](const inspector::EventChangePayload&) -> void {
             m_impl->UpdateStatus();
@@ -568,31 +703,18 @@ DesignerMainWindow::DesignerMainWindow()
                 buffer << ifs.rdbuf();
                 const std::string content = buffer.str();
                 ifs.close();
-                auto docRes = FormSerializer::Deserialize(content);
-                if (docRes.has_value()) {
-                    auto newDoc = std::move(docRes.value());
-                    m_impl->m_doc.SetSettings(newDoc->GetSettings());
-                    m_impl->m_doc.SetRoot(newDoc->TakeRoot());
-                    m_impl->m_history.Clear();
-
-                    if (m_impl->m_doc.GetRoot()) {
-                        m_impl->m_surface->SetNodeBounds(
-                            m_impl->m_doc.GetRoot()->GetUuid(),
-                            core::Rect(0.0f, 0.0f, m_impl->m_doc.GetSettings().initialSize.width, m_impl->m_doc.GetSettings().initialSize.height)
-                        );
-                    }
-
-                    m_impl->RebuildHierarchyTree();
-                    m_impl->m_surface->GetSelectionModel().ClearSelection();
-                    m_impl->m_surface->InvalidateVisual();
-                    m_impl->m_inspector->InvalidateVisual();
+                auto projRes = ProjectSerializer::Deserialize(content);
+                if (projRes.has_value()) {
+                    m_impl->m_project = std::move(*projRes.value());
+                    m_impl->m_histories.clear();
+                    m_impl->SwitchToActiveDocument();
                     InvalidateVisual();
                     if (m_impl->m_statusLabel) {
-                        m_impl->m_statusLabel->SetText("已成功載入表單: " + path);
+                        m_impl->m_statusLabel->SetText("已成功載入專案: " + path + " (" + std::to_string(m_impl->m_project.GetDocumentCount()) + " 頁)");
                     }
                 } else {
                     if (m_impl->m_statusLabel) {
-                        m_impl->m_statusLabel->SetText("載入反序列化失敗: " + docRes.error().message);
+                        m_impl->m_statusLabel->SetText("載入反序列化失敗: " + projRes.error().message);
                     }
                 }
             } else {
@@ -611,18 +733,18 @@ DesignerMainWindow::DesignerMainWindow()
         dlg.SetTitle("儲存表單 AST 模型");
         dlg.SetFilter("Form JSON (*.form.json;*.json)|*.form.json;*.json|All Files (*.*)|*.*");
         dlg.SetDefaultExt("form.json");
-        const std::string defName = m_impl->m_doc.GetSettings().className + ".form.json";
+        const std::string defName = std::string(m_impl->m_project.GetProjectName()) + ".cppui.json";
         dlg.SetFileName(defName);
         if (dlg.ShowDialog() == app::DialogResult::OK) {
             const std::string path(dlg.GetFileName());
-            const auto jsonRes = FormSerializer::Serialize(m_impl->m_doc);
+            const auto jsonRes = ProjectSerializer::Serialize(m_impl->m_project);
             if (jsonRes.has_value()) {
                 std::ofstream ofs(path, std::ios::out | std::ios::trunc);
                 if (ofs.is_open()) {
                     ofs << jsonRes.value();
                     ofs.close();
                     if (m_impl->m_statusLabel) {
-                        m_impl->m_statusLabel->SetText("表單已成功儲存至: " + path);
+                        m_impl->m_statusLabel->SetText("專案已成功儲存至: " + path);
                     }
                 } else {
                     if (m_impl->m_statusLabel) {
@@ -740,22 +862,31 @@ DesignerMainWindow::DesignerMainWindow()
     leftSidebar->AddChild(m_impl->m_treeSearch);
     leftSidebar->AddChild(m_impl->m_hierarchyBox);
 
-    // 3. Center Main Workspace (Design Surface) / 中央主工作區（純畫布表面）
+    // 3. Center Main Workspace (Document Tabs + Design Surface) / 中央主工作區（多頁面分頁列 + 畫布表面）
     m_impl->m_surfaceHeader = std::make_shared<controls::TextBlock>("🎨 設計畫布表面 (Design Surface)");
     m_impl->m_surfaceHeader->SetFontSize(14.5f);
     m_impl->m_surfaceHeader->SetFontWeight(text::FontWeight::Bold);
     m_impl->m_surfaceHeader->SetMargin(core::Thickness(4.0f, 6.0f, 4.0f, 4.0f));
 
+    m_impl->m_docTabBar = std::make_shared<layout::StackPanel>();
+    m_impl->m_docTabBar->SetOrientation(layout::Orientation::Horizontal);
+    m_impl->m_docTabBar->SetSpacing(2.0f);
+    m_impl->m_docTabBar->SetMargin(core::Thickness(2.0f, 0.0f, 2.0f, 2.0f));
+    m_impl->RebuildTabBar();
+
     auto centerArea = std::make_shared<layout::Grid>();
     centerArea->SetHorizontalAlignment(layout::HorizontalAlignment::Stretch);
     centerArea->SetVerticalAlignment(layout::VerticalAlignment::Stretch);
     centerArea->AddRow(layout::RowDefinition(layout::GridLength::Pixel(26.0f)));
+    centerArea->AddRow(layout::RowDefinition(layout::GridLength::Pixel(34.0f)));
     centerArea->AddRow(layout::RowDefinition(layout::GridLength::Star(1.0f)));
 
     layout::Grid::SetRow(*m_impl->m_surfaceHeader, 0);
-    layout::Grid::SetRow(*m_impl->m_surface, 1);
+    layout::Grid::SetRow(*m_impl->m_docTabBar, 1);
+    layout::Grid::SetRow(*m_impl->m_surface, 2);
 
     centerArea->AddChild(m_impl->m_surfaceHeader);
+    centerArea->AddChild(m_impl->m_docTabBar);
     centerArea->AddChild(m_impl->m_surface);
 
     // 4. Right Sidebar (Property & Event Inspector) / 右側欄（屬性與事件檢查器）
@@ -825,26 +956,36 @@ DesignerMainWindow::DesignerMainWindow()
 DesignerMainWindow::~DesignerMainWindow() = default;
 
 auto DesignerMainWindow::GetDocument() noexcept -> FormDocumentNode& {
-    return m_impl->m_doc;
+    return *m_impl->GetActiveDoc();
+}
+
+auto DesignerMainWindow::GetProject() noexcept -> ProjectDocument& {
+    return m_impl->m_project;
 }
 
 auto DesignerMainWindow::TriggerLiveRun() -> void {
-    const auto liveForm = preview::LiveFormRunner::CreateForm(m_impl->m_doc);
+    auto* const activeDoc = m_impl->GetActiveDoc();
+    if (!activeDoc) return;
+    const auto liveForm = preview::LiveFormRunner::CreateForm(*activeDoc);
     if (liveForm) {
-        liveForm->SetTitle("【試運行 (Live Run)】" + m_impl->m_doc.GetSettings().className);
+        liveForm->SetTitle("【試運行 (Live Run)】" + activeDoc->GetSettings().className);
         liveForm->Show();
     }
 }
 
 auto DesignerMainWindow::TriggerCodePreview() -> void {
+    auto* const activeDoc = m_impl->GetActiveDoc();
+    if (!activeDoc) return;
     if (!m_impl->m_codeWindow || m_impl->m_codeWindow->IsDisposed()) {
         m_impl->m_codeWindow = std::make_shared<preview::CodePreviewWindow>(
-            &m_impl->m_doc,
+            activeDoc,
             &m_impl->m_surface->GetSelectionModel()
         );
         m_impl->m_codeWindow->OnClosed([this](app::Form&, const app::FormClosedEventArgs&) -> void {
             m_impl->m_codeWindow = nullptr;
         });
+    } else {
+        m_impl->m_codeWindow->SetDocument(activeDoc);
     }
     m_impl->m_codeWindow->RefreshCode();
     m_impl->m_codeWindow->Show();
@@ -888,20 +1029,21 @@ auto DesignerMainWindow::TriggerExportProject() -> void {
     const std::filesystem::path dirPath(chosenDir);
     std::string derivedProject = dirPath.filename().string();
     if (derivedProject.empty()) {
-        derivedProject = m_impl->m_doc.GetSettings().className;
+        derivedProject = std::string(m_impl->m_project.GetProjectName());
     }
     if (derivedProject.empty()) {
         derivedProject = "CppUIApp";
     }
 
+    auto* const startupDoc = m_impl->m_project.GetStartupDocument();
     exporter::ProjectExportOptions opts;
     opts.outputDirectory = chosenDir;
     opts.projectName = derivedProject;
-    opts.formClassName = m_impl->m_doc.GetSettings().className;
-    opts.targetNamespace = m_impl->m_doc.GetSettings().targetNamespace;
+    opts.formClassName = startupDoc ? startupDoc->GetSettings().className : "MainForm";
+    opts.targetNamespace = startupDoc ? startupDoc->GetSettings().targetNamespace : std::string(m_impl->m_project.GetDefaultNamespace());
     opts.incrementalUserCode = true;
 
-    const auto result = exporter::ProjectExporter::ExportProject(m_impl->m_doc, opts);
+    const auto result = exporter::ProjectExporter::ExportMultiPageProject(m_impl->m_project, opts);
     if (result.success) {
         if (m_impl->m_statusLabel) {
             m_impl->m_statusLabel->SetText("專案匯出成功！目標路徑: " + opts.outputDirectory);

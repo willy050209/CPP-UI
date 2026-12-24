@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 #include "compat/Compat.hpp"
 #include "compat/PropagateConst.hpp"
 #include "ui/core/Exports.hpp"
@@ -56,6 +57,18 @@ public:
     /// <returns>Complete CMakeLists.txt content string. / 完整 CMakeLists.txt 內容字串。</returns>
     COMPAT_NODISCARD auto EmitStandaloneCMakeLists(
         const FormDocumentNode& document,
+        const CodegenOptions& options = CodegenOptions{}
+    ) const -> std::string;
+
+    /// <summary>
+    /// Emits a complete standalone CMakeLists.txt referencing multiple Form/Page classes.
+    /// 發射包含多份 Form/Page 類別原始碼之獨立 CMakeLists.txt。
+    /// </summary>
+    /// <param name="classNames">Ordered list of class names to include in the executable. / 類別名稱清單。</param>
+    /// <param name="options">Project-level codegen options. / 專案級代碼生成選項。</param>
+    /// <returns>Complete CMakeLists.txt content string. / 完整 CMakeLists.txt 內容字串。</returns>
+    COMPAT_NODISCARD auto EmitMultiDocumentCMakeLists(
+        const std::vector<std::string>& classNames,
         const CodegenOptions& options = CodegenOptions{}
     ) const -> std::string;
 
