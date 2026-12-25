@@ -64,13 +64,193 @@ auto WideToUtf8(const wchar_t* const wide) -> std::string {
     return result;
 }
 
+auto DefaultWin32CreateFileW(
+    const wchar_t* const path,
+    const std::uint32_t desiredAccess,
+    const std::uint32_t shareMode,
+    void* const secAttr,
+    const std::uint32_t creationDisposition,
+    const std::uint32_t flagsAndAttrs,
+    void* const templateFile
+) -> void* {
+    return static_cast<void*>(::CreateFileW(
+        path,
+        static_cast<DWORD>(desiredAccess),
+        static_cast<DWORD>(shareMode),
+        static_cast<LPSECURITY_ATTRIBUTES>(secAttr),
+        static_cast<DWORD>(creationDisposition),
+        static_cast<DWORD>(flagsAndAttrs),
+        static_cast<HANDLE>(templateFile)
+    ));
+}
+
+auto DefaultWin32CloseHandle(void* const h) -> std::int32_t {
+    return static_cast<std::int32_t>(::CloseHandle(static_cast<HANDLE>(h)));
+}
+
+auto DefaultWin32GetCommState(void* const h, void* const dcb) -> std::int32_t {
+    return static_cast<std::int32_t>(::GetCommState(static_cast<HANDLE>(h), static_cast<LPDCB>(dcb)));
+}
+
+auto DefaultWin32SetCommState(void* const h, void* const dcb) -> std::int32_t {
+    return static_cast<std::int32_t>(::SetCommState(static_cast<HANDLE>(h), static_cast<LPDCB>(dcb)));
+}
+
+auto DefaultWin32SetCommTimeouts(void* const h, void* const to) -> std::int32_t {
+    return static_cast<std::int32_t>(::SetCommTimeouts(static_cast<HANDLE>(h), static_cast<LPCOMMTIMEOUTS>(to)));
+}
+
+auto DefaultWin32WriteFile(
+    void* const h,
+    const void* const buf,
+    const std::uint32_t bytesToWrite,
+    std::uint32_t* const bytesWritten,
+    void* const overlapped
+) -> std::int32_t {
+    DWORD written = 0U;
+    const BOOL ok = ::WriteFile(
+        static_cast<HANDLE>(h),
+        buf,
+        static_cast<DWORD>(bytesToWrite),
+        &written,
+        static_cast<LPOVERLAPPED>(overlapped)
+    );
+    *bytesWritten = static_cast<std::uint32_t>(written);
+    return static_cast<std::int32_t>(ok);
+}
+
+auto DefaultWin32ReadFile(
+    void* const h,
+    void* const buf,
+    const std::uint32_t bytesToRead,
+    std::uint32_t* const bytesRead,
+    void* const overlapped
+) -> std::int32_t {
+    DWORD read = 0U;
+    const BOOL ok = ::ReadFile(
+        static_cast<HANDLE>(h),
+        buf,
+        static_cast<DWORD>(bytesToRead),
+        &read,
+        static_cast<LPOVERLAPPED>(overlapped)
+    );
+    *bytesRead = static_cast<std::uint32_t>(read);
+    return static_cast<std::int32_t>(ok);
+}
+
+auto DefaultWin32FlushFileBuffers(void* const h) -> std::int32_t {
+    return static_cast<std::int32_t>(::FlushFileBuffers(static_cast<HANDLE>(h)));
+}
+
+auto DefaultWin32PurgeComm(void* const h, const std::uint32_t flags) -> std::int32_t {
+    return static_cast<std::int32_t>(::PurgeComm(static_cast<HANDLE>(h), static_cast<DWORD>(flags)));
+}
+
+auto DefaultWin32EscapeCommFunction(void* const h, const std::uint32_t func) -> std::int32_t {
+    return static_cast<std::int32_t>(::EscapeCommFunction(static_cast<HANDLE>(h), static_cast<DWORD>(func)));
+}
+
+auto DefaultWin32RegOpenKeyExW(
+    void* const hKey,
+    const wchar_t* const subKey,
+    const std::uint32_t options,
+    const std::uint32_t samDesired,
+    void** const outKey
+) -> std::int32_t {
+    HKEY opened = nullptr;
+    const LONG rc = ::RegOpenKeyExW(
+        static_cast<HKEY>(hKey),
+        subKey,
+        static_cast<DWORD>(options),
+        static_cast<REGSAM>(samDesired),
+        &opened
+    );
+    *outKey = static_cast<void*>(opened);
+    return static_cast<std::int32_t>(rc);
+}
+
+auto DefaultWin32RegEnumValueW(
+    void* const hKey,
+    const std::uint32_t index,
+    wchar_t* const valueName,
+    std::uint32_t* const valueLen,
+    std::uint32_t* const reserved,
+    std::uint32_t* const type,
+    std::uint8_t* const data,
+    std::uint32_t* const dataLen
+) -> std::int32_t {
+    return static_cast<std::int32_t>(::RegEnumValueW(
+        static_cast<HKEY>(hKey),
+        static_cast<DWORD>(index),
+        valueName,
+        reinterpret_cast<LPDWORD>(valueLen),
+        reinterpret_cast<LPDWORD>(reserved),
+        reinterpret_cast<LPDWORD>(type),
+        static_cast<LPBYTE>(data),
+        reinterpret_cast<LPDWORD>(dataLen)
+    ));
+}
+
+auto DefaultWin32RegCloseKey(void* const hKey) -> std::int32_t {
+    return static_cast<std::int32_t>(::RegCloseKey(static_cast<HKEY>(hKey)));
+}
+
+auto DefaultWin32GetLastError() -> std::uint32_t {
+    return static_cast<std::uint32_t>(::GetLastError());
+}
+
 /// <summary>
-/// Maps a Win32 error code into an IoErrorCode category.
-/// 將 Win32 錯誤碼對應至 IoErrorCode 分類。
+/// Applies Win32 COMMTIMEOUTS for read and write operations.
+/// 套用 Win32 序列埠讀寫逾時設定。
 /// </summary>
-/// <param name="winErr">Raw GetLastError() value. / 原始 Win32 錯誤碼。</param>
-/// <returns>Structured IoErrorCode. / 結構化錯誤碼。</returns>
-auto MapWin32SerialError(const DWORD winErr) noexcept -> IoErrorCode {
+/// <param name="ops">Win32 dispatch table. / Win32 分派表。</param>
+/// <param name="handle">Valid Win32 COM handle. / 有效 COM 控制代碼。</param>
+/// <param name="readTimeoutMs">Read timeout in ms. / 讀取逾時毫秒數。</param>
+/// <param name="writeTimeoutMs">Write timeout in ms. / 寫入逾時毫秒數。</param>
+/// <returns>True on success. / 成功回傳 true。</returns>
+auto ApplyTimeouts(
+    const Win32SerialOps& ops,
+    void* const handle,
+    const std::uint32_t readTimeoutMs,
+    const std::uint32_t writeTimeoutMs
+) -> bool {
+    COMMTIMEOUTS timeouts{};
+    timeouts.ReadIntervalTimeout = (readTimeoutMs == 0U) ? MAXDWORD : 20U;
+    timeouts.ReadTotalTimeoutMultiplier = 0U;
+    timeouts.ReadTotalTimeoutConstant = readTimeoutMs;
+    timeouts.WriteTotalTimeoutMultiplier = 0U;
+    timeouts.WriteTotalTimeoutConstant = writeTimeoutMs;
+    return ops.setCommTimeoutsFn(handle, &timeouts) != 0;
+}
+
+} // namespace
+
+auto Win32SerialOps::Default() noexcept -> Win32SerialOps {
+    Win32SerialOps ops;
+    ops.createFileFn = &DefaultWin32CreateFileW;
+    ops.closeHandleFn = &DefaultWin32CloseHandle;
+    ops.getCommStateFn = &DefaultWin32GetCommState;
+    ops.setCommStateFn = &DefaultWin32SetCommState;
+    ops.setCommTimeoutsFn = &DefaultWin32SetCommTimeouts;
+    ops.writeFileFn = &DefaultWin32WriteFile;
+    ops.readFileFn = &DefaultWin32ReadFile;
+    ops.flushFileBuffersFn = &DefaultWin32FlushFileBuffers;
+    ops.purgeCommFn = &DefaultWin32PurgeComm;
+    ops.escapeCommFunctionFn = &DefaultWin32EscapeCommFunction;
+    ops.regOpenKeyExFn = &DefaultWin32RegOpenKeyExW;
+    ops.regEnumValueFn = &DefaultWin32RegEnumValueW;
+    ops.regCloseKeyFn = &DefaultWin32RegCloseKey;
+    ops.getLastErrorFn = &DefaultWin32GetLastError;
+    return ops;
+}
+
+SerialTransportWin32::SerialTransportWin32()
+    : m_ops(Win32SerialOps::Default()) {}
+
+SerialTransportWin32::SerialTransportWin32(const Win32SerialOps ops)
+    : m_ops(ops) {}
+
+auto SerialTransportWin32::MapWin32SerialError(const std::uint32_t winErr) noexcept -> IoErrorCode {
     switch (winErr) {
         case ERROR_FILE_NOT_FOUND:
         case ERROR_PATH_NOT_FOUND:
@@ -93,26 +273,6 @@ auto MapWin32SerialError(const DWORD winErr) noexcept -> IoErrorCode {
     }
 }
 
-/// <summary>
-/// Applies Win32 COMMTIMEOUTS for read and write operations.
-/// 套用 Win32 序列埠讀寫逾時設定。
-/// </summary>
-/// <param name="handle">Valid Win32 COM handle. / 有效 COM 控制代碼。</param>
-/// <param name="readTimeoutMs">Read timeout in ms. / 讀取逾時毫秒數。</param>
-/// <param name="writeTimeoutMs">Write timeout in ms. / 寫入逾時毫秒數。</param>
-/// <returns>True on success. / 成功回傳 true。</returns>
-auto ApplyTimeouts(const HANDLE handle, const std::uint32_t readTimeoutMs, const std::uint32_t writeTimeoutMs) -> bool {
-    COMMTIMEOUTS timeouts{};
-    timeouts.ReadIntervalTimeout = (readTimeoutMs == 0U) ? MAXDWORD : 20U;
-    timeouts.ReadTotalTimeoutMultiplier = 0U;
-    timeouts.ReadTotalTimeoutConstant = readTimeoutMs;
-    timeouts.WriteTotalTimeoutMultiplier = 0U;
-    timeouts.WriteTotalTimeoutConstant = writeTimeoutMs;
-    return ::SetCommTimeouts(handle, &timeouts) != FALSE;
-}
-
-} // namespace
-
 SerialTransportWin32::~SerialTransportWin32() {
     Close();
 }
@@ -125,7 +285,7 @@ auto SerialTransportWin32::Open(const SerialConfig& config) -> compat::expected<
 
     const std::string normalized = IoUtilities::NormalizeWindowsComPort(config.portName);
     const std::wstring widePath = Utf8ToWide(normalized);
-    const HANDLE handle = ::CreateFileW(
+    void* const handle = m_ops.createFileFn(
         widePath.c_str(),
         GENERIC_READ | GENERIC_WRITE,
         0U,
@@ -134,8 +294,8 @@ auto SerialTransportWin32::Open(const SerialConfig& config) -> compat::expected<
         FILE_ATTRIBUTE_NORMAL,
         nullptr
     );
-    if (handle == INVALID_HANDLE_VALUE) {
-        const DWORD err = ::GetLastError();
+    if (handle == static_cast<void*>(INVALID_HANDLE_VALUE)) {
+        const std::uint32_t err = m_ops.getLastErrorFn();
         return compat::unexpected(IoError::Make(
             MapWin32SerialError(err),
             "Failed to open serial port: " + config.portName,
@@ -145,9 +305,9 @@ auto SerialTransportWin32::Open(const SerialConfig& config) -> compat::expected<
 
     DCB dcb{};
     dcb.DCBlength = sizeof(DCB);
-    if (::GetCommState(handle, &dcb) == FALSE) {
-        const DWORD err = ::GetLastError();
-        ::CloseHandle(handle);
+    if (m_ops.getCommStateFn(handle, &dcb) == 0) {
+        const std::uint32_t err = m_ops.getLastErrorFn();
+        (void)m_ops.closeHandleFn(handle);
         return compat::unexpected(IoError::Make(
             MapWin32SerialError(err),
             "Failed to query serial port state.",
@@ -182,9 +342,9 @@ auto SerialTransportWin32::Open(const SerialConfig& config) -> compat::expected<
     dcb.fInX = (config.flowControl == SerialFlowControl::SoftwareXonXoff) ? TRUE : FALSE;
     dcb.fDtrControl = config.dtrEnable ? DTR_CONTROL_ENABLE : DTR_CONTROL_DISABLE;
 
-    if (::SetCommState(handle, &dcb) == FALSE) {
-        const DWORD err = ::GetLastError();
-        ::CloseHandle(handle);
+    if (m_ops.setCommStateFn(handle, &dcb) == 0) {
+        const std::uint32_t err = m_ops.getLastErrorFn();
+        (void)m_ops.closeHandleFn(handle);
         return compat::unexpected(IoError::Make(
             MapWin32SerialError(err),
             "Failed to apply serial port DCB configuration.",
@@ -192,10 +352,10 @@ auto SerialTransportWin32::Open(const SerialConfig& config) -> compat::expected<
         ));
     }
 
-    (void)ApplyTimeouts(handle, config.readTimeoutMs, config.writeTimeoutMs);
+    (void)ApplyTimeouts(m_ops, handle, config.readTimeoutMs, config.writeTimeoutMs);
     m_lastReadTimeoutMs = config.readTimeoutMs;
     m_lastWriteTimeoutMs = config.writeTimeoutMs;
-    m_handle = static_cast<void*>(handle);
+    m_handle = handle;
     m_isOpen.store(true, std::memory_order_release);
     return {};
 }
@@ -203,7 +363,7 @@ auto SerialTransportWin32::Open(const SerialConfig& config) -> compat::expected<
 auto SerialTransportWin32::Close() noexcept -> void {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_handle != nullptr) {
-        ::CloseHandle(static_cast<HANDLE>(m_handle));
+        (void)m_ops.closeHandleFn(m_handle);
         m_handle = nullptr;
     }
     m_isOpen.store(false, std::memory_order_release);
@@ -221,14 +381,13 @@ auto SerialTransportWin32::Write(
     if (m_handle == nullptr) {
         return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Serial port is not open."));
     }
-    const HANDLE handle = static_cast<HANDLE>(m_handle);
     if (timeoutMs != m_lastWriteTimeoutMs) {
-        (void)ApplyTimeouts(handle, m_lastReadTimeoutMs, timeoutMs);
+        (void)ApplyTimeouts(m_ops, m_handle, m_lastReadTimeoutMs, timeoutMs);
         m_lastWriteTimeoutMs = timeoutMs;
     }
-    DWORD bytesWritten = 0U;
-    if (::WriteFile(handle, data.data(), static_cast<DWORD>(data.size()), &bytesWritten, nullptr) == FALSE) {
-        const DWORD err = ::GetLastError();
+    std::uint32_t bytesWritten = 0U;
+    if (m_ops.writeFileFn(m_handle, data.data(), static_cast<std::uint32_t>(data.size()), &bytesWritten, nullptr) == 0) {
+        const std::uint32_t err = m_ops.getLastErrorFn();
         return compat::unexpected(IoError::Make(
             MapWin32SerialError(err),
             "Serial WriteFile failed.",
@@ -246,14 +405,13 @@ auto SerialTransportWin32::Read(
     if (m_handle == nullptr) {
         return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Serial port is not open."));
     }
-    const HANDLE handle = static_cast<HANDLE>(m_handle);
     if (timeoutMs != m_lastReadTimeoutMs) {
-        (void)ApplyTimeouts(handle, timeoutMs, m_lastWriteTimeoutMs);
+        (void)ApplyTimeouts(m_ops, m_handle, timeoutMs, m_lastWriteTimeoutMs);
         m_lastReadTimeoutMs = timeoutMs;
     }
-    DWORD bytesRead = 0U;
-    if (::ReadFile(handle, buffer.data(), static_cast<DWORD>(buffer.size()), &bytesRead, nullptr) == FALSE) {
-        const DWORD err = ::GetLastError();
+    std::uint32_t bytesRead = 0U;
+    if (m_ops.readFileFn(m_handle, buffer.data(), static_cast<std::uint32_t>(buffer.size()), &bytesRead, nullptr) == 0) {
+        const std::uint32_t err = m_ops.getLastErrorFn();
         return compat::unexpected(IoError::Make(
             MapWin32SerialError(err),
             "Serial ReadFile failed.",
@@ -271,8 +429,8 @@ auto SerialTransportWin32::Flush() -> compat::expected<void, IoError> {
     if (m_handle == nullptr) {
         return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Serial port is not open."));
     }
-    if (::FlushFileBuffers(static_cast<HANDLE>(m_handle)) == FALSE) {
-        const DWORD err = ::GetLastError();
+    if (m_ops.flushFileBuffersFn(m_handle) == 0) {
+        const std::uint32_t err = m_ops.getLastErrorFn();
         return compat::unexpected(IoError::Make(MapWin32SerialError(err), "FlushFileBuffers failed.", static_cast<std::int32_t>(err)));
     }
     return {};
@@ -283,8 +441,8 @@ auto SerialTransportWin32::DiscardBuffers() -> compat::expected<void, IoError> {
     if (m_handle == nullptr) {
         return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Serial port is not open."));
     }
-    if (::PurgeComm(static_cast<HANDLE>(m_handle), PURGE_RXCLEAR | PURGE_TXCLEAR | PURGE_RXABORT | PURGE_TXABORT) == FALSE) {
-        const DWORD err = ::GetLastError();
+    if (m_ops.purgeCommFn(m_handle, PURGE_RXCLEAR | PURGE_TXCLEAR | PURGE_RXABORT | PURGE_TXABORT) == 0) {
+        const std::uint32_t err = m_ops.getLastErrorFn();
         return compat::unexpected(IoError::Make(MapWin32SerialError(err), "PurgeComm failed.", static_cast<std::int32_t>(err)));
     }
     return {};
@@ -295,8 +453,8 @@ auto SerialTransportWin32::SetDtr(const bool enabled) -> compat::expected<void, 
     if (m_handle == nullptr) {
         return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Serial port is not open."));
     }
-    if (::EscapeCommFunction(static_cast<HANDLE>(m_handle), enabled ? SETDTR : CLRDTR) == FALSE) {
-        const DWORD err = ::GetLastError();
+    if (m_ops.escapeCommFunctionFn(m_handle, enabled ? SETDTR : CLRDTR) == 0) {
+        const std::uint32_t err = m_ops.getLastErrorFn();
         return compat::unexpected(IoError::Make(MapWin32SerialError(err), "EscapeCommFunction(DTR) failed.", static_cast<std::int32_t>(err)));
     }
     return {};
@@ -307,8 +465,8 @@ auto SerialTransportWin32::SetRts(const bool enabled) -> compat::expected<void, 
     if (m_handle == nullptr) {
         return compat::unexpected(IoError::Make(IoErrorCode::NotOpen, "Serial port is not open."));
     }
-    if (::EscapeCommFunction(static_cast<HANDLE>(m_handle), enabled ? SETRTS : CLRRTS) == FALSE) {
-        const DWORD err = ::GetLastError();
+    if (m_ops.escapeCommFunctionFn(m_handle, enabled ? SETRTS : CLRRTS) == 0) {
+        const std::uint32_t err = m_ops.getLastErrorFn();
         return compat::unexpected(IoError::Make(MapWin32SerialError(err), "EscapeCommFunction(RTS) failed.", static_cast<std::int32_t>(err)));
     }
     return {};
@@ -316,26 +474,26 @@ auto SerialTransportWin32::SetRts(const bool enabled) -> compat::expected<void, 
 
 auto SerialTransportWin32::ListPorts() -> std::vector<SerialPortInfo> {
     std::vector<SerialPortInfo> ports;
-    HKEY hKey = nullptr;
-    if (::RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DEVICEMAP\\SERIALCOMM", 0U, KEY_READ, &hKey) != ERROR_SUCCESS) {
+    void* hKey = nullptr;
+    if (m_ops.regOpenKeyExFn(static_cast<void*>(HKEY_LOCAL_MACHINE), L"HARDWARE\\DEVICEMAP\\SERIALCOMM", 0U, KEY_READ, &hKey) != ERROR_SUCCESS) {
         return ports;
     }
 
-    DWORD index = 0U;
+    std::uint32_t index = 0U;
     wchar_t valueName[256]{};
     wchar_t dataBuf[256]{};
     while (true) {
-        DWORD valueLen = static_cast<DWORD>(sizeof(valueName) / sizeof(wchar_t));
-        DWORD dataLen = static_cast<DWORD>(sizeof(dataBuf));
-        DWORD valueType = 0U;
-        const LONG status = ::RegEnumValueW(
+        std::uint32_t valueLen = static_cast<std::uint32_t>(sizeof(valueName) / sizeof(wchar_t));
+        std::uint32_t dataLen = static_cast<std::uint32_t>(sizeof(dataBuf));
+        std::uint32_t valueType = 0U;
+        const std::int32_t status = m_ops.regEnumValueFn(
             hKey,
             index,
             valueName,
             &valueLen,
             nullptr,
             &valueType,
-            reinterpret_cast<LPBYTE>(dataBuf),
+            reinterpret_cast<std::uint8_t*>(dataBuf),
             &dataLen
         );
         if (status != ERROR_SUCCESS) {
@@ -350,7 +508,7 @@ auto SerialTransportWin32::ListPorts() -> std::vector<SerialPortInfo> {
         }
         ++index;
     }
-    ::RegCloseKey(hKey);
+    (void)m_ops.regCloseKeyFn(hKey);
     std::sort(ports.begin(), ports.end(), [](const SerialPortInfo& a, const SerialPortInfo& b) -> bool {
         return a.portName < b.portName;
     });
