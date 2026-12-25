@@ -39,15 +39,42 @@ public:
     explicit Connection(std::function<void()> disconnect)
         : m_disconnect(std::move(disconnect)), m_connected(true) {}
 
+    Connection(const Connection&) = default;
+    auto operator=(const Connection&) -> Connection& = default;
+
+    /// <summary>
+    /// Move constructor transferring connection ownership and disengaging the source handle.
+    /// 移動建構子，轉移連線所有權並解除來源句柄之活躍狀態。
+    /// </summary>
+    /// <param name="other">Source connection. / 來源連線。</param>
+    Connection(Connection&& other) noexcept
+        : m_disconnect(std::exchange(other.m_disconnect, nullptr))
+        , m_connected(std::exchange(other.m_connected, false)) {}
+
+    /// <summary>
+    /// Move assignment operator transferring connection ownership and disengaging the source handle.
+    /// 移動賦值運算子，轉移連線所有權並解除來源句柄之活躍狀態。
+    /// </summary>
+    /// <param name="other">Source connection. / 來源連線。</param>
+    /// <returns>Reference to this Connection. / 當前 Connection 引用。</returns>
+    auto operator=(Connection&& other) noexcept -> Connection& {
+        if (this != &other) {
+            m_disconnect = std::exchange(other.m_disconnect, nullptr);
+            m_connected = std::exchange(other.m_connected, false);
+        }
+        return *this;
+    }
+
     /// <summary>
     /// Actively disconnects the subscription. Idempotent across multiple calls.
     /// 主動中斷信號訂閱。多次呼叫具備等冪性 (Idempotent)。
     /// </summary>
     auto Disconnect() -> void {
         if (m_connected && m_disconnect) {
-            m_disconnect();
+            auto callback = std::move(m_disconnect);
             m_disconnect = nullptr;
             m_connected = false;
+            callback();
         }
     }
 
