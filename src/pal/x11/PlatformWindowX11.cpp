@@ -226,9 +226,12 @@ auto PlatformWindowX11::PollEvents() -> void {
         }
     }
 
-    if (m_pendingRedraw && m_paintCallback && !m_isClosed) {
+    if (m_pendingRedraw && !m_isClosed) {
         m_pendingRedraw = false;
-        m_paintCallback();
+        const auto paintCallback = m_paintCallback;
+        if (paintCallback) {
+            paintCallback();
+        }
     }
 }
 
@@ -472,8 +475,9 @@ auto PlatformWindowX11::HandleXEvent(const XEvent& event) -> void {
 }
 
 auto PlatformWindowX11::DispatchEvent(const RawInputEvent& event) -> void {
-    if (m_eventCallback) {
-        m_eventCallback(event);
+    const auto callback = m_eventCallback;
+    if (callback) {
+        callback(event);
     }
 }
 

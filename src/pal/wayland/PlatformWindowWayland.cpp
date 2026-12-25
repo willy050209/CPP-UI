@@ -326,8 +326,9 @@ auto PlatformWindowWayland::WakeUp() -> void {
 }
 
 auto PlatformWindowWayland::RequestRedraw() -> void {
-    if (m_paintCallback) {
-        m_paintCallback();
+    const auto paintCallback = m_paintCallback;
+    if (paintCallback) {
+        paintCallback();
     }
 }
 
@@ -434,8 +435,9 @@ auto PlatformWindowWayland::PresentFramebuffer(
 }
 
 auto PlatformWindowWayland::DispatchEvent(const RawInputEvent& event) -> void {
-    if (m_eventCallback) {
-        m_eventCallback(event);
+    const auto callback = m_eventCallback;
+    if (callback) {
+        callback(event);
     }
 }
 

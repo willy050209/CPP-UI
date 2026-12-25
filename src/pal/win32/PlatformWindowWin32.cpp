@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <mutex>
 #include <vector>
@@ -129,9 +130,9 @@ PlatformWindowWin32::PlatformWindowWin32(const WindowDesc& desc)
     using PFN_GetDpiForSystem = UINT(WINAPI*)();
     const HMODULE hUser32 = GetModuleHandleW(L"user32.dll");
     if (hUser32) {
-        const auto pfnGetDpiForSystem = reinterpret_cast<PFN_GetDpiForSystem>(
-            GetProcAddress(hUser32, "GetDpiForSystem")
-        );
+        PFN_GetDpiForSystem pfnGetDpiForSystem = nullptr;
+        const FARPROC rawProc = GetProcAddress(hUser32, "GetDpiForSystem");
+        std::memcpy(&pfnGetDpiForSystem, &rawProc, sizeof(pfnGetDpiForSystem));
         if (pfnGetDpiForSystem) {
             initDpi = pfnGetDpiForSystem();
         }
@@ -414,8 +415,12 @@ auto PlatformWindowWin32::GetCurrentTimestampMs() const noexcept -> std::uint64_
 }
 
 auto PlatformWindowWin32::DispatchEvent(const RawInputEvent& event) -> void {
-    if (!m_isClosed.load(std::memory_order_acquire) && m_eventCallback) {
-        m_eventCallback(event);
+    if (m_isClosed.load(std::memory_order_acquire)) {
+        return;
+    }
+    const auto callback = m_eventCallback;
+    if (callback) {
+        callback(event);
     }
 }
 
@@ -637,8 +642,11 @@ auto PlatformWindowWin32::HandleMessage(
             m_width = static_cast<std::uint32_t>(LOWORD(lParam));
             m_height = static_cast<std::uint32_t>(HIWORD(lParam));
             DispatchEvent(RawInputEvent::MakeResize(m_width, m_height, m_dpiScale, ts));
-            if (!m_isClosed.load(std::memory_order_acquire) && m_paintCallback && m_width > 0 && m_height > 0) {
-                m_paintCallback();
+            if (!m_isClosed.load(std::memory_order_acquire) && m_width > 0 && m_height > 0) {
+                const auto paintCallback = m_paintCallback;
+                if (paintCallback) {
+                    paintCallback();
+                }
             }
             return 0;
         }
@@ -661,8 +669,11 @@ auto PlatformWindowWin32::HandleMessage(
             }
             DispatchEvent(RawInputEvent::MakeDpiChange(m_dpiScale, m_width, m_height, ts));
             DispatchEvent(RawInputEvent::MakeResize(m_width, m_height, m_dpiScale, ts));
-            if (!m_isClosed.load(std::memory_order_acquire) && m_paintCallback && m_width > 0 && m_height > 0) {
-                m_paintCallback();
+            if (!m_isClosed.load(std::memory_order_acquire) && m_width > 0 && m_height > 0) {
+                const auto paintCallback = m_paintCallback;
+                if (paintCallback) {
+                    paintCallback();
+                }
             }
             return 0;
         }
@@ -686,8 +697,11 @@ auto PlatformWindowWin32::HandleMessage(
         case WM_PAINT: {
             PAINTSTRUCT ps;
             [[maybe_unused]] const HDC hdc = BeginPaint(hwnd, &ps);
-            if (!m_isClosed.load(std::memory_order_acquire) && m_paintCallback && m_width > 0 && m_height > 0) {
-                m_paintCallback();
+            if (!m_isClosed.load(std::memory_order_acquire) && m_width > 0 && m_height > 0) {
+                const auto paintCallback = m_paintCallback;
+                if (paintCallback) {
+                    paintCallback();
+                }
             }
             EndPaint(hwnd, &ps);
             return 0;
