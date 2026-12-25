@@ -2530,6 +2530,89 @@ static auto TestWave4BranchCompletions() -> void {
         [[maybe_unused]] const bool removed = compat::filesystem::remove(bmpPath, rmEc);
     }
 
+    // --- 10. InspectorPanel FormatValueString enum & FontWeight value branches ---
+    {
+        designer::FormDocumentNode enumDoc;
+        auto enumRoot = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "enumRoot");
+        auto enumBtn = std::make_unique<designer::WidgetNode>(designer::NodeType::Button, "enumBtn");
+        auto enumStack = std::make_unique<designer::WidgetNode>(designer::NodeType::StackPanel, "enumStack");
+        const std::string enumBtnUuid = enumBtn->GetUuid();
+        const std::string enumStackUuid = enumStack->GetUuid();
+        [[maybe_unused]] const auto rEnumBtn = enumRoot->AddChild(std::move(enumBtn));
+        [[maybe_unused]] const auto rEnumStack = enumRoot->AddChild(std::move(enumStack));
+        assert(rEnumBtn.has_value() && rEnumStack.has_value());
+        enumDoc.SetRoot(std::move(enumRoot));
+
+        designer::CommandHistoryManager enumHist;
+        surface::SelectionModel enumSm;
+        inspector::InspectorPanel enumIp(&enumDoc, &enumHist, &enumSm);
+        enumIp.SetBounds(0.0f, 0.0f, 320.0f, 720.0f);
+        enumIp.Measure(core::Size(320.0f, 720.0f));
+        enumIp.Arrange(core::Rect(0.0f, 0.0f, 320.0f, 720.0f));
+
+        auto* const mBtn = enumDoc.FindByUuid(enumBtnUuid);
+        auto* const mStack = enumDoc.FindByUuid(enumStackUuid);
+        assert(mBtn != nullptr && mStack != nullptr);
+
+        enumSm.SetSelection(enumBtnUuid);
+        const std::array<cppui::layout::Visibility, 3> visVals = {{
+            cppui::layout::Visibility::Visible,
+            cppui::layout::Visibility::Hidden,
+            cppui::layout::Visibility::Collapsed
+        }};
+        for (const auto v : visVals) {
+            mBtn->SetProperty("Visibility", designer::PropertyValue(v));
+            enumIp.SetFilterText("Visibility");
+            assert(!enumIp.GetInspectedProperties().empty());
+            assert(RenderToCount(enumIp) > 0);
+        }
+
+        const std::array<cppui::layout::HorizontalAlignment, 4> hVals = {{
+            cppui::layout::HorizontalAlignment::Left,
+            cppui::layout::HorizontalAlignment::Center,
+            cppui::layout::HorizontalAlignment::Right,
+            cppui::layout::HorizontalAlignment::Stretch
+        }};
+        for (const auto h : hVals) {
+            mBtn->SetProperty("HorizontalAlignment", designer::PropertyValue(h));
+            enumIp.SetFilterText("HorizontalAlignment");
+            assert(!enumIp.GetInspectedProperties().empty());
+            assert(RenderToCount(enumIp) > 0);
+        }
+
+        const std::array<cppui::layout::VerticalAlignment, 4> vVals = {{
+            cppui::layout::VerticalAlignment::Top,
+            cppui::layout::VerticalAlignment::Center,
+            cppui::layout::VerticalAlignment::Bottom,
+            cppui::layout::VerticalAlignment::Stretch
+        }};
+        for (const auto va : vVals) {
+            mBtn->SetProperty("VerticalAlignment", designer::PropertyValue(va));
+            enumIp.SetFilterText("VerticalAlignment");
+            assert(!enumIp.GetInspectedProperties().empty());
+            assert(RenderToCount(enumIp) > 0);
+        }
+
+        const std::array<std::int32_t, 12> fwVals = {{
+            100, 200, 300, 350, 400, 500, 600, 700, 800, 900, 950, 450
+        }};
+        enumIp.SetFilterText("FontWeight");
+        for (const std::int32_t fw : fwVals) {
+            mBtn->SetProperty("FontWeight", designer::PropertyValue(fw));
+            assert(RenderToCount(enumIp) > 0);
+            mBtn->SetProperty("FontWeight", designer::PropertyValue(static_cast<double>(fw)));
+            assert(RenderToCount(enumIp) > 0);
+        }
+
+        enumSm.SetSelection(enumStackUuid);
+        enumIp.SetFilterText("Orientation");
+        for (const auto o : { cppui::layout::Orientation::Horizontal, cppui::layout::Orientation::Vertical }) {
+            mStack->SetProperty("Orientation", designer::PropertyValue(o));
+            assert(!enumIp.GetInspectedProperties().empty());
+            assert(RenderToCount(enumIp) > 0);
+        }
+    }
+
     compat::println("  [PASS] Wave 4 branch completions complete.");
 }
 

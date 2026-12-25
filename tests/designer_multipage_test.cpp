@@ -456,6 +456,241 @@ static auto TestProjectExporterAllBranches() -> void {
     compat::println("[PASS] TestProjectExporterAllBranches");
 }
 
+/// <summary>
+/// Helper writing a valid 4x4 24-bit BMP image for DesignSurface preview rendering tests.
+/// 建立有效之 4x4 24-bit BMP 圖檔以測試 DesignSurface 圖片預覽分支。
+/// </summary>
+static auto WriteValid4x4Bmp(const compat::filesystem::path& path) -> void {
+    // 4x4 24-bit BMP: 12 bytes/row (already 4-byte aligned) => 48 bytes pixel data, total 102 bytes
+    std::uint8_t bmp[102]{};
+    bmp[0] = 'B';
+    bmp[1] = 'M';
+    bmp[2] = 102U; // file size
+    bmp[10] = 54U; // pixel offset
+    bmp[14] = 40U; // BITMAPINFOHEADER size
+    bmp[18] = 4U;  // width
+    bmp[22] = 4U;  // height
+    bmp[26] = 1U;  // planes
+    bmp[28] = 24U; // bpp
+    bmp[34] = 48U; // image size
+    for (std::size_t i = 54U; i < 102U; i += 3U) {
+        bmp[i] = 0x40U;
+        bmp[i + 1U] = 0x90U;
+        bmp[i + 2U] = 0xE0U;
+    }
+    std::ofstream ofs(path.string(), std::ios::binary);
+    ofs.write(reinterpret_cast<const char*>(bmp), static_cast<std::streamsize>(sizeof(bmp)));
+}
+
+/// <summary>
+/// Boosts branch coverage in FormClassEmitter (SerialPort/BluetoothPort properties),
+/// DesignSurface (non-visual labels & PictureBox BMP sizing), and ProjectExporter
+/// (create_directories error, overwriteBuildFiles, incremental user stub append).
+/// 補齊 FormClassEmitter、DesignSurface 與 ProjectExporter 之剩餘分支覆蓋率。
+/// </summary>
+static auto TestDesignerBranchBoost() -> void {
+    namespace core = cppui::core;
+    namespace designer = cppui::designer;
+    namespace ren = cppui::rendering;
+    TempDirGuard tmpDir("cppui_designer_branch_boost");
+
+    // 1. FormClassEmitter: SerialPort & BluetoothPort valid, false/empty, and wrong-type branches
+    {
+        FormDocumentNode doc;
+        auto root = std::make_unique<WidgetNode>(NodeType::Canvas, "EmitRoot");
+
+        auto spValid = std::make_unique<WidgetNode>(NodeType::SerialPort, "spValid");
+        spValid->SetProperty("PortName", PropertyValue(std::string("COM7")));
+        spValid->SetProperty("BaudRate", PropertyValue(std::int32_t(115200)));
+        spValid->SetProperty("DataBits", PropertyValue(std::int32_t(8)));
+        spValid->SetProperty("Parity", PropertyValue(std::string("Even")));
+        spValid->SetProperty("StopBits", PropertyValue(std::string("Two")));
+        spValid->SetProperty("FlowControl", PropertyValue(std::string("HardwareRtsCts")));
+        spValid->SetProperty("ReadTimeoutMs", PropertyValue(std::int32_t(500)));
+        spValid->SetProperty("NewLine", PropertyValue(std::string("\r\n")));
+        spValid->SetProperty("DtrEnable", PropertyValue(true));
+        spValid->SetProperty("RtsEnable", PropertyValue(false));
+        assert(root->AddChild(std::move(spValid)).has_value());
+
+        auto spBad = std::make_unique<WidgetNode>(NodeType::SerialPort, "spBad");
+        spBad->SetProperty("PortName", PropertyValue(std::int32_t(1)));
+        spBad->SetProperty("BaudRate", PropertyValue(std::string("bad")));
+        spBad->SetProperty("DataBits", PropertyValue(std::string("bad")));
+        spBad->SetProperty("Parity", PropertyValue(std::int32_t(1)));
+        spBad->SetProperty("StopBits", PropertyValue(std::int32_t(1)));
+        spBad->SetProperty("FlowControl", PropertyValue(std::int32_t(1)));
+        spBad->SetProperty("ReadTimeoutMs", PropertyValue(std::string("bad")));
+        spBad->SetProperty("NewLine", PropertyValue(std::string("")));
+        spBad->SetProperty("DtrEnable", PropertyValue(false));
+        spBad->SetProperty("RtsEnable", PropertyValue(std::string("bad")));
+        assert(root->AddChild(std::move(spBad)).has_value());
+
+        auto spBad2 = std::make_unique<WidgetNode>(NodeType::SerialPort, "spBad2");
+        spBad2->SetProperty("NewLine", PropertyValue(std::int32_t(1)));
+        spBad2->SetProperty("DtrEnable", PropertyValue(std::string("bad")));
+        assert(root->AddChild(std::move(spBad2)).has_value());
+
+        auto btValid = std::make_unique<WidgetNode>(NodeType::BluetoothPort, "btValid");
+        btValid->SetProperty("DeviceAddress", PropertyValue(std::string("AA:BB:CC:DD:EE:01")));
+        btValid->SetProperty("DeviceName", PropertyValue(std::string("PiSensor")));
+        btValid->SetProperty("Channel", PropertyValue(std::int32_t(2)));
+        btValid->SetProperty("Role", PropertyValue(std::string("Server")));
+        btValid->SetProperty("ReadTimeoutMs", PropertyValue(std::int32_t(800)));
+        btValid->SetProperty("NewLine", PropertyValue(std::string("\n")));
+        assert(root->AddChild(std::move(btValid)).has_value());
+
+        auto btEmpty = std::make_unique<WidgetNode>(NodeType::BluetoothPort, "btEmpty");
+        btEmpty->SetProperty("DeviceAddress", PropertyValue(std::string("")));
+        btEmpty->SetProperty("DeviceName", PropertyValue(std::string("")));
+        btEmpty->SetProperty("Channel", PropertyValue(std::string("bad")));
+        btEmpty->SetProperty("Role", PropertyValue(std::int32_t(1)));
+        btEmpty->SetProperty("ReadTimeoutMs", PropertyValue(std::string("bad")));
+        btEmpty->SetProperty("NewLine", PropertyValue(std::string("")));
+        assert(root->AddChild(std::move(btEmpty)).has_value());
+
+        auto btWrong = std::make_unique<WidgetNode>(NodeType::BluetoothPort, "btWrong");
+        btWrong->SetProperty("DeviceAddress", PropertyValue(std::int32_t(1)));
+        btWrong->SetProperty("DeviceName", PropertyValue(std::int32_t(1)));
+        btWrong->SetProperty("NewLine", PropertyValue(std::int32_t(1)));
+        assert(root->AddChild(std::move(btWrong)).has_value());
+
+        doc.SetRoot(std::move(root));
+        FormClassEmitter emitter;
+        CodegenOptions opts;
+        opts.formClassName = "IoEmitForm";
+        opts.rootNamespace = "IoNs";
+        const std::string hdr = emitter.EmitDesignerHeader(doc, opts);
+        assert(hdr.find("SetPortName(\"COM7\")") != std::string::npos);
+        assert(hdr.find("SetBaudRate(115200U)") != std::string::npos);
+        assert(hdr.find("SetDtrEnable(true)") != std::string::npos);
+        assert(hdr.find("SetRtsEnable(false)") != std::string::npos);
+        assert(hdr.find("SetDeviceAddress(\"AA:BB:CC:DD:EE:01\")") != std::string::npos);
+        assert(hdr.find("SetDeviceName(\"PiSensor\")") != std::string::npos);
+        assert(hdr.find("SetChannel(static_cast<std::uint8_t>(2))") != std::string::npos);
+        assert(hdr.find("SetRole(cppui::io::BluetoothRole::Server)") != std::string::npos);
+        assert(hdr.find("SetReadTimeoutMs(800U)") != std::string::npos);
+    }
+
+    // 2. DesignSurface: SerialPort/BluetoothPort label fallbacks + PictureBox real 4x4 BMP large/tiny/non-string
+    {
+        const compat::filesystem::path bmpPath = tmpDir.path / "preview_4x4.bmp";
+        WriteValid4x4Bmp(bmpPath);
+
+        FormDocumentNode dsDoc;
+        auto dsRoot = std::make_unique<WidgetNode>(NodeType::Canvas, "DsRoot");
+        dsRoot->SetProperty("Width", PropertyValue(800.0));
+        dsRoot->SetProperty("Height", PropertyValue(600.0));
+        dsDoc.SetRoot(std::move(dsRoot));
+
+        designer::CommandHistoryManager dsHist;
+        designer::surface::DesignSurface ds(&dsDoc, &dsHist);
+        ds.SetBounds(0.0f, 0.0f, 800.0f, 600.0f);
+        ds.Measure(core::Size(800.0f, 600.0f));
+        ds.Arrange(core::Rect(0.0f, 0.0f, 800.0f, 600.0f));
+
+        const std::string sp1 = ds.AddNewWidget(NodeType::SerialPort, core::Point(20.0f, 20.0f));
+        const std::string sp2 = ds.AddNewWidget(NodeType::SerialPort, core::Point(120.0f, 20.0f));
+        const std::string sp3 = ds.AddNewWidget(NodeType::SerialPort, core::Point(220.0f, 20.0f));
+        const std::string bt1 = ds.AddNewWidget(NodeType::BluetoothPort, core::Point(20.0f, 80.0f));
+        const std::string bt2 = ds.AddNewWidget(NodeType::BluetoothPort, core::Point(120.0f, 80.0f));
+        const std::string bt3 = ds.AddNewWidget(NodeType::BluetoothPort, core::Point(220.0f, 80.0f));
+        const std::string pLarge = ds.AddNewWidget(NodeType::PictureBox, core::Point(20.0f, 160.0f));
+        const std::string pTiny = ds.AddNewWidget(NodeType::PictureBox, core::Point(160.0f, 160.0f));
+        const std::string pBad = ds.AddNewWidget(NodeType::PictureBox, core::Point(220.0f, 160.0f));
+
+        dsDoc.FindByUuid(sp1)->SetProperty("PortName", PropertyValue(std::string("COM8")));
+        dsDoc.FindByUuid(sp2)->SetProperty("PortName", PropertyValue(std::string("")));
+        dsDoc.FindByUuid(sp3)->RemoveProperty("PortName");
+        dsDoc.FindByUuid(bt1)->SetProperty("DeviceName", PropertyValue(std::string("MyBT")));
+        dsDoc.FindByUuid(bt2)->SetProperty("DeviceName", PropertyValue(std::string("")));
+        dsDoc.FindByUuid(bt3)->RemoveProperty("DeviceName");
+        dsDoc.FindByUuid(pLarge)->SetProperty("Source", PropertyValue(bmpPath.string()));
+        dsDoc.FindByUuid(pTiny)->SetProperty("Source", PropertyValue(bmpPath.string()));
+        dsDoc.FindByUuid(pBad)->SetProperty("Source", PropertyValue(std::int32_t(99)));
+        ds.SetNodeBounds(pLarge, core::Rect(20.0f, 160.0f, 100.0f, 80.0f));
+        ds.SetNodeBounds(pTiny, core::Rect(160.0f, 160.0f, 2.0f, 2.0f));
+
+        ren::DisplayList dl;
+        dl.BeginRecord();
+        ren::DrawingContext dc(dl);
+        ds.Render(dc);
+        dl.EndRecord();
+        assert(dl.GetOpCount() > 0U);
+    }
+
+    // 3. ProjectExporter: create_directories failure (regular file as outputDirectory),
+    //    overwriteBuildFiles=true when differing, and incrementalUserCode=true appending new stub
+    {
+        const compat::filesystem::path blockerFile = tmpDir.path / "not_a_dir";
+        {
+            std::ofstream(blockerFile.string(), std::ios::binary) << "BLOCK";
+        }
+
+        FormDocumentNode expDoc;
+        auto expRoot = std::make_unique<WidgetNode>(NodeType::Canvas, "ExpRoot");
+        auto btn = std::make_unique<WidgetNode>(NodeType::Button, "btnGo");
+        btn->AddEventBinding(designer::EventBindingDescriptor{ "Click", "OnBtnGoClick" });
+        assert(expRoot->AddChild(std::move(btn)).has_value());
+        expDoc.SetRoot(std::move(expRoot));
+
+        ProjectExportOptions failOpts;
+        failOpts.outputDirectory = blockerFile.string();
+        failOpts.projectName = "FailProj";
+        failOpts.targetNamespace = "FailNs";
+        failOpts.formClassName = "FailForm";
+        assert(!ProjectExporter::ExportProject(expDoc, failOpts).success);
+
+        ProjectDocument failMulti("FailMulti", "FailNs");
+        assert(failMulti.CreateDocument(DocumentKind::Form, "F1").has_value());
+        assert(!ProjectExporter::ExportMultiPageProject(failMulti, failOpts).success);
+
+        // Single-page overwriteBuildFiles + incrementalUserCode adding a new stub
+        const compat::filesystem::path singleDir = tmpDir.path / "inc_single";
+        ProjectExportOptions sOpts;
+        sOpts.outputDirectory = singleDir.string();
+        sOpts.projectName = "IncSingle";
+        sOpts.targetNamespace = "IncNs";
+        sOpts.formClassName = "IncForm";
+        sOpts.overwriteBuildFiles = true;
+        sOpts.incrementalUserCode = true;
+        assert(ProjectExporter::ExportProject(expDoc, sOpts).success);
+
+        // Corrupt CMakeLists.txt & main.cpp so overwriteBuildFiles rewrites them, and add a new handler
+        {
+            std::ofstream((singleDir / "CMakeLists.txt").string()) << "# different cmake\n";
+            std::ofstream((singleDir / "src" / "main.cpp").string()) << "// different main\n";
+        }
+        auto btn2 = std::make_unique<WidgetNode>(NodeType::Button, "btnExtra");
+        btn2->AddEventBinding(designer::EventBindingDescriptor{ "Click", "OnBtnExtraClick" });
+        assert(expDoc.GetRoot()->AddChild(std::move(btn2)).has_value());
+        const auto sRes2 = ProjectExporter::ExportProject(expDoc, sOpts);
+        assert(sRes2.success && sRes2.updatedFiles.size() >= 3U);
+        const std::string incCpp = ReadTextFile(singleDir / "src" / "IncForm.cpp");
+        assert(incCpp.find("OnBtnExtraClick") != std::string::npos);
+
+        // Multi-page incrementalUserCode adding a new stub
+        ProjectDocument mpProj("IncMulti", "IncNs");
+        const auto fId = mpProj.CreateDocument(DocumentKind::Form, "HomeForm").value();
+        auto* const homeDoc = mpProj.FindDocumentById(fId);
+        auto mb1 = std::make_unique<WidgetNode>(NodeType::Button, "mb1");
+        mb1->AddEventBinding(designer::EventBindingDescriptor{ "Click", "OnMb1Click" });
+        assert(homeDoc->GetRoot()->AddChild(std::move(mb1)).has_value());
+        const compat::filesystem::path mpDir = tmpDir.path / "inc_multi";
+        sOpts.outputDirectory = mpDir.string();
+        assert(ProjectExporter::ExportMultiPageProject(mpProj, sOpts).success);
+
+        auto mb2 = std::make_unique<WidgetNode>(NodeType::Button, "mb2");
+        mb2->AddEventBinding(designer::EventBindingDescriptor{ "Click", "OnMb2Click" });
+        assert(homeDoc->GetRoot()->AddChild(std::move(mb2)).has_value());
+        const auto mpRes2 = ProjectExporter::ExportMultiPageProject(mpProj, sOpts);
+        assert(mpRes2.success && !mpRes2.updatedFiles.empty());
+        const std::string mpCpp = ReadTextFile(mpDir / "src" / "HomeForm.cpp");
+        assert(mpCpp.find("OnMb2Click") != std::string::npos);
+    }
+
+    compat::println("[PASS] TestDesignerBranchBoost");
+}
+
 } // namespace
 
 /// <summary>
@@ -471,6 +706,7 @@ int main() {
     TestProjectSerializerRoundTripAndCompat();
     TestCodegenInspectorPreviewAndExporter();
     TestProjectExporterAllBranches();
+    TestDesignerBranchBoost();
 
     compat::println("==========================================================");
     compat::println(" ALL MULTI-PAGE DESIGNER TESTS PASSED!                    ");
