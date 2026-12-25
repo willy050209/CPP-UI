@@ -15,7 +15,9 @@
 
 #ifdef _WIN32
 
+#if defined(_MSC_VER)
 #pragma comment(lib, "dwrite.lib")
+#endif
 
 // Local ASan suppression macro checking __clang__ first to avoid -Wignored-attributes on clang-cl/clang++.
 // 局部 ASan 抑制巨集，優先檢查 __clang__ 以避免 clang-cl/clang++ 觸發 -Wignored-attributes 警告。

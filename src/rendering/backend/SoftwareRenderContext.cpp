@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #ifndef _WIN32
@@ -78,8 +79,8 @@ struct DWriteRasterResources {
         if (!hDWrite) {
             hDWrite = LoadLibraryW(L"dwrite.dll");
             if (hDWrite) {
-                fnCreateFactory = reinterpret_cast<DWriteCreateFactoryFn>(
-                    GetProcAddress(hDWrite, "DWriteCreateFactory"));
+                const FARPROC rawProc = GetProcAddress(hDWrite, "DWriteCreateFactory");
+                std::memcpy(&fnCreateFactory, &rawProc, sizeof(fnCreateFactory));
             }
         }
         if (!fnCreateFactory) {
