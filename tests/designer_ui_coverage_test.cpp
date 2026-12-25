@@ -2692,6 +2692,143 @@ static auto TestWave4BranchCompletions() -> void {
         (void)SendKey(ip, input::Key::B);
     }
 
+    // --- 12. Wave 6 exact zero-count branch targets (DesignSurface, InspectorPanel, LiveFormRunner, PropertyEditors) ---
+    {
+        // DesignSurface targets
+        designer::FormDocumentNode w6Doc;
+        auto w6Root = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "w6Root");
+        w6Root->SetProperty("Width", designer::PropertyValue(800.0));
+        w6Root->SetProperty("Height", designer::PropertyValue(600.0));
+        w6Doc.SetRoot(std::move(w6Root));
+
+        designer::CommandHistoryManager w6Hist;
+        surface::DesignSurface w6Ds(&w6Doc, &w6Hist);
+        w6Ds.SetBounds(0.0f, 0.0f, 800.0f, 600.0f);
+        w6Ds.Measure(core::Size(800.0f, 600.0f));
+        w6Ds.Arrange(core::Rect(0.0f, 0.0f, 800.0f, 600.0f));
+
+        // L304: missing UUID with non-null document
+        assert(w6Ds.GetNodeBounds("missing-uuid-w6").width == 100.0f);
+
+        // L679:80, L709:68, L718:68: BMP with width>4 && height<=4, non-string PortName/DeviceName
+        const compat::filesystem::path w6BmpPath = compat::filesystem::temp_directory_path() / "cppui_w6_1x1.bmp";
+        {
+            const std::array<std::uint8_t, 58> bmpBytes = {{
+                'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
+                40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0,
+                0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 128, 255, 0
+            }};
+            std::ofstream ofs(w6BmpPath, std::ios::binary);
+            ofs.write(reinterpret_cast<const char*>(bmpBytes.data()), static_cast<std::streamsize>(bmpBytes.size()));
+        }
+        const std::string picUuid = w6Ds.AddNewWidget(designer::NodeType::PictureBox, core::Point(20.0f, 20.0f));
+        const std::string spUuid = w6Ds.AddNewWidget(designer::NodeType::SerialPort, core::Point(120.0f, 20.0f));
+        const std::string btUuid = w6Ds.AddNewWidget(designer::NodeType::BluetoothPort, core::Point(220.0f, 20.0f));
+        w6Doc.FindByUuid(picUuid)->SetProperty("Source", designer::PropertyValue(w6BmpPath.string()));
+        w6Ds.SetNodeBounds(picUuid, core::Rect(20.0f, 20.0f, 50.0f, 2.0f));
+        w6Doc.FindByUuid(spUuid)->SetProperty("PortName", designer::PropertyValue(std::int32_t(123)));
+        w6Doc.FindByUuid(btUuid)->SetProperty("DeviceName", designer::PropertyValue(std::int32_t(123)));
+        assert(RenderToCount(w6Ds) > 0);
+        std::error_code w6RmEc;
+        [[maybe_unused]] const bool w6Removed = compat::filesystem::remove(w6BmpPath, w6RmEc);
+
+        // L197-200: SyncBoundsFromDocument with non-double layout properties
+        const std::string bUuid = w6Ds.AddNewWidget(designer::NodeType::Button, core::Point(100.0f, 100.0f));
+        auto* const bNode = w6Doc.FindByUuid(bUuid);
+        assert(bNode != nullptr);
+        bNode->SetAttachedProperty("Canvas.Left", designer::PropertyValue(std::int32_t(1)));
+        bNode->SetAttachedProperty("Canvas.Top", designer::PropertyValue(std::int32_t(1)));
+        bNode->SetProperty("Width", designer::PropertyValue(std::int32_t(1)));
+        bNode->SetProperty("Height", designer::PropertyValue(std::int32_t(1)));
+        (void)w6Ds.AddNewWidget(designer::NodeType::Button, core::Point(300.0f, 100.0f));
+        assert(w6Ds.Undo());
+        assert(w6Ds.Redo());
+
+        // L1155 (width unchanged, height changed; zero delta) & L1189 (hadAutoSize with null historyManager)
+        w6Ds.SetNodeBounds(bUuid, core::Rect(100.0f, 100.0f, 80.0f, 40.0f));
+        w6Ds.GetSelectionModel().SetSelection(bUuid);
+        assert(SendPointer(w6Ds, input::StandardEvents::PointerPressed, core::Point(140.0f, 140.0f)));
+        assert(SendPointer(w6Ds, input::StandardEvents::PointerMoved, core::Point(140.0f, 160.0f), pal::RawMouseButton::Left));
+        assert(SendPointer(w6Ds, input::StandardEvents::PointerReleased, core::Point(140.0f, 160.0f), pal::RawMouseButton::Left));
+
+        assert(SendPointer(w6Ds, input::StandardEvents::PointerPressed, core::Point(180.0f, 160.0f)));
+        assert(SendPointer(w6Ds, input::StandardEvents::PointerMoved, core::Point(180.0f, 160.0f), pal::RawMouseButton::Left));
+        assert(SendPointer(w6Ds, input::StandardEvents::PointerReleased, core::Point(180.0f, 160.0f), pal::RawMouseButton::Left));
+
+        bNode->SetProperty("AutoSize", designer::PropertyValue(true));
+        w6Ds.SetHistoryManager(nullptr);
+        assert(SendPointer(w6Ds, input::StandardEvents::PointerPressed, core::Point(180.0f, 160.0f)));
+        assert(SendPointer(w6Ds, input::StandardEvents::PointerMoved, core::Point(200.0f, 180.0f), pal::RawMouseButton::Left));
+        assert(SendPointer(w6Ds, input::StandardEvents::PointerReleased, core::Point(200.0f, 180.0f), pal::RawMouseButton::Left));
+        w6Ds.SetHistoryManager(&w6Hist);
+
+        // InspectorPanel targets
+        surface::SelectionModel w6Sm;
+        inspector::InspectorPanel w6Ip(&w6Doc, &w6Hist, &w6Sm);
+        w6Ip.SetBounds(0.0f, 0.0f, 310.0f, 720.0f);
+        w6Ip.Measure(core::Size(310.0f, 720.0f));
+        w6Ip.Arrange(core::Rect(0.0f, 0.0f, 310.0f, 720.0f));
+        w6Sm.ClearSelection();
+        assert(w6Ip.ChangeProperty("DocumentKind", designer::PropertyValue(std::string("Form"))));
+
+        // L897: DisplayName differs from GetName(), then set Name back to GetName()
+        bNode->SetProperty("DisplayName", designer::PropertyValue(std::string("Fancy Label")));
+        w6Sm.SetSelection(bUuid);
+        assert(w6Ip.ChangeProperty("Name", designer::PropertyValue(bNode->GetName())));
+
+        // L1228, L1239, L1271: scrolled Events tab header/rows off top & tiny scrollTrackH <= 20
+        w6Ip.SetBounds(0.0f, 0.0f, 310.0f, 140.0f);
+        w6Ip.Measure(core::Size(310.0f, 140.0f));
+        w6Ip.Arrange(core::Rect(0.0f, 0.0f, 310.0f, 140.0f));
+        w6Ip.SetCurrentTab(inspector::InspectorTab::Events);
+        for (std::int32_t i = 0; i < 4; ++i) {
+            (void)SendPointer(w6Ip, input::StandardEvents::PointerWheel, core::Point(100.0f, 120.0f), pal::RawMouseButton::None, pal::KeyModifiers::None, 0, -120);
+        }
+        assert(RenderToCount(w6Ip) > 0);
+
+        w6Ip.SetBounds(0.0f, 0.0f, 310.0f, 115.0f);
+        w6Ip.Measure(core::Size(310.0f, 115.0f));
+        w6Ip.Arrange(core::Rect(0.0f, 0.0f, 310.0f, 115.0f));
+        w6Ip.SetCurrentTab(inspector::InspectorTab::Properties);
+        assert(RenderToCount(w6Ip) > 0);
+
+        // L1509:59: PictureBox with non-string Source click
+        w6Ip.SetBounds(0.0f, 0.0f, 310.0f, 720.0f);
+        w6Ip.Measure(core::Size(310.0f, 720.0f));
+        w6Ip.Arrange(core::Rect(0.0f, 0.0f, 310.0f, 720.0f));
+        w6Doc.FindByUuid(picUuid)->SetProperty("Source", designer::PropertyValue(std::int32_t(123)));
+        w6Sm.SetSelection(picUuid);
+        w6Ip.SetFilterText("Source");
+        (void)SendPointer(w6Ip, input::StandardEvents::PointerPressed, core::Point(180.0f, 146.0f));
+
+        // L407: Measure(0, 720) and Measure(inf, 720) on fresh InspectorPanel without SetWidth
+        inspector::InspectorPanel freshIp(&w6Doc, &w6Hist, &w6Sm);
+        freshIp.Measure(core::Size(0.0f, 720.0f));
+        freshIp.Measure(core::Size(std::numeric_limits<float>::infinity(), 720.0f));
+
+        // LiveFormRunner::CreatePage targets (L499, L501, L504, L505, L72)
+        designer::FormDocumentNode rootlessPageDoc;
+        assert(preview::LiveFormRunner::CreatePage(rootlessPageDoc) != nullptr);
+
+        designer::FormDocumentNode pageDoc;
+        auto pageRoot = std::make_unique<designer::WidgetNode>(designer::NodeType::Canvas, "pRoot");
+        pageRoot->SetProperty("Background", designer::PropertyValue(core::Color(10, 20, 30, 255)));
+        pageRoot->SetProperty("Padding", designer::PropertyValue(core::Thickness(8.0f)));
+        pageDoc.SetRoot(std::move(pageRoot));
+        assert(preview::LiveFormRunner::CreatePage(pageDoc) != nullptr);
+
+        pageDoc.GetRoot()->SetProperty("Background", designer::PropertyValue(std::string("not-a-color")));
+        pageDoc.GetRoot()->SetProperty("Padding", designer::PropertyValue(std::int32_t(5)));
+        assert(preview::LiveFormRunner::CreatePage(pageDoc) != nullptr);
+
+        // PropertyEditors targets (L339, L413)
+        assert(!inspector::PropertyEditorModel::ParseNumber("99999999999999999999999999999", true).has_value());
+        assert(inspector::PropertyEditorModel::ParseColor("#11223344").has_value());
+        assert(inspector::PropertyEditorModel::ParseColor("#1234").has_value());
+        assert(inspector::PropertyEditorModel::ParseColor("#123").has_value());
+    }
+
     compat::println("  [PASS] Wave 4 branch completions complete.");
 }
 

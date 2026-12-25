@@ -509,8 +509,15 @@ static auto TestDesignerBranchBoost() -> void {
         spValid->SetProperty("ReadTimeoutMs", PropertyValue(std::int32_t(500)));
         spValid->SetProperty("NewLine", PropertyValue(std::string("\r\n")));
         spValid->SetProperty("DtrEnable", PropertyValue(true));
-        spValid->SetProperty("RtsEnable", PropertyValue(false));
+        spValid->SetProperty("RtsEnable", PropertyValue(true));
         assert(root->AddChild(std::move(spValid)).has_value());
+
+        auto saveDlg = std::make_unique<WidgetNode>(NodeType::SaveFileDialog, "saveDlg");
+        saveDlg->SetProperty("DefaultExtension", PropertyValue(std::string(".txt")));
+        saveDlg->SetProperty("Title", PropertyValue(std::string("Save")));
+        saveDlg->SetProperty("Filter", PropertyValue(std::string("Text|*.txt")));
+        saveDlg->SetProperty("InitialDirectory", PropertyValue(std::string(".")));
+        assert(root->AddChild(std::move(saveDlg)).has_value());
 
         auto spBad = std::make_unique<WidgetNode>(NodeType::SerialPort, "spBad");
         spBad->SetProperty("PortName", PropertyValue(std::int32_t(1)));
@@ -563,7 +570,8 @@ static auto TestDesignerBranchBoost() -> void {
         assert(hdr.find("SetPortName(\"COM7\")") != std::string::npos);
         assert(hdr.find("SetBaudRate(115200U)") != std::string::npos);
         assert(hdr.find("SetDtrEnable(true)") != std::string::npos);
-        assert(hdr.find("SetRtsEnable(false)") != std::string::npos);
+        assert(hdr.find("SetRtsEnable(true)") != std::string::npos);
+        assert(hdr.find("SetDefaultExt(") != std::string::npos);
         assert(hdr.find("SetDeviceAddress(\"AA:BB:CC:DD:EE:01\")") != std::string::npos);
         assert(hdr.find("SetDeviceName(\"PiSensor\")") != std::string::npos);
         assert(hdr.find("SetChannel(static_cast<std::uint8_t>(2))") != std::string::npos);
@@ -686,6 +694,25 @@ static auto TestDesignerBranchBoost() -> void {
         assert(mpRes2.success && !mpRes2.updatedFiles.empty());
         const std::string mpCpp = ReadTextFile(mpDir / "src" / "HomeForm.cpp");
         assert(mpCpp.find("OnMb2Click") != std::string::npos);
+
+        // Re-export single-page with identical CMakeLists/main.cpp & overwriteBuildFiles=true
+        sOpts.outputDirectory = singleDir.string();
+        sOpts.overwriteBuildFiles = true;
+        assert(ProjectExporter::ExportProject(expDoc, sOpts).success);
+
+        // Re-export multi-page with overwriteBuildFiles=false while generate*=true
+        sOpts.outputDirectory = mpDir.string();
+        sOpts.overwriteBuildFiles = false;
+        sOpts.generateCMakeLists = true;
+        sOpts.generateMainCpp = true;
+        assert(ProjectExporter::ExportMultiPageProject(mpProj, sOpts).success);
+
+        // Multi-page project containing a document with null root fails codegen cleanly
+        FormSettings nullRootSettings;
+        nullRootSettings.className = "NullRootForm";
+        auto nullRootDoc = std::make_unique<FormDocumentNode>(nullRootSettings);
+        assert(mpProj.AddDocument(std::move(nullRootDoc)).has_value());
+        assert(!ProjectExporter::ExportMultiPageProject(mpProj, sOpts).success);
     }
 
     compat::println("[PASS] TestDesignerBranchBoost");
