@@ -29,9 +29,9 @@ struct LinuxBdAddr {
 };
 
 struct LinuxSockAddrRc {
-    sa_family_t  rc_family = 0U;
-    LinuxBdAddr  rc_bdaddr{};
-    std::uint8_t rc_channel = 0U;
+    std::uint16_t rc_family = 0U;
+    LinuxBdAddr   rc_bdaddr{};
+    std::uint8_t  rc_channel = 0U;
 };
 
 static_assert(sizeof(LinuxBdAddr) == 6U, "LinuxBdAddr must be 6 bytes.");

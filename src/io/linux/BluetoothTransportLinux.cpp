@@ -28,8 +28,13 @@ namespace io {
 
 namespace {
 
-constexpr sa_family_t kAfBluetooth = 31U;
+constexpr std::uint16_t kAfBluetooth = 31U;
 constexpr std::int32_t kBtProtoRfcomm = 3;
+#if defined(MSG_NOSIGNAL)
+constexpr std::int32_t kSendFlags = MSG_NOSIGNAL;
+#else
+constexpr std::int32_t kSendFlags = 0;
+#endif
 
 /// <summary>
 /// Maps a POSIX errno value into a structured IoErrorCode.
@@ -469,7 +474,7 @@ auto BluetoothTransportLinux::Write(
         return compat::unexpected(IoError::Make(MapLinuxBtError(errNo), std::strerror(errNo), errNo));
     }
 
-    const ssize_t sent = ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
+    const ssize_t sent = ::send(fd, data.data(), data.size(), kSendFlags);
     if (sent < 0) {
         const std::int32_t errNo = errno;
         return compat::unexpected(IoError::Make(MapLinuxBtError(errNo), std::strerror(errNo), errNo));
