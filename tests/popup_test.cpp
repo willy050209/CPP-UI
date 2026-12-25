@@ -327,6 +327,110 @@ static auto TestDefensiveNullParameters() -> void {
     compat::println("[PASS] TestDefensiveNullParameters");
 }
 
+/// <summary>
+/// Covers ToolTipService lifecycle/events and Popup placement, auto-flip,
+/// open-state mutators, empty/null-target fallbacks, and stack-allocated destruction.
+/// 覆蓋 ToolTipService 生命週期/事件與 Popup 各定位模式、自動翻轉、開啟中更新與堆疊解構分支。
+/// </summary>
+static auto TestToolTipAndPopupBranchCoverage() -> void {
+    // 1. ToolTipService null guards & full lifecycle
+    bool threwNullToolTipPtr = false;
+    try {
+        cppui::controls::ToolTipService::SetToolTip(nullptr, std::shared_ptr<cppui::controls::ToolTip>{});
+    } catch (const std::invalid_argument&) {
+        threwNullToolTipPtr = true;
+    }
+    assert(threwNullToolTipPtr);
+    assert(cppui::controls::ToolTipService::GetToolTip(nullptr) == nullptr);
+    cppui::controls::ToolTipService::ShowToolTip(nullptr);
+    cppui::controls::ToolTipService::HideToolTip(nullptr);
+
+    auto form = std::make_shared<cppui::app::Form>();
+    form->SetFormSize(800, 600);
+    auto btn = std::make_shared<cppui::controls::Button>("TipTarget");
+    btn->SetWidth(100.0f);
+    btn->SetHeight(30.0f);
+    btn->SetVisualOffset(cppui::core::Point(100.0f, 200.0f));
+    form->SetContent(btn);
+
+    cppui::controls::ToolTipService::SetToolTip(btn.get(), std::shared_ptr<cppui::controls::ToolTip>{});
+    cppui::controls::ToolTipService::SetToolTip(btn.get(), "First Tip");
+    assert(cppui::controls::ToolTipService::GetToolTip(btn.get()) != nullptr);
+    cppui::controls::ToolTipService::ShowToolTip(btn.get());
+    cppui::controls::ToolTipService::SetToolTip(btn.get(), "Second Tip");
+
+    cppui::input::PointerEventArgs enteredEvt(
+        cppui::input::StandardEvents::PointerEntered, btn.get(), cppui::core::Point(10.0f, 10.0f), cppui::pal::RawMouseButton::None);
+    btn->RaiseEvent(enteredEvt);
+    cppui::input::PointerEventArgs exitedEvt(
+        cppui::input::StandardEvents::PointerExited, btn.get(), cppui::core::Point(10.0f, 10.0f), cppui::pal::RawMouseButton::None);
+    btn->RaiseEvent(exitedEvt);
+    cppui::input::PointerEventArgs pressedEvt(
+        cppui::input::StandardEvents::PointerPressed, btn.get(), cppui::core::Point(10.0f, 10.0f), cppui::pal::RawMouseButton::Left);
+    btn->RaiseEvent(pressedEvt);
+
+    cppui::controls::ToolTipService::SetToolTip(btn.get(), std::shared_ptr<cppui::controls::ToolTip>{});
+    cppui::controls::ToolTipService::ShowToolTip(btn.get());
+    cppui::controls::ToolTipService::HideToolTip(btn.get());
+
+    // 2. Popup placement modes & auto-flip branches
+    auto popup = std::make_shared<cppui::controls::Popup>(std::make_shared<cppui::controls::Button>("Pop"));
+    popup->SetWidth(100.0f);
+    popup->SetHeight(60.0f);
+    popup->AddOpenedHandler(nullptr);
+    popup->AddClosedHandler(nullptr);
+    popup->SetPlacementTarget(btn.get());
+
+    // Top (normal & auto-flip downward)
+    btn->SetVisualOffset(cppui::core::Point(100.0f, 200.0f));
+    popup->SetPlacementMode(cppui::controls::PlacementMode::Top);
+    popup->SetIsOpen(true);
+    btn->SetVisualOffset(cppui::core::Point(100.0f, 5.0f));
+    popup->UpdatePlacement();
+
+    // Right (normal & auto-flip leftward)
+    btn->SetVisualOffset(cppui::core::Point(100.0f, 200.0f));
+    popup->SetPlacementMode(cppui::controls::PlacementMode::Right);
+    btn->SetVisualOffset(cppui::core::Point(760.0f, 200.0f));
+    popup->UpdatePlacement();
+
+    // Left (normal & auto-flip rightward)
+    btn->SetVisualOffset(cppui::core::Point(400.0f, 200.0f));
+    popup->SetPlacementMode(cppui::controls::PlacementMode::Left);
+    btn->SetVisualOffset(cppui::core::Point(5.0f, 200.0f));
+    popup->UpdatePlacement();
+
+    // Mouse & Custom
+    popup->SetPlacementMode(cppui::controls::PlacementMode::Mouse);
+    popup->SetPlacementMode(cppui::controls::PlacementMode::Custom);
+
+    // Open-state mutators & idempotent SetIsOpen(true)
+    popup->SetIsOpen(true);
+    popup->SetPlacementTarget(btn.get());
+    popup->SetPlacementMode(cppui::controls::PlacementMode::Bottom);
+    popup->SetOffset(cppui::core::Point(2.0f, 2.0f));
+    popup->SetHorizontalOffset(3.0f);
+    popup->SetVerticalOffset(4.0f);
+    popup->SetIsOpen(false);
+
+    // Null target & empty content fallback sizing (120x36 -> explicit width/height)
+    auto emptyPopup = std::make_shared<cppui::controls::Popup>();
+    emptyPopup->SetPlacementTarget(nullptr);
+    emptyPopup->SetIsOpen(true);
+    emptyPopup->SetWidth(80.0f);
+    emptyPopup->SetHeight(24.0f);
+    emptyPopup->UpdatePlacement();
+    emptyPopup->SetIsOpen(false);
+
+    // Stack-allocated Popup (covers bad_weak_ptr catch & ~Popup closing open popup)
+    {
+        cppui::controls::Popup stackPopup;
+        stackPopup.SetIsOpen(true);
+    }
+
+    compat::println("[PASS] TestToolTipAndPopupBranchCoverage");
+}
+
 } // namespace
 
 /// <summary>
@@ -346,6 +450,7 @@ int main() {
     TestComboBoxDropdownSelection();
     TestContextMenuAndMenuItemHierarchy();
     TestDefensiveNullParameters();
+    TestToolTipAndPopupBranchCoverage();
 
     compat::println("");
     compat::println("All 7 Popup & Overlay test suites PASSED successfully!");
