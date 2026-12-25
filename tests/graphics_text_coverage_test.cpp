@@ -2606,6 +2606,55 @@ static auto TestWave4BranchCoverage() -> void {
         [[maybe_unused]] const core::Rect beforeStart = impl.HitTestTextPosition(0);
         assert(beforeStart.width > 0.0f);
     }
+
+    // --- 15. Bitmap moved-from guards, out-of-bounds Clone, RotateFlip modes, Save errors ---
+    {
+        gfx::Bitmap alive = MakePatternBitmap(4, 4);
+        gfx::Bitmap movedDst(std::move(alive));
+        assert(alive.GetPixelSpanMut().empty());
+        assert(alive.LockBits(core::Rect(0.0f, 0.0f, 2.0f, 2.0f), 0U) == nullptr);
+        alive.UnlockBits();
+        alive.RotateFlip(gfx::RotateFlipType::Rotate90FlipNone);
+        assert(!alive.Save("", gfx::ImageFormat::Bmp));
+        assert(!alive.Save("cppui_moved_noext", gfx::ImageFormat::Auto));
+        assert(!alive.Save("cppui_moved.png", gfx::ImageFormat::Png));
+        assert(!alive.Save("cppui_moved.jpg", gfx::ImageFormat::Jpeg));
+        ExpectThrows<std::invalid_argument>([&]() -> void {
+            (void)alive.Clone();
+        });
+        ExpectThrows<std::invalid_argument>([&]() -> void {
+            (void)alive.Clone(core::Rect(0.0f, 0.0f, 2.0f, 2.0f), gfx::PixelFormat::Format32bppArgb);
+        });
+
+        // Clone with negative origin and extent exceeding source bounds (hits sy/sx skip branches)
+        const auto paddedClone = movedDst.Clone(core::Rect(-1.0f, -1.0f, 6.0f, 6.0f), gfx::PixelFormat::Format32bppArgb);
+        assert(paddedClone != nullptr && paddedClone->GetWidth() == 6U && paddedClone->GetHeight() == 6U);
+
+        // Copy-assign from valid into moved-from, and from moved-from into valid
+        alive = movedDst;
+        assert(alive.GetWidth() == 4U && alive.GetHeight() == 4U);
+        gfx::Bitmap emptySrc = MakePatternBitmap(2, 2);
+        gfx::Bitmap sink(std::move(emptySrc));
+        (void)sink;
+        alive = emptySrc;
+        assert(alive.GetWidth() == 0U && alive.GetHeight() == 0U);
+
+        // All 7 RotateFlipType modes on a non-square bitmap
+        const std::array<gfx::RotateFlipType, 7> modes = {{
+            gfx::RotateFlipType::RotateNoneFlipNone,
+            gfx::RotateFlipType::Rotate90FlipNone,
+            gfx::RotateFlipType::Rotate180FlipNone,
+            gfx::RotateFlipType::Rotate270FlipNone,
+            gfx::RotateFlipType::RotateNoneFlipX,
+            gfx::RotateFlipType::RotateNoneFlipY,
+            gfx::RotateFlipType::RotateNoneFlipXY
+        }};
+        for (const gfx::RotateFlipType mode : modes) {
+            gfx::Bitmap rectBmp = MakePatternBitmap(3, 2);
+            rectBmp.RotateFlip(mode);
+            assert(rectBmp.GetWidth() > 0U && rectBmp.GetHeight() > 0U);
+        }
+    }
 }
 
 /// <summary>

@@ -1481,6 +1481,7 @@ struct FakeWin32BtState {
     std::int32_t sendRc = 2;
     std::int32_t recvRc = 2;
     bool radioNull = false;
+    bool radioHandleNull = false;
     bool radioInfoFail = false;
     bool deviceFirstNull = false;
     std::uint32_t deviceStep = 0U;
@@ -1554,7 +1555,7 @@ static auto FakeBtFindFirstRadio(const void*, void** const phRadio) -> void* {
         return nullptr;
     }
     if (phRadio != nullptr) {
-        *phRadio = reinterpret_cast<void*>(std::uintptr_t{0x1111U});
+        *phRadio = g_w32Bt.radioHandleNull ? nullptr : reinterpret_cast<void*>(std::uintptr_t{0x1111U});
     }
     return reinterpret_cast<void*>(std::uintptr_t{0x2222U});
 }
@@ -1597,6 +1598,18 @@ static auto FakeBtFindNextDevice(void*, void* const infoPtr) -> std::int32_t {
         info->fConnected = FALSE;
         info->ulClassofDevice = 0x200U;
         g_w32Bt.deviceStep = 2U;
+        return 1;
+    }
+    if (g_w32Bt.deviceStep == 2U) {
+        auto* const info = static_cast<BLUETOOTH_DEVICE_INFO*>(infoPtr);
+        const wchar_t* const unkName = L"Unpaired";
+        std::memcpy(info->szName, unkName, (std::wcslen(unkName) + 1U) * sizeof(wchar_t));
+        info->Address.ullLong = 0xAABBCCDDEE03ULL;
+        info->fAuthenticated = FALSE;
+        info->fRemembered = FALSE;
+        info->fConnected = FALSE;
+        info->ulClassofDevice = 0x300U;
+        g_w32Bt.deviceStep = 3U;
         return 1;
     }
     return 0;
@@ -1663,6 +1676,9 @@ static auto TestWin32BluetoothTransportAllBranches() -> void {
     g_w32Bt.radioNull = true;
     assert(!bt.IsAvailable());
     g_w32Bt.radioNull = false;
+    g_w32Bt.radioHandleNull = true;
+    assert(bt.GetLocalAddress().empty());
+    g_w32Bt.radioHandleNull = false;
     g_w32Bt.radioInfoFail = true;
     assert(bt.GetLocalAddress().empty());
     g_w32Bt.radioInfoFail = false;
@@ -1677,10 +1693,12 @@ static auto TestWin32BluetoothTransportAllBranches() -> void {
     assert(bt.DiscoverDevices(2500U).error().code == IoErrorCode::NotSupported);
     g_w32Bt.deviceFirstNull = false;
     const auto devs = bt.ListPairedDevices();
-    assert(devs.has_value() && devs->size() == 2U);
+    assert(devs.has_value() && devs->size() == 3U);
     assert((*devs)[0].name == "PiPeer" && (*devs)[0].isPaired && (*devs)[0].isConnected);
     assert((*devs)[1].name.empty() && (*devs)[1].isPaired && !(*devs)[1].isConnected);
-    assert(bt.DiscoverDevices(100U).value().size() == 2U);
+    assert((*devs)[2].name == "Unpaired" && !(*devs)[2].isPaired && !(*devs)[2].isConnected);
+    assert(bt.DiscoverDevices(0U).value().size() == 3U);
+    assert(bt.DiscoverDevices(100000U).value().size() == 3U);
 
     // 4. Closed-state Write/Read/Accept
     std::uint8_t buf[8]{};
@@ -2005,11 +2023,16 @@ static auto TestSerialAndBluetoothMovedFromAndEdgeBranches() -> void {
 
         bp.SetRole(BluetoothRole::Server);
         bp.SetChannel(1U);
+        rawBt->available.store(false, std::memory_order_release);
+        assert(!bp.IsBluetoothAvailable());
+        rawBt->available.store(true, std::memory_order_release);
+        assert(bp.IsBluetoothAvailable());
+        assert(!bp.IsOpen());
         rawBt->listenError = IoError::Make(IoErrorCode::Busy, "busy");
         assert(bp.Open().error().code == IoErrorCode::Busy);
         rawBt->listenError = IoError{};
         assert(bp.Open().has_value());
-        assert(bp.IsListening() && !bp.IsConnected());
+        assert(bp.IsListening() && !bp.IsConnected() && bp.IsOpen());
         bp.Disconnect(); // listening-only disconnect
 
         assert(bp.Accept(10U).error().code == IoErrorCode::NotOpen);
@@ -2024,10 +2047,16 @@ static auto TestSerialAndBluetoothMovedFromAndEdgeBranches() -> void {
         bp.OnErrorReceived(deadTok, [](const cppui::io::IoError&) -> void {});
         bp.OnConnectionChanged(deadTok, [](bool) -> void {});
         assert(bp.Accept(10U).has_value()); // auto-starts listener because data handler exists
+        assert(bp.IsOpen() && bp.IsConnected());
+        rawBt->QueueBytes("DEAD");
+        rawBt->QueueError(IoErrorCode::IoFailure, "dead err");
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        cppui::app::Application::DoEvents();
         assert(bp.Write(compat::span<const std::uint8_t>{}).value() == 0U);
         assert(bp.Read(compat::span<std::uint8_t>{}).value() == 0U);
         assert(bp.Connect().error().code == IoErrorCode::AlreadyOpen);
         bp.Disconnect();
+        cppui::app::Application::DoEvents();
 
         bp.SetRole(BluetoothRole::Client);
         bp.SetDeviceAddress("");
