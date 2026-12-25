@@ -951,7 +951,15 @@ static auto TestLinuxPtySerialPortEndToEnd() -> void {
     assert(master2 >= 0 && ::grantpt(master2) == 0 && ::unlockpt(master2) == 0);
     const char* const slave2 = ::ptsname(master2);
     assert(slave2 != nullptr);
-    const std::uint32_t bauds[] = { 1200U, 2400U, 4800U, 9600U, 19200U, 38400U, 57600U, 230400U, 460800U, 921600U };
+    const std::vector<std::uint32_t> bauds = {
+        1200U, 2400U, 4800U, 9600U, 19200U, 38400U, 57600U, 230400U
+#ifdef B460800
+        , 460800U
+#endif
+#ifdef B921600
+        , 921600U
+#endif
+    };
     for (const std::uint32_t b : bauds) {
         SerialConfig c;
         c.portName = slave2;
