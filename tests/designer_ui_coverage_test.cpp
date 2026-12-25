@@ -2613,6 +2613,85 @@ static auto TestWave4BranchCompletions() -> void {
         }
     }
 
+    // --- 11. InspectorPanel wrong-type FormDocument setters, rootless fallbacks, edge clicks/keys ---
+    {
+        designer::FormDocumentNode rootless;
+        designer::CommandHistoryManager hist;
+        surface::SelectionModel sm;
+        inspector::InspectorPanel rootlessIp(&rootless, &hist, &sm);
+        assert(!rootlessIp.GetInspectedProperties().empty());
+        assert(!rootlessIp.UnbindEvent("Load"));
+        assert(!rootlessIp.ChangeProperty("Background", designer::PropertyValue(core::Color(0, 0, 0, 255))));
+        assert(!rootlessIp.ChangeProperty("Padding", designer::PropertyValue(core::Thickness(4.0f))));
+
+        designer::FormDocumentNode doc = BuildRichFormDocument();
+        inspector::InspectorPanel ip(&doc, &hist, &sm);
+        ip.SetBounds(0.0f, 0.0f, 320.0f, 720.0f);
+        ip.Measure(core::Size(320.0f, 720.0f));
+        ip.Arrange(core::Rect(0.0f, 0.0f, 320.0f, 720.0f));
+
+        // Wrong-type ChangeProperty calls on FormDocument root settings
+        sm.ClearSelection();
+        const designer::PropertyValue wrongInt(std::int32_t(123));
+        const designer::PropertyValue wrongStr(std::string("not-a-bool"));
+        assert(!ip.ChangeProperty("DocumentKind", wrongInt));
+        assert(!ip.ChangeProperty("ResultType", wrongInt));
+        assert(!ip.ChangeProperty("ClassName", wrongInt));
+        assert(!ip.ChangeProperty("TargetNamespace", wrongInt));
+        assert(!ip.ChangeProperty("Title", wrongInt));
+        assert(!ip.ChangeProperty("DefaultTheme", wrongInt));
+        assert(!ip.ChangeProperty("UseMvvm", wrongInt));
+        assert(!ip.ChangeProperty("UseIoC", wrongInt));
+        assert(!ip.ChangeProperty("StartPosition", wrongInt));
+        assert(!ip.ChangeProperty("WindowState", wrongInt));
+        assert(!ip.ChangeProperty("Topmost", wrongStr));
+        assert(!ip.ChangeProperty("ShowInTaskbar", wrongStr));
+        assert(!ip.ChangeProperty("AutoSize", wrongStr));
+        assert(!ip.ChangeProperty("AutoSizeMode", wrongInt));
+
+        // Multi-selection with DisplayName == primary->GetName()
+        const auto* const btn = doc.FindByName("submitBtn");
+        const auto* const tb = doc.FindByName("inputBox");
+        assert(btn != nullptr && tb != nullptr);
+        const std::string btnUuid = btn->GetUuid();
+        if (auto* const mBtn = doc.FindByUuid(btnUuid)) {
+            mBtn->SetProperty("DisplayName", designer::PropertyValue(std::string("submitBtn")));
+        }
+        sm.SetSelection(btnUuid);
+        sm.AddToSelection(tb->GetUuid());
+        assert(RenderToCount(ip) > 0);
+
+        // Single selection edge clicks & unhandled keys
+        sm.SetSelection(btnUuid);
+        ip.SetCurrentTab(inspector::InspectorTab::Properties);
+        ip.SetFilterText("FontWeight");
+        const auto fwProp = ip.FindProperty("FontWeight");
+        assert(fwProp.has_value() && !fwProp->enumOptions.empty());
+        // Open dropdown & click top padding (relY < 0.0f inside popupRect: y = 160..162)
+        assert(SendPointer(ip, input::StandardEvents::PointerPressed, core::Point(200.0f, 146.0f)));
+        assert(SendPointer(ip, input::StandardEvents::PointerPressed, core::Point(200.0f, 161.0f)));
+        // Open dropdown & click bottom padding (selIdx >= options.size())
+        const float popupBottom = 160.0f + static_cast<float>(fwProp->enumOptions.size()) * 24.0f + 4.0f;
+        assert(SendPointer(ip, input::StandardEvents::PointerPressed, core::Point(200.0f, 146.0f)));
+        assert(SendPointer(ip, input::StandardEvents::PointerPressed, core::Point(200.0f, popupBottom - 0.5f)));
+
+        // Non-bool row left column click (rowRect.Contains && !valRect.Contains)
+        ip.SetFilterText("Width");
+        (void)SendPointer(ip, input::StandardEvents::PointerPressed, core::Point(40.0f, 146.0f));
+
+        // Events tab bound row non-unbind click & left-column click
+        ip.SetCurrentTab(inspector::InspectorTab::Events);
+        assert(ip.BindEvent("Click", "OnSubmitBtnClick"));
+        ip.SetFilterText("Click");
+        (void)SendPointer(ip, input::StandardEvents::PointerPressed, core::Point(160.0f, 146.0f));
+        (void)SendPointer(ip, input::StandardEvents::PointerPressed, core::Point(40.0f, 146.0f));
+
+        // OnKeyDownCore with no active dropdown/edit and unhandled key
+        (void)SendKey(ip, input::Key::Escape);
+        (void)SendKey(ip, input::Key::Enter);
+        (void)SendKey(ip, input::Key::B);
+    }
+
     compat::println("  [PASS] Wave 4 branch completions complete.");
 }
 

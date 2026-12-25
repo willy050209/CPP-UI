@@ -2655,6 +2655,69 @@ static auto TestWave4BranchCoverage() -> void {
             assert(rectBmp.GetWidth() > 0U && rectBmp.GetHeight() > 0U);
         }
     }
+
+    // --- 16. SoftwareRenderTarget DrawText/DrawTextLayout Win32 + fallback culling & clipping ---
+    {
+        ren::SoftwareRenderTarget rt;
+        rt.Resize(64, 64);
+        const txt::FontDescriptor font("Segoe UI", 14.0f);
+        const txt::TextLayoutEngine& engine = txt::TextLayoutEngine::Get();
+        const txt::TextLayout bigLayout = engine.CreateLayout("Hello World", font, 10000.0f, 10000.0f);
+        const txt::TextLayout smallLayout = engine.CreateLayout("Small", font, 100.0f, 40.0f);
+
+        // Zero DPI scale fallback on both DrawText and DrawTextLayout
+        rt.SetDpiScale(0.0f);
+        rt.DrawText("Dpi0", core::Point(2.0f, 2.0f), "Segoe UI", 14.0f, 400, 0, gfx::Colors::White);
+        rt.DrawTextLayout(smallLayout.GetNativeHandle(), core::Point(2.0f, 2.0f), gfx::Colors::White);
+        rt.SetDpiScale(1.0f);
+
+        // Native DrawText clip-out on X/Y, all 4 bbox cull edges, and partially clipped italic draw
+        rt.DrawText("Hi", core::Point(2.0f, 2.0f), "Segoe UI", 14.0f, 400, 0, gfx::Colors::White, core::Rect(200.0f, 0.0f, 10.0f, 10.0f));
+        rt.DrawText("Hi", core::Point(2.0f, 2.0f), "Segoe UI", 14.0f, 400, 0, gfx::Colors::White, core::Rect(0.0f, 200.0f, 10.0f, 10.0f));
+        rt.DrawText("Hi", core::Point(500.0f, 10.0f), "Segoe UI", 14.0f, 400, 0, gfx::Colors::White);
+        rt.DrawText("Hi", core::Point(-500.0f, 10.0f), "Segoe UI", 14.0f, 400, 0, gfx::Colors::White);
+        rt.DrawText("Hi", core::Point(10.0f, 500.0f), "Segoe UI", 14.0f, 400, 0, gfx::Colors::White);
+        rt.DrawText("Hi", core::Point(10.0f, -500.0f), "Segoe UI", 14.0f, 400, 0, gfx::Colors::White);
+        rt.DrawText("Hello", core::Point(-4.0f, -4.0f), "Segoe UI", 14.0f, 400, 2, gfx::Colors::White, core::Rect(0.0f, 0.0f, 24.0f, 24.0f));
+
+        // Native DrawTextLayout (>8000 layout dims, partial clip, all 4 bbox cull edges, X/Y clip-out)
+        rt.DrawTextLayout(bigLayout.GetNativeHandle(), core::Point(2.0f, 2.0f), gfx::Colors::White);
+        rt.DrawTextLayout(bigLayout.GetNativeHandle(), core::Point(-4.0f, -4.0f), gfx::Colors::White, core::Rect(0.0f, 0.0f, 20.0f, 20.0f));
+        rt.DrawTextLayout(bigLayout.GetNativeHandle(), core::Point(500.0f, 10.0f), gfx::Colors::White);
+        rt.DrawTextLayout(bigLayout.GetNativeHandle(), core::Point(-500.0f, 10.0f), gfx::Colors::White);
+        rt.DrawTextLayout(bigLayout.GetNativeHandle(), core::Point(10.0f, 500.0f), gfx::Colors::White);
+        rt.DrawTextLayout(bigLayout.GetNativeHandle(), core::Point(10.0f, -500.0f), gfx::Colors::White);
+        rt.DrawTextLayout(bigLayout.GetNativeHandle(), core::Point(2.0f, 2.0f), gfx::Colors::White, core::Rect(200.0f, 0.0f, 10.0f, 10.0f));
+        rt.DrawTextLayout(bigLayout.GetNativeHandle(), core::Point(2.0f, 2.0f), gfx::Colors::White, core::Rect(0.0f, 200.0f, 10.0f, 10.0f));
+        rt.DrawTextLayout(smallLayout.GetNativeHandle(), core::Point(2.0f, 2.0f), gfx::Colors::White);
+
+        // Pure-C++ fallback DrawText & DrawTextLayout clipping / line-height branches
+        {
+            ren::detail::ScopedForceFallbackTextRender guard(true);
+            rt.DrawText("A\x01\n\xE4\xB8\xAD", core::Point(-2.0f, -2.0f), "Segoe UI", 14.0f, 400, 0, gfx::Colors::White, core::Rect(0.0f, 0.0f, 12.0f, 12.0f));
+            rt.DrawText("Z\xE4\xB8\xAD", core::Point(56.0f, 56.0f), "Segoe UI", 14.0f, 400, 0, gfx::Colors::White, core::Rect(0.0f, 0.0f, 64.0f, 64.0f));
+
+            txt::TextLayout::Impl fbImpl;
+            fbImpl.font = font;
+            fbImpl.text = "Hi\nLo";
+            txt::TextLine l0;
+            l0.startIndex = 0;
+            l0.length = 2;
+            l0.bounds = core::Rect(0.0f, 0.0f, 20.0f, 40.0f);
+            txt::TextLine l1;
+            l1.startIndex = 3;
+            l1.length = 2;
+            l1.bounds = core::Rect(0.0f, 40.0f, 20.0f, 6.0f);
+            txt::TextLine l2;
+            l2.startIndex = 99;
+            l2.length = 2;
+            l2.bounds = core::Rect(0.0f, 46.0f, 20.0f, 12.0f);
+            fbImpl.lines.push_back(l0);
+            fbImpl.lines.push_back(l1);
+            fbImpl.lines.push_back(l2);
+            rt.DrawTextLayout(&fbImpl, core::Point(0.0f, 0.0f), gfx::Colors::White);
+        }
+    }
 }
 
 /// <summary>
