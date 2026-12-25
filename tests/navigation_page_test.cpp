@@ -619,6 +619,231 @@ static auto TestNewWindowAndModalWindow() -> void {
     compat::println("[PASS] TestNewWindowAndModalWindow");
 }
 
+/// <summary>
+/// Exercises remaining branch coverage in ModalOverlayHost, Navigator, and PageHostForm.
+/// 補齊 ModalOverlayHost、Navigator 與 PageHostForm 剩餘分支覆蓋率。
+/// </summary>
+static auto TestNavigatorAndPageHostBranchCoverage() -> void {
+    // 1. Replace on empty back stack + HandleOwnerClosed idempotency + non-owned child window
+    {
+        auto owner = std::make_shared<Form>();
+        owner->SetFormSize(500U, 400U);
+        auto& nav = owner->GetNavigator();
+
+        auto pFirst = std::make_shared<TestVoidPage>("ReplaceEmpty");
+        NavigationOptions replaceOpts;
+        replaceOpts.mode = PresentationMode::Replace;
+        nav.Navigate(pFirst, replaceOpts);
+        assert(nav.GetBackStackDepth() == 1U && nav.GetCurrentPage() == pFirst);
+
+        auto freeWin = std::make_shared<TestVoidPage>("FreeWin");
+        NavigationOptions freeOpts;
+        freeOpts.mode = PresentationMode::NewWindow;
+        freeOpts.closeWithOwner = false;
+        nav.Navigate(freeWin, freeOpts);
+        assert(nav.GetOpenWindowCount() == 1U);
+
+        owner->Close();
+        // Calling HandleOwnerClosed again hits ownerTearingDown early return
+        nav.HandleOwnerClosed();
+        assert(freeWin->GetHostForm() != nullptr && !freeWin->GetHostForm()->IsDisposed());
+        freeWin->GetHostForm()->Close();
+    }
+
+    // 2. ModalOverlayHost edge cases: empty preferred size, oversized preferred size,
+    //    Collapsed visibility HitTest, non-printable/non-ASCII TextInput, destroyed saved focus token,
+    //    and OnPointerPressedCore with dismissOnBackdropClick=false / source != host.
+    {
+        auto host = std::make_shared<Form>();
+        host->SetFormSize(200U, 150U);
+        auto base = std::make_shared<TestVoidPage>("Base");
+        host->SetRootPage(base);
+
+        // Give saved focus a short-lived button that is destroyed before overlay closes
+        {
+            auto ephemeral = std::make_shared<cppui::controls::Button>("Ephemeral");
+            cppui::input::FocusManager::Get().SetFocus(ephemeral.get());
+        }
+
+        auto ovNoDismiss = std::make_shared<TestVoidPage>("NoDismiss");
+        ovNoDismiss->SetPreferredSize(0.0f, 0.0f); // hits default 420x300 clamped to 200x150
+        NavigationOptions ovOpts;
+        ovOpts.mode = PresentationMode::ModalOverlay;
+        ovOpts.dismissOnBackdropClick = false;
+        ovOpts.dismissOnEscape = true;
+        host->GetNavigator().Navigate(ovNoDismiss, ovOpts);
+
+        auto* const layer = host->GetOverlayLayer();
+        layer->Measure(cppui::core::Size(200.0f, 150.0f));
+        layer->Arrange(cppui::core::Rect(0.0f, 0.0f, 200.0f, 150.0f));
+
+        // Backdrop click with dismissOnBackdropClick=false does not close
+        auto* const hitHost = layer->HitTest(cppui::core::Point(2.0f, 2.0f));
+        auto* const hitUi = dynamic_cast<cppui::core::UIElement*>(hitHost);
+        assert(hitUi != nullptr);
+        cppui::input::PointerEventArgs pressArgs(
+            cppui::input::StandardEvents::PointerPressed,
+            hitUi,
+            cppui::core::Point(2.0f, 2.0f),
+            cppui::pal::RawMouseButton::Left,
+            cppui::pal::KeyModifiers::None
+        );
+        hitUi->RaiseEvent(pressArgs);
+        assert(host->GetNavigator().GetOverlayCount() == 1U);
+
+        // Empty-bounds OnRender on collapsed/zero-size host + Collapsed HitTest returns nullptr
+        hitUi->SetVisibility(cppui::layout::Visibility::Collapsed);
+        assert(hitUi->HitTest(cppui::core::Point(2.0f, 2.0f)) == nullptr);
+        hitUi->SetVisibility(cppui::layout::Visibility::Visible);
+        hitUi->Arrange(cppui::core::Rect(0.0f, 0.0f, 0.0f, 0.0f));
+        cppui::rendering::DisplayList dl;
+        dl.BeginRecord();
+        cppui::rendering::DrawingContext dc(dl);
+        hitUi->Render(dc);
+        dl.EndRecord();
+
+        // Non-printable & non-ASCII TextInput while focus is inside overlay
+        auto ovChild = std::make_shared<cppui::controls::Button>("OvChild");
+        ovNoDismiss->SetContent(ovChild);
+        cppui::input::FocusManager::Get().SetFocus(ovChild.get());
+
+        cppui::pal::RawInputEvent ctrlTxt{};
+        ctrlTxt.type = cppui::pal::RawEventType::TextInput;
+        ctrlTxt.text.codepoint = 0x0AU;
+        assert(host->GetNavigator().HandleOverlayRawInput(ctrlTxt));
+        ctrlTxt.text.codepoint = 0x100U;
+        assert(host->GetNavigator().HandleOverlayRawInput(ctrlTxt));
+
+        // KeyUp with focus inside overlay
+        cppui::pal::RawInputEvent keyUp{};
+        keyUp.type = cppui::pal::RawEventType::KeyUp;
+        keyUp.key.virtualKey = static_cast<std::uint32_t>(cppui::input::Key::B);
+        assert(host->GetNavigator().HandleOverlayRawInput(keyUp));
+
+        assert(host->GetNavigator().DismissTopOverlay());
+        host->Close();
+    }
+
+    // 3. PageHostForm default size (0,0 preferred -> 640x480) & ShowDialog when already disposed in OnNavigatedTo
+    {
+        auto pDefault = std::make_shared<TestVoidPage>("");
+        pDefault->SetPreferredSize(0.0f, 0.0f);
+        PageHostForm hostDefault(pDefault);
+        assert(hostDefault.GetTitle() == "CPPUI Page");
+        assert(hostDefault.GetFormSize().width == 640.0f && hostDefault.GetFormSize().height == 480.0f);
+        hostDefault.Close();
+
+        auto pSelfClose = std::make_shared<TestVoidPage>("SelfClose");
+        auto hostSelfClose = std::make_shared<PageHostForm>(pSelfClose);
+        pSelfClose->autoAction = [hostSelfClose](TestVoidPage&, const NavigationContext&) -> void {
+            hostSelfClose->Close();
+        };
+        (void)hostSelfClose->ShowDialog(nullptr);
+        assert(hostSelfClose->IsDisposed());
+    }
+
+    // 4. Form::SetContent / HandleOwnerClosing with no active overlay and no active stack page
+    {
+        Form bare;
+        FormClosingEventArgs closeArgs;
+        bare.GetNavigator().HandleOwnerClosing(closeArgs);
+        assert(!closeArgs.Cancel);
+        bare.Close();
+    }
+
+    // 5. Stacked ModalOverlay where BOTTOM overlay completes first,
+    //    IsHitTestVisible(false) HitTest, source != host OnPointerPressedCore,
+    //    TextInput with focus outside overlay, KeyDown/KeyUp with null focus.
+    {
+        auto host = std::make_shared<Form>();
+        host->SetFormSize(400U, 300U);
+        auto base = std::make_shared<TestVoidPage>("StackBase");
+        auto baseBtn = std::make_shared<cppui::controls::Button>("OutsideBtn");
+        base->SetContent(baseBtn);
+        host->SetRootPage(base);
+
+        NavigationOptions ovOpts;
+        ovOpts.mode = PresentationMode::ModalOverlay;
+        ovOpts.dismissOnBackdropClick = true;
+        auto bottomOv = std::make_shared<TestTypedPage<std::int32_t>>("BottomOv");
+        auto topOv = std::make_shared<TestVoidPage>("TopOv");
+        std::int32_t bottomVal = -1;
+        host->GetNavigator().Navigate<std::int32_t>(bottomOv, ovOpts, [&](compat::optional<std::int32_t> r) -> void {
+            bottomVal = r.value_or(-9);
+        });
+        host->GetNavigator().Navigate(topOv, ovOpts);
+        assert(host->GetNavigator().GetOverlayCount() == 2U);
+
+        // KeyDown/KeyUp with null focus & TextInput with focus outside overlay
+        cppui::input::FocusManager::Get().SetFocus(nullptr);
+        cppui::pal::RawInputEvent kd{};
+        kd.type = cppui::pal::RawEventType::KeyDown;
+        kd.key.virtualKey = static_cast<std::uint32_t>(cppui::input::Key::C);
+        assert(host->GetNavigator().HandleOverlayRawInput(kd));
+        kd.type = cppui::pal::RawEventType::KeyUp;
+        assert(host->GetNavigator().HandleOverlayRawInput(kd));
+
+        cppui::input::FocusManager::Get().SetFocus(baseBtn.get());
+        cppui::pal::RawInputEvent txt{};
+        txt.type = cppui::pal::RawEventType::TextInput;
+        txt.text.codepoint = 'X';
+        assert(host->GetNavigator().HandleOverlayRawInput(txt));
+
+        // IsHitTestVisible(false) + source != host in OnPointerPressedCore
+        auto* const layer = host->GetOverlayLayer();
+        layer->Measure(cppui::core::Size(400.0f, 300.0f));
+        layer->Arrange(cppui::core::Rect(0.0f, 0.0f, 400.0f, 300.0f));
+        auto* const topHitUi = dynamic_cast<cppui::core::UIElement*>(layer->HitTest(cppui::core::Point(2.0f, 2.0f)));
+        assert(topHitUi != nullptr);
+        topHitUi->SetHitTestVisible(false);
+        assert(topHitUi->HitTest(cppui::core::Point(2.0f, 2.0f)) == nullptr);
+        topHitUi->SetHitTestVisible(true);
+
+        auto topChild = std::make_shared<cppui::controls::Button>("TopChild");
+        topOv->SetContent(topChild);
+        layer->Measure(cppui::core::Size(400.0f, 300.0f));
+        layer->Arrange(cppui::core::Rect(0.0f, 0.0f, 400.0f, 300.0f));
+        cppui::input::PointerEventArgs childSrcPress(
+            cppui::input::StandardEvents::PointerPressed,
+            topChild.get(),
+            cppui::core::Point(200.0f, 150.0f),
+            cppui::pal::RawMouseButton::Left,
+            cppui::pal::KeyModifiers::None
+        );
+        topChild->RaiseEvent(childSrcPress);
+        assert(host->GetNavigator().GetOverlayCount() == 2U);
+
+        // Complete the BOTTOM overlay while topOv is on top (hits std::find_if skip branch)
+        bottomOv->Complete(55);
+        assert(bottomVal == 55 && host->GetNavigator().GetOverlayCount() == 1U);
+        host->Close();
+    }
+
+    // 6. PageHostForm ShowDialog when OnNavigatedTo sets DialogResult without calling Close(),
+    //    double Show() skipping duplicate OnNavigatedTo, and ModalWindow title fallback to page title.
+    {
+        auto pSetRes = std::make_shared<TestVoidPage>("PageTitleFallback");
+        NavigationOptions mOpts;
+        mOpts.mode = PresentationMode::ModalWindow;
+        auto hostSetRes = std::make_shared<PageHostForm>(pSetRes, mOpts);
+        assert(hostSetRes->GetTitle() == "PageTitleFallback");
+        pSetRes->autoAction = [hostSetRes](TestVoidPage&, const NavigationContext&) -> void {
+            hostSetRes->SetDialogResult(cppui::app::DialogResult::OK);
+        };
+        assert(hostSetRes->ShowDialog(nullptr) == cppui::app::DialogResult::OK);
+        assert(hostSetRes->IsDisposed());
+
+        auto pDoubleShow = std::make_shared<TestVoidPage>("DoubleShow");
+        PageHostForm hostDoubleShow(pDoubleShow);
+        hostDoubleShow.Show();
+        hostDoubleShow.Show();
+        assert(pDoubleShow->navigatedToCount == 1U);
+        hostDoubleShow.Close();
+    }
+
+    compat::println("[PASS] TestNavigatorAndPageHostBranchCoverage");
+}
+
 } // namespace
 
 /// <summary>
@@ -635,6 +860,7 @@ int main() {
     TestPushReplaceAndBackStack();
     TestModalOverlayBlockingAndDismissal();
     TestNewWindowAndModalWindow();
+    TestNavigatorAndPageHostBranchCoverage();
 
     compat::println("==========================================================");
     compat::println(" ALL NAVIGATION & PAGE TESTS PASSED!                      ");
