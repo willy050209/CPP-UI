@@ -320,7 +320,7 @@ endif()
 # -----------------------------------------------------------------------------
 if(CPPUI_ENABLE_COVERAGE)
     set_property(TEST ${CPPUI_ALL_TESTS} APPEND PROPERTY
-        ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/profraw/%p_%m.profraw"
+        ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/coverage/profraw/%p_%m.profraw"
     )
 endif()
 

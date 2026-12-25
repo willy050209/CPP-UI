@@ -130,7 +130,7 @@
       "output": { "outputOnFailure": true },
       "environment": {
         "PATH": "C:\\Program Files\\LLVM\\bin;$penv{PATH}",
-        "LLVM_PROFILE_FILE": "${sourceDir}/out/build/clang-coverage/profraw/%p_%m.profraw"
+        "LLVM_PROFILE_FILE": "${sourceDir}/out/build/clang-coverage/coverage/profraw/%p_%m.profraw"
       }
     }
   ]
