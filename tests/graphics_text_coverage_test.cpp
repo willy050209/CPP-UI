@@ -2718,6 +2718,74 @@ static auto TestWave4BranchCoverage() -> void {
             rt.DrawTextLayout(&fbImpl, core::Point(0.0f, 0.0f), gfx::Colors::White);
         }
     }
+
+    // --- 17. Wave 6 exact zero-count branch targets (Bitmap, DisplayListRenderer, GraphicsPath, ImageFilters) ---
+    {
+        // Bitmap targets
+        gfx::Bitmap movedSrc = MakePatternBitmap(4, 4);
+        gfx::Bitmap sinkBmp(std::move(movedSrc));
+        assert(movedSrc.GetPixelFormat() == gfx::PixelFormat::Format32bppArgb);
+        gfx::Bitmap zeroCopy(movedSrc);
+        ExpectThrows<std::invalid_argument>([&]() -> void { (void)zeroCopy.Clone(); });
+        assert(!zeroCopy.Save("cppui_zero.bmp", gfx::ImageFormat::Bmp));
+        ExpectThrows<std::out_of_range>([&]() -> void { sinkBmp.SetPixel(999U, 0U, gfx::Colors::Red); });
+        ExpectThrows<std::out_of_range>([&]() -> void { sinkBmp.SetPixel(0U, 999U, gfx::Colors::Red); });
+
+        const compat::filesystem::path upperPath = compat::filesystem::temp_directory_path() / "CPPUI_W6_UPPER.BMP";
+        [[maybe_unused]] const bool savedUpper = sinkBmp.Save(upperPath.string(), gfx::ImageFormat::Auto);
+        assert(savedUpper);
+        std::error_code upperRmEc;
+        [[maybe_unused]] const bool removedUpper = compat::filesystem::remove(upperPath, upperRmEc);
+
+        // DisplayListRenderer targets (zero-size bitmap, clipped-out image, zero opacity)
+        ren::DisplayList dl;
+        dl.BeginRecord();
+        ren::DrawingContext dc(dl);
+        dc.DrawImage(&zeroCopy, core::Rect(0.0f, 0.0f, 10.0f, 10.0f), core::Rect(0.0f, 0.0f, 10.0f, 10.0f), 1.0f);
+        dc.PushClip(core::Rect(500.0f, 500.0f, 10.0f, 10.0f));
+        dc.DrawImage(&sinkBmp, core::Rect(0.0f, 0.0f, 10.0f, 10.0f), core::Rect(0.0f, 0.0f, 4.0f, 4.0f), 1.0f);
+        dc.PopClip();
+        dc.PushOpacity(0.0f);
+        dc.DrawRectangle(core::Rect(0.0f, 0.0f, 10.0f, 10.0f), gfx::Colors::Red);
+        dc.DrawText("x", core::Point(0.0f, 0.0f), txt::FontDescriptor("Segoe UI", 12.0f), gfx::Colors::White);
+        dc.PopOpacity();
+        dl.EndRecord();
+        ren::SoftwareRenderTarget dlTarget;
+        dlTarget.Resize(32, 32);
+        ren::DisplayListRenderer dlRenderer;
+        dlRenderer.Render(dl, &dlTarget);
+
+        // GraphicsResourcePool targets (continuous AddLine/AddLines/AddBezier, short AddClosedCurve, AddPath)
+        gfx::GraphicsPath connPath;
+        connPath.AddLine(core::Point(0.0f, 0.0f), core::Point(10.0f, 0.0f));
+        connPath.AddLine(core::Point(10.0f, 0.0f), core::Point(10.0f, 10.0f));
+        const std::array<core::Point, 2> contPts = {{ core::Point(10.0f, 10.0f), core::Point(20.0f, 10.0f) }};
+        connPath.AddLines(contPts);
+        connPath.AddBezier(core::Point(20.0f, 10.0f), core::Point(25.0f, 5.0f), core::Point(30.0f, 15.0f), core::Point(35.0f, 10.0f));
+        const std::array<core::Point, 2> shortPoly = {{ core::Point(0.0f, 0.0f), core::Point(5.0f, 5.0f) }};
+        connPath.AddPolygon(shortPoly);
+        gfx::GraphicsPath extraPath;
+        extraPath.AddLine(core::Point(40.0f, 10.0f), core::Point(50.0f, 10.0f));
+        connPath.AddPath(extraPath, false);
+        connPath.AddPath(extraPath, true);
+        connPath.Release();
+        extraPath.Release();
+
+        // ImageFilters targets (MeanBlur kernelSize=0, border-edge Canny)
+        ExpectThrows<std::invalid_argument>([&]() -> void {
+            gfx::Bitmap b = MakePatternBitmap(4, 4);
+            gfx::ImageFilters::MeanBlur(b, 0);
+        });
+        gfx::Bitmap borderBmp(5, 5);
+        borderBmp.Clear(gfx::Colors::Black);
+        for (std::uint32_t i = 0U; i < 5U; ++i) {
+            borderBmp.SetPixel(i, 0U, gfx::Colors::White);
+            borderBmp.SetPixel(i, 4U, gfx::Colors::White);
+            borderBmp.SetPixel(0U, i, gfx::Colors::White);
+            borderBmp.SetPixel(4U, i, gfx::Colors::White);
+        }
+        gfx::ImageFilters::Canny(borderBmp, 20, 60, 0.0f);
+    }
 }
 
 /// <summary>
