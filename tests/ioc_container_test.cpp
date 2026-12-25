@@ -348,6 +348,51 @@ static auto TestThreadSafeSingleton() -> void {
     compat::println("  ✔ Singleton 多執行緒並發解析執行緒安全驗證通過！");
 }
 
+/// <summary>
+/// Covers ServiceCollection template overload null-guard branches and valid registrations.
+/// 覆蓋 ServiceCollection 樣板重載之空指標防護與合法註冊分支。
+/// </summary>
+static auto TestServiceCollectionGuardBranches() -> void {
+    namespace ioc = cppui::ioc;
+    struct CovSvc final {};
+    ioc::ServiceCollection services;
+
+    bool threwNullInstance = false;
+    try {
+        services.AddSingleton<CovSvc>(std::shared_ptr<CovSvc>{});
+    } catch (const std::invalid_argument&) {
+        threwNullInstance = true;
+    }
+    assert(threwNullInstance);
+
+    bool threwNullSingletonFactory = false;
+    try {
+        services.AddSingleton<CovSvc>(std::function<std::shared_ptr<CovSvc>(ioc::IServiceProvider&)>{});
+    } catch (const std::invalid_argument&) {
+        threwNullSingletonFactory = true;
+    }
+    assert(threwNullSingletonFactory);
+
+    bool threwNullTransientFactory = false;
+    try {
+        services.AddTransient<CovSvc>(std::function<std::shared_ptr<CovSvc>(ioc::IServiceProvider&)>{});
+    } catch (const std::invalid_argument&) {
+        threwNullTransientFactory = true;
+    }
+    assert(threwNullTransientFactory);
+
+    services.AddSingleton<CovSvc>(std::make_shared<CovSvc>());
+    services.AddSingleton<CovSvc>([](ioc::IServiceProvider&) -> std::shared_ptr<CovSvc> {
+        return std::make_shared<CovSvc>();
+    });
+    services.AddTransient<CovSvc>([](ioc::IServiceProvider&) -> std::shared_ptr<CovSvc> {
+        return std::make_shared<CovSvc>();
+    });
+    const auto provider = services.BuildServiceProvider();
+    assert(provider->GetService<CovSvc>() != nullptr);
+    compat::println("  ✔ ServiceCollection 樣板空指標防護分支驗證通過！");
+}
+
 } // namespace
 
 /// <summary>
@@ -368,6 +413,7 @@ int main() {
     TestGetRequiredServiceBehavior();
     TestMultiLevelDependencyInjection();
     TestThreadSafeSingleton();
+    TestServiceCollectionGuardBranches();
 
     compat::println("==================================================");
     compat::println(" 全部 8 項 IoC 容器單元測試通過！");

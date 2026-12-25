@@ -2058,6 +2058,24 @@ static auto TestSerialAndBluetoothMovedFromAndEdgeBranches() -> void {
         bp.Disconnect();
         cppui::app::Application::DoEvents();
 
+        // Listen invalid channel > 30 throws std::invalid_argument via SetChannel() & ReadLine partial delimiter check on a clean port (no listener thread race)
+        ExpectThrows<std::invalid_argument>([&]() -> void { (void)bp.Listen(31U); });
+        {
+            auto cleanMock = std::make_unique<MockBluetoothTransport>();
+            auto* const cleanRaw = cleanMock.get();
+            BluetoothPort cleanBp(std::move(cleanMock));
+            cleanBp.SetRole(BluetoothRole::Client);
+            cleanBp.SetDeviceAddress("AA:BB:CC:DD:EE:01");
+            cleanBp.SetChannel(1U);
+            cleanBp.SetNewLine("\r\n");
+            assert(cleanBp.Connect().has_value());
+            cleanRaw->QueueBytes("A");
+            cleanRaw->QueueBytes("\r");
+            cleanRaw->QueueBytes("\n");
+            assert(cleanBp.ReadLine(10U).value() == "A");
+            cleanBp.Disconnect();
+        }
+
         bp.SetRole(BluetoothRole::Client);
         bp.SetDeviceAddress("");
         assert(bp.Connect().error().code == IoErrorCode::InvalidArgument);
@@ -2093,11 +2111,17 @@ static auto TestSerialAndBluetoothMovedFromAndEdgeBranches() -> void {
         sp.OnConnectionChanged(deadTok, [](bool) -> void {});
         assert(sp.Open().has_value());
         assert(sp.Open().error().code == IoErrorCode::AlreadyOpen);
+        assert(sp.StartListening().has_value());
+        rawSp->QueueBytes("DEAD");
+        rawSp->QueueError(IoErrorCode::IoFailure, "dead sp err");
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        cppui::app::Application::DoEvents();
         sp.SetDtrEnable(false); // open branch
         sp.SetRtsEnable(false); // open branch
         assert(sp.Write(compat::span<const std::uint8_t>{}).value() == 0U);
         assert(sp.Read(compat::span<std::uint8_t>{}).value() == 0U);
         sp.Close();
+        cppui::app::Application::DoEvents();
     }
 
     compat::println("[PASS] TestSerialAndBluetoothMovedFromAndEdgeBranches");
