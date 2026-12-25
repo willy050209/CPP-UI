@@ -4953,6 +4953,71 @@ static auto TestWave4BranchCoverage() -> void {
         });
     }
 
+    // --- Wave 6 exact zero-count branch targets (TextBox, TreeView, PictureBox) ---
+    {
+        // TextBox: explicit font + ApplyTheme, narrow scroll right/left, selection + IME composition render, trailing drag
+        controls::TextBox tb;
+        tb.SetFont(cppui::text::FontDescriptor("Arial", 16.0f));
+        tb.ApplyTheme(theme::ThemeManager::Get().GetCurrentTheme());
+        tb.SetText("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        tb.Measure(core::Size(60.0f, 30.0f));
+        tb.Arrange(core::Rect(0.0f, 0.0f, 60.0f, 30.0f));
+        input::FocusManager::Get().SetFocus(&tb);
+        SendKeyDown(&tb, input::Key::End);
+        LayoutAndRender(&tb, 60.0f, 30.0f);
+        SendKeyDown(&tb, input::Key::Home);
+        LayoutAndRender(&tb, 60.0f, 30.0f);
+
+        tb.SelectAll();
+        input::ImeCompositionEventArgs imeArgs(input::StandardEvents::ImeComposition, &tb, "組", 1, false);
+        input::EventRoute imeRoute(&tb);
+        imeRoute.DispatchBubble(input::StandardEvents::ImeComposition, imeArgs);
+        LayoutAndRender(&tb, 160.0f, 30.0f);
+        input::ImeCompositionEventArgs imeEnd(input::StandardEvents::ImeComposition, &tb, "", 0, true);
+        imeRoute.DispatchBubble(input::StandardEvents::ImeComposition, imeEnd);
+
+        // Trailing-hit click & drag on right half of characters
+        tb.SetText("ABCDEFGH");
+        LayoutAndRender(&tb, 200.0f, 30.0f);
+        SendPointer(&tb, input::StandardEvents::PointerPressed, core::Point(12.0f, 15.0f), pal::RawMouseButton::Left, pal::KeyModifiers::None, 1);
+        SendPointer(&tb, input::StandardEvents::PointerMoved, core::Point(36.0f, 15.0f), pal::RawMouseButton::Left, pal::KeyModifiers::None, 0);
+        SendPointer(&tb, input::StandardEvents::PointerReleased, core::Point(36.0f, 15.0f), pal::RawMouseButton::Left, pal::KeyModifiers::None, 0);
+        input::FocusManager::Get().ClearFocus();
+
+        // TreeView: Key::Down with no selection (-1) & scrolled viewport culling
+        controls::TreeView tv;
+        for (std::int32_t i = 0; i < 30; ++i) {
+            tv.AddRootItem(std::make_shared<controls::TreeViewItem>("Item " + std::to_string(i)));
+        }
+        tv.Measure(core::Size(120.0f, 100.0f));
+        tv.Arrange(core::Rect(0.0f, 0.0f, 120.0f, 100.0f));
+        SendKeyDown(&tv, input::Key::Down);
+        for (std::int32_t i = 0; i < 3; ++i) {
+            input::PointerEventArgs wheelEvt(
+                input::StandardEvents::PointerWheel,
+                &tv,
+                core::Point(50.0f, 50.0f),
+                pal::RawMouseButton::None,
+                pal::KeyModifiers::None,
+                0,
+                0,
+                -120
+            );
+            input::EventRoute wRoute(&tv);
+            wRoute.DispatchBubble(input::StandardEvents::PointerWheel, wheelEvt);
+        }
+        LayoutAndRender(&tv, 120.0f, 100.0f);
+
+        // PictureBox: 0x0 Bitmap copy-constructed from moved-from Bitmap
+        graphics::Bitmap tmpBmp(4, 4);
+        graphics::Bitmap sinkBmp(std::move(tmpBmp));
+        (void)sinkBmp;
+        auto zeroBmp = std::make_shared<graphics::Bitmap>(tmpBmp);
+        controls::PictureBox pb;
+        pb.SetImage(zeroBmp);
+        LayoutAndRender(&pb, 80.0f, 60.0f);
+    }
+
     compat::println("  [PASS] Wave 4 targeted branch coverage");
 }
 

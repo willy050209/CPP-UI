@@ -1018,6 +1018,137 @@ static auto TestNavigatorAndPageHostBranchCoverage() -> void {
         fZero.Close();
     }
 
+    // 9. Wave 6 exact zero-count targets: Navigator, PageHostForm, UIElement, InputManager, Signal
+    {
+        // Navigator KeyUp outside overlay, TextInput null focus, backdrop dismiss disabled,
+        // Collapsed HitTest, empty bounds OnRender, and destroyed savedFocus.
+        Form host;
+        host.SetFormSize(400U, 300U);
+        auto base = std::make_shared<TestVoidPage>("W6Base");
+        auto baseBtn = std::make_shared<cppui::controls::Button>("W6BaseBtn");
+        base->SetContent(baseBtn);
+        host.SetRootPage(base);
+
+        NavigationOptions ovOpts;
+        ovOpts.mode = PresentationMode::ModalOverlay;
+        ovOpts.dismissOnBackdropClick = false;
+        auto ov = std::make_shared<TestVoidPage>("W6Ov");
+        host.GetNavigator().Navigate(ov, ovOpts);
+
+        cppui::input::FocusManager::Get().SetFocus(baseBtn.get());
+        cppui::pal::RawInputEvent keyUp{};
+        keyUp.type = cppui::pal::RawEventType::KeyUp;
+        keyUp.key.virtualKey = static_cast<std::uint32_t>(cppui::input::Key::A);
+        assert(host.GetNavigator().HandleOverlayRawInput(keyUp));
+
+        cppui::input::FocusManager::Get().SetFocus(nullptr);
+        cppui::pal::RawInputEvent txt{};
+        txt.type = cppui::pal::RawEventType::TextInput;
+        txt.text.codepoint = 'A';
+        assert(host.GetNavigator().HandleOverlayRawInput(txt));
+
+        auto* const layer = host.GetOverlayLayer();
+        layer->Measure(cppui::core::Size(400.0f, 300.0f));
+        layer->Arrange(cppui::core::Rect(0.0f, 0.0f, 400.0f, 300.0f));
+        auto* const ovUi = dynamic_cast<cppui::core::UIElement*>(layer->HitTest(cppui::core::Point(2.0f, 2.0f)));
+        assert(ovUi != nullptr);
+        cppui::input::PointerEventArgs selfPress(
+            cppui::input::StandardEvents::PointerPressed,
+            ovUi,
+            cppui::core::Point(2.0f, 2.0f),
+            cppui::pal::RawMouseButton::Left,
+            cppui::pal::KeyModifiers::None
+        );
+        ovUi->RaiseEvent(selfPress);
+        assert(host.GetNavigator().GetOverlayCount() == 1U);
+
+        ovUi->SetVisibility(cppui::layout::Visibility::Collapsed);
+        assert(ovUi->HitTest(cppui::core::Point(2.0f, 2.0f)) == nullptr);
+        ovUi->SetVisibility(cppui::layout::Visibility::Visible);
+        ovUi->Arrange(cppui::core::Rect(0.0f, 0.0f, 0.0f, 0.0f));
+        cppui::rendering::DisplayList emptyDl;
+        emptyDl.BeginRecord();
+        cppui::rendering::DrawingContext emptyDc(emptyDl);
+        ovUi->Render(emptyDc);
+        emptyDl.EndRecord();
+        assert(host.GetNavigator().DismissTopOverlay());
+
+        auto tmpFocus = std::make_shared<cppui::controls::Button>("TmpFocus");
+        cppui::input::FocusManager::Get().SetFocus(tmpFocus.get());
+        auto ov2 = std::make_shared<TestVoidPage>("W6Ov2");
+        host.GetNavigator().Navigate(ov2, ovOpts);
+        tmpFocus.reset();
+        assert(host.GetNavigator().DismissTopOverlay());
+        host.Close();
+
+        // PageHostForm direct Cancel() sets DialogResult::Cancel
+        auto pDirectCancel = std::make_shared<TestVoidPage>("DirectCancel");
+        PageHostForm hostDirectCancel(pDirectCancel);
+        pDirectCancel->Cancel();
+        assert(hostDirectCancel.GetDialogResult() == cppui::app::DialogResult::Cancel);
+
+        // UIElement attached service replace/erase/null, AutoSize explicit dims, redundant focus, non-UI Visual child
+        cppui::controls::Button svcBtn("Svc");
+        svcBtn.SetAttachedService(0x1111U, nullptr);
+        svcBtn.SetAttachedService(0x2222U, std::make_shared<std::int32_t>(1));
+        svcBtn.SetAttachedService(0x2222U, std::make_shared<std::int32_t>(2));
+        svcBtn.SetAttachedService(0x2222U, nullptr);
+        svcBtn.SetAutoSize(true);
+        svcBtn.SetWidth(100.0f);
+        svcBtn.SetHeight(40.0f);
+        svcBtn.Measure(cppui::core::Size(200.0f, 100.0f));
+        svcBtn.Arrange(cppui::core::Rect(0.0f, 0.0f, 200.0f, 100.0f));
+        cppui::input::FocusManager::Get().SetFocus(&svcBtn);
+        cppui::input::FocusManager::Get().SetFocus(&svcBtn);
+        cppui::input::FocusManager::Get().SetFocus(nullptr);
+
+        cppui::layout::StackPanel sp;
+        sp.AddVisualChild(std::make_shared<cppui::core::Visual>());
+        auto hiddenBtn = std::make_shared<cppui::controls::Button>("Hidden");
+        hiddenBtn->SetVisible(false);
+        sp.AddVisualChild(hiddenBtn);
+        sp.Measure(cppui::core::Size(200.0f, 100.0f));
+        sp.Arrange(cppui::core::Rect(0.0f, 0.0f, 200.0f, 100.0f));
+
+        // InputManager ProcessRawEvent (MouseMove, WindowFocusLost, default) & dead popup purging
+        Form evtHost;
+        evtHost.SetFormSize(200U, 200U);
+        auto pop = std::make_shared<cppui::controls::Popup>(std::make_shared<cppui::controls::Button>("P"));
+        auto deadTok = cppui::core::LifetimeToken::Create();
+        deadTok.Invalidate();
+        cppui::input::InputManager::Get().RegisterOpenPopup(pop.get(), deadTok);
+
+        cppui::pal::RawInputEvent mm{};
+        mm.type = cppui::pal::RawEventType::MouseMove;
+        cppui::input::InputManager::Get().ProcessRawEvent(evtHost, mm);
+        cppui::pal::RawInputEvent md{};
+        md.type = cppui::pal::RawEventType::MouseDown;
+        md.mouse.button = cppui::pal::RawMouseButton::Left;
+        cppui::input::InputManager::Get().ProcessRawEvent(evtHost, md);
+        cppui::pal::RawInputEvent fl{};
+        fl.type = cppui::pal::RawEventType::WindowFocusLost;
+        cppui::input::InputManager::Get().ProcessRawEvent(evtHost, fl);
+        cppui::pal::RawInputEvent defEvt{};
+        defEvt.type = cppui::pal::RawEventType::WindowResize;
+        cppui::input::InputManager::Get().ProcessRawEvent(evtHost, defEvt);
+        evtHost.Close();
+
+        // Signal.hpp branches (same value, Unsubscribe missing, Connection self-move/double-disconnect, Bind null/expired)
+        cppui::reactive::Signal<std::int32_t> sig(5);
+        sig.Set(5);
+        sig.Unsubscribe(999999U);
+        cppui::reactive::Connection conn = sig.Connect([](const std::int32_t&, const std::int32_t&) -> void {});
+        cppui::reactive::Connection* const pConn = &conn;
+        conn = std::move(*pConn);
+        conn.Disconnect();
+        conn.Disconnect();
+        (void)sig.Bind<cppui::controls::Button>(nullptr, [](cppui::controls::Button&, const std::int32_t&) -> void {});
+        auto tmpBindBtn = std::make_shared<cppui::controls::Button>("Bind");
+        (void)sig.Bind(tmpBindBtn, [](cppui::controls::Button&, const std::int32_t&) -> void {});
+        tmpBindBtn.reset();
+        sig.Set(10);
+    }
+
     compat::println("[PASS] TestNavigatorAndPageHostBranchCoverage");
 }
 
