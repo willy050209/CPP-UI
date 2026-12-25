@@ -152,11 +152,13 @@ auto operator new(const std::size_t size) -> void* {
     return TrackedMalloc(size);
 }
 
-auto operator delete(void* const ptr) noexcept -> void {
+// Omit top-level const on operator delete parameters so Clang treats them as usual deallocation functions.
+// 省略 operator delete 參數之頂層 const，避免 Clang 將其誤判為 non-usual deallocation function。
+auto operator delete(void* ptr) noexcept -> void {
     TrackedFree(ptr);
 }
 
-auto operator delete(void* const ptr, const std::size_t) noexcept -> void {
+auto operator delete(void* ptr, std::size_t) noexcept -> void {
     TrackedFree(ptr);
 }
 
@@ -164,11 +166,11 @@ auto operator new[](const std::size_t size) -> void* {
     return TrackedMalloc(size);
 }
 
-auto operator delete[](void* const ptr) noexcept -> void {
+auto operator delete[](void* ptr) noexcept -> void {
     TrackedFree(ptr);
 }
 
-auto operator delete[](void* const ptr, const std::size_t) noexcept -> void {
+auto operator delete[](void* ptr, std::size_t) noexcept -> void {
     TrackedFree(ptr);
 }
 #endif
