@@ -24,6 +24,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#if defined(_WIN32) && defined(_DEBUG)
+#include <crtdbg.h>
+#endif
 #include <fstream>
 #include <memory>
 #include <string>
@@ -400,6 +403,17 @@ static auto TestFolderNavigationAndClickSafety() -> void {
     std::error_code ec;
     compat::filesystem::create_directories(subDir, ec);
 
+    std::error_code canonEc;
+    [[maybe_unused]] compat::filesystem::path expectedTempDir = compat::filesystem::canonical(tempDir, canonEc);
+    if (canonEc) {
+        expectedTempDir = tempDir;
+        canonEc.clear();
+    }
+    [[maybe_unused]] compat::filesystem::path expectedSubDir = compat::filesystem::canonical(subDir, canonEc);
+    if (canonEc) {
+        expectedSubDir = subDir;
+    }
+
     std::ofstream((subDir / "nested.txt").string()) << "Nested Content";
 
     dialogs::FileDialogForm form(
@@ -410,17 +424,17 @@ static auto TestFolderNavigationAndClickSafety() -> void {
         "*.*"
     );
 
-    assert(form.GetCurrentDirectory() == tempDir);
+    assert(form.GetCurrentDirectory() == tempDir || form.GetCurrentDirectory() == expectedTempDir);
 
     // 1. Navigate into child directory
     // 1. 切換至子目錄
     form.NavigateTo(subDir);
-    assert(form.GetCurrentDirectory() == subDir);
+    assert(form.GetCurrentDirectory() == expectedSubDir);
 
     // 2. Navigate back to parent directory
     // 2. 切換回父目錄
     form.NavigateTo(tempDir);
-    assert(form.GetCurrentDirectory() == tempDir);
+    assert(form.GetCurrentDirectory() == expectedTempDir);
 
     // 3. Test Button clearing its own parent container inside OnClick (UAF regression scenario)
     // 3. 測試按鈕於 OnClick 中清除自身所屬容器子元件 (模擬原先引發 UAF 的時序)
@@ -530,6 +544,12 @@ static auto TestFolderBrowserDialogAndSelectFolderMode() -> void {
 } // anonymous namespace
 
 int main() {
+#if defined(_WIN32) && defined(_DEBUG)
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+#endif
     // Configure unbuffered stdout for immediate crash diagnostics
     // 設定無緩衝標準輸出以確保崩潰前診斷訊息立即輸出
     std::setvbuf(stdout, nullptr, _IONBF, 0);
