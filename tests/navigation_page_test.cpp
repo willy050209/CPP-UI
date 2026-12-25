@@ -910,6 +910,114 @@ static auto TestNavigatorAndPageHostBranchCoverage() -> void {
         assert(alignBtn.GetRenderBounds().x == 0.0f && alignBtn.GetRenderBounds().y == 0.0f);
     }
 
+    // 8. PageHostForm & Form lifecycle, sizing, window state, CaptureToBitmap, and closing branches
+    {
+        // PageHostForm destructor teardown when Show() was called without Close()
+        auto pDtor = std::make_shared<TestVoidPage>("DtorCleanup");
+        {
+            PageHostForm hostDtor(pDtor);
+            hostDtor.Show();
+            assert(pDtor->navigatedToCount == 1U);
+        }
+        assert(pDtor->navigatedFromCount == 1U);
+
+        // Partial windowSize overrides
+        auto pPart1 = std::make_shared<TestVoidPage>("Part1");
+        pPart1->SetPreferredSize(0.0f, 200.0f);
+        NavigationOptions optsPart1;
+        optsPart1.windowSize = cppui::core::Size(320.0f, 0.0f);
+        PageHostForm hostPart1(pPart1, optsPart1);
+        assert(hostPart1.GetFormSize().width == 320.0f && hostPart1.GetFormSize().height == 200.0f);
+        hostPart1.Close();
+
+        auto pPart2 = std::make_shared<TestVoidPage>("Part2");
+        pPart2->SetPreferredSize(300.0f, 0.0f);
+        NavigationOptions optsPart2;
+        optsPart2.windowSize = cppui::core::Size(0.0f, 240.0f);
+        PageHostForm hostPart2(pPart2, optsPart2);
+        assert(hostPart2.GetFormSize().width == 300.0f && hostPart2.GetFormSize().height == 240.0f);
+        hostPart2.Close();
+
+        // OnFormClosing cancelled by page->OnNavigatingFrom, SetCloseWithOwner, CloseByOwner x2, callback
+        auto pCancel = std::make_shared<TestVoidPage>("CancelClose");
+        pCancel->blockNavigatingFrom = true;
+        PageHostForm hostCancel(pCancel);
+        std::size_t closedCbCount = 0U;
+        hostCancel.SetHostClosedCallback([&closedCbCount](PageHostForm*) -> void { ++closedCbCount; });
+        hostCancel.SetCloseWithOwner(false);
+        assert(!hostCancel.ShouldCloseWithOwner());
+        hostCancel.SetCloseWithOwner(true);
+        assert(hostCancel.ShouldCloseWithOwner());
+        hostCancel.Close();
+        assert(!hostCancel.IsDisposed());
+        pCancel->blockNavigatingFrom = false;
+        hostCancel.CloseByOwner();
+        hostCancel.CloseByOwner();
+        assert(hostCancel.IsDisposed() && closedCbCount == 1U);
+
+        // Close with null host closed callback
+        auto pNoCb = std::make_shared<TestVoidPage>("NoCb");
+        PageHostForm hostNoCb(pNoCb);
+        hostNoCb.SetHostClosedCallback(nullptr);
+        hostNoCb.Close();
+        assert(hostNoCb.IsDisposed());
+
+        // Form AutoSize, SizeToContent, SetWidth/SetHeight guards, Hide, null handlers, closing cancel
+        Form f;
+        f.SetAutoSize(true);
+        assert(f.GetAutoSize());
+        f.SetAutoSizeMode(cppui::app::AutoSizeMode::GrowOnly);
+        f.SetAutoSizeMode(cppui::app::AutoSizeMode::GrowAndShrink);
+        f.SetSizeToContent(cppui::app::SizeToContent::Width);
+        f.SetSizeToContent(cppui::app::SizeToContent::Height);
+        f.SetContent("AutoSizeText");
+        (void)f.CaptureToBitmap();
+        f.SetAutoSize(false);
+        assert(!f.GetAutoSize());
+        f.SetWidth(0.0f);
+        f.SetWidth(f.GetFormSize().width);
+        f.SetHeight(0.0f);
+        f.SetHeight(f.GetFormSize().height);
+        f.Hide();
+        f.AddClosingHandler(nullptr);
+        f.AddClosedHandler(nullptr);
+        bool cancelOnce = true;
+        f.AddClosingHandler([&cancelOnce](Form&, FormClosingEventArgs& args) -> void {
+            if (cancelOnce) {
+                args.Cancel = true;
+                cancelOnce = false;
+            }
+        });
+        f.Close();
+        assert(!f.IsDisposed());
+        f.Close();
+        f.Close();
+        f.InvalidateForm();
+        assert(f.IsDisposed());
+
+        // Form WindowState transitions before and after Show()
+        Form fMax;
+        fMax.SetWindowState(cppui::app::WindowState::Maximized);
+        fMax.Show();
+        fMax.SetWindowState(cppui::app::WindowState::Minimized);
+        fMax.SetWindowState(cppui::app::WindowState::Normal);
+        fMax.Hide();
+        fMax.Close();
+
+        Form fMin;
+        fMin.SetWindowState(cppui::app::WindowState::Minimized);
+        fMin.Show();
+        fMin.SetWindowState(cppui::app::WindowState::Maximized);
+        fMin.Close();
+
+        // CaptureToBitmap with zero FormSize fallback
+        Form fZero;
+        fZero.SetFormSize(0U, 0U);
+        const auto zeroBmp = fZero.CaptureToBitmap();
+        assert(zeroBmp != nullptr && zeroBmp->GetWidth() > 0U && zeroBmp->GetHeight() > 0U);
+        fZero.Close();
+    }
+
     compat::println("[PASS] TestNavigatorAndPageHostBranchCoverage");
 }
 

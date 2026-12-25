@@ -362,6 +362,66 @@ static auto Test11_PimplDeepConstness() -> void {
     compat::println("[PASS] Test11 passed.");
 }
 
+/// <summary>
+/// Covers moved-from Timer guards, self-move, empty moves, active SetInterval,
+/// idempotent SetEnabled, and LifetimeToken AddTickHandler branches.
+/// 覆蓋 Timer 移動後防護、自我移動、空移動、啟動中 SetInterval、重複 SetEnabled 與 LifetimeToken 分支。
+/// </summary>
+static auto Test12_MovedFromAndEdgeBranches() -> void {
+    compat::println("--- Running Test12_MovedFromAndEdgeBranches ---");
+    // 1. Moved-from guards
+    cppui::app::Timer t1(50);
+    cppui::app::Timer t2(std::move(t1));
+    TEST_ASSERT(t1.GetInterval() == 100);
+    t1.SetInterval(200);
+    TEST_ASSERT(!t1.IsEnabled());
+    t1.SetEnabled(true);
+    t1.PerformTick();
+    TEST_ASSERT(t1.GetTag() == nullptr);
+    t1.SetTag(&t2);
+    t1.AddTickHandler([]() -> void {});
+    t1.AddTickHandler([](cppui::app::Timer&) -> void {});
+    t1.ClearTickHandlers();
+    TEST_ASSERT(t1.GetTickHandlerCount() == 0U);
+
+    // 2. Self-move & empty move-ctor / move-assign
+    cppui::app::Timer* const pSelf = &t2;
+    t2 = std::move(*pSelf);
+    cppui::app::Timer tEmptyCtor(std::move(t1));
+    t2 = std::move(tEmptyCtor);
+    TEST_ASSERT(!t2.IsEnabled());
+
+    // 3. Active SetInterval & idempotent SetEnabled
+    cppui::app::Timer tRun(60);
+    tRun.Start();
+    tRun.SetEnabled(true);
+    tRun.SetInterval(30);
+    tRun.Stop();
+    tRun.SetEnabled(false);
+
+    // 4. LifetimeToken overload of AddTickHandler
+    bool threwEmptyTokenHandler = false;
+    try {
+        tRun.AddTickHandler(cppui::core::LifetimeToken::Create(), cppui::app::Timer::TickHandler{});
+    } catch (const std::invalid_argument&) {
+        threwEmptyTokenHandler = true;
+    }
+    TEST_ASSERT(threwEmptyTokenHandler);
+
+    auto tok = cppui::core::LifetimeToken::Create();
+    std::int32_t tokenTicks = 0;
+    tRun.AddTickHandler(tok, [&tokenTicks]() -> void {
+        ++tokenTicks;
+    });
+    tRun.PerformTick();
+    TEST_ASSERT(tokenTicks == 1);
+    tok.Invalidate();
+    tRun.PerformTick();
+    TEST_ASSERT(tokenTicks == 1);
+
+    compat::println("[PASS] Test12 passed.");
+}
+
 } // namespace
 
 /// <summary>
@@ -385,6 +445,7 @@ int main() {
     Test9_UIThreadAffinity();
     Test10_ControlsNamespaceAliasAndRAIIDestruction();
     Test11_PimplDeepConstness();
+    Test12_MovedFromAndEdgeBranches();
 
     compat::println("====================================================");
     compat::println("   ALL 11 TIMER UNIT TESTS PASSED SUCCESSFULLY!     ");
