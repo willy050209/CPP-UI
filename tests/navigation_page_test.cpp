@@ -735,8 +735,9 @@ static auto TestNavigatorAndPageHostBranchCoverage() -> void {
 
         auto pSelfClose = std::make_shared<TestVoidPage>("SelfClose");
         auto hostSelfClose = std::make_shared<PageHostForm>(pSelfClose);
-        pSelfClose->autoAction = [hostSelfClose](TestVoidPage&, const NavigationContext&) -> void {
-            hostSelfClose->Close();
+        PageHostForm* const rawSelfClose = hostSelfClose.get();
+        pSelfClose->autoAction = [rawSelfClose](TestVoidPage&, const NavigationContext&) -> void {
+            rawSelfClose->Close();
         };
         (void)hostSelfClose->ShowDialog(nullptr);
         assert(hostSelfClose->IsDisposed());
@@ -827,8 +828,9 @@ static auto TestNavigatorAndPageHostBranchCoverage() -> void {
         mOpts.mode = PresentationMode::ModalWindow;
         auto hostSetRes = std::make_shared<PageHostForm>(pSetRes, mOpts);
         assert(hostSetRes->GetTitle() == "PageTitleFallback");
-        pSetRes->autoAction = [hostSetRes](TestVoidPage&, const NavigationContext&) -> void {
-            hostSetRes->SetDialogResult(cppui::app::DialogResult::OK);
+        PageHostForm* const rawSetRes = hostSetRes.get();
+        pSetRes->autoAction = [rawSetRes](TestVoidPage&, const NavigationContext&) -> void {
+            rawSetRes->SetDialogResult(cppui::app::DialogResult::OK);
         };
         assert(hostSetRes->ShowDialog(nullptr) == cppui::app::DialogResult::OK);
         assert(hostSetRes->IsDisposed());
@@ -839,6 +841,73 @@ static auto TestNavigatorAndPageHostBranchCoverage() -> void {
         hostDoubleShow.Show();
         assert(pDoubleShow->navigatedToCount == 1U);
         hostDoubleShow.Close();
+    }
+
+    // 7. Extra Navigator & UIElement alignment branches:
+    //    out-of-bounds HitTest, ArrangeOverride(0,0), ModalOverlay with null focus,
+    //    completing non-top stack page, HandleOwnerClosing when backStack top allows close,
+    //    and UIElement horizontal/vertical alignment offsets.
+    {
+        Form host;
+        host.SetFormSize(400U, 300U);
+        auto pA = std::make_shared<TestTypedPage<std::int32_t>>("NonTopA");
+        auto pB = std::make_shared<TestVoidPage>("TopB");
+        NavigationOptions pushOpts;
+        pushOpts.mode = PresentationMode::Push;
+        host.GetNavigator().Navigate<std::int32_t>(pA, pushOpts, [](compat::optional<std::int32_t>) -> void {});
+        host.GetNavigator().Navigate(pB, pushOpts);
+        assert(host.GetNavigator().GetBackStackDepth() == 2U);
+
+        // Complete pA while pB is on top: stack dismiss guard keeps pB intact
+        pA->Complete(42);
+        assert(host.GetNavigator().GetBackStackDepth() == 2U);
+
+        // HandleOwnerClosing when backStack top does NOT cancel
+        FormClosingEventArgs closeArgs;
+        host.GetNavigator().HandleOwnerClosing(closeArgs);
+        assert(!closeArgs.Cancel);
+
+        // Open ModalOverlay when focus is null
+        cppui::input::FocusManager::Get().SetFocus(nullptr);
+        auto ov = std::make_shared<TestVoidPage>("NullFocusOv");
+        NavigationOptions ovOpts;
+        ovOpts.mode = PresentationMode::ModalOverlay;
+        host.GetNavigator().Navigate(ov, ovOpts);
+        auto* const layer = host.GetOverlayLayer();
+        layer->Measure(cppui::core::Size(400.0f, 300.0f));
+        layer->Arrange(cppui::core::Rect(0.0f, 0.0f, 400.0f, 300.0f));
+        auto* const ovUi = dynamic_cast<cppui::core::UIElement*>(layer->HitTest(cppui::core::Point(2.0f, 2.0f)));
+        assert(ovUi != nullptr);
+        // Out-of-bounds direct HitTest -> nullptr
+        assert(ovUi->HitTest(cppui::core::Point(999.0f, 999.0f)) == nullptr);
+        // ArrangeOverride with finalSize = (0, 0)
+        ovUi->Arrange(cppui::core::Rect(0.0f, 0.0f, 0.0f, 0.0f));
+        assert(host.GetNavigator().DismissTopOverlay());
+        host.Close();
+
+        // UIElement horizontal & vertical alignment offsets on explicit 40x20 child inside 200x100 slot
+        cppui::controls::Button alignBtn("Align");
+        alignBtn.SetWidth(40.0f);
+        alignBtn.SetHeight(20.0f);
+        const cppui::core::Rect slot(0.0f, 0.0f, 200.0f, 100.0f);
+
+        alignBtn.SetHorizontalAlignment(cppui::layout::HorizontalAlignment::Center);
+        alignBtn.SetVerticalAlignment(cppui::layout::VerticalAlignment::Center);
+        alignBtn.Measure(cppui::core::Size(200.0f, 100.0f));
+        alignBtn.Arrange(slot);
+        assert(alignBtn.GetRenderBounds().x == 80.0f && alignBtn.GetRenderBounds().y == 40.0f);
+
+        alignBtn.SetHorizontalAlignment(cppui::layout::HorizontalAlignment::Right);
+        alignBtn.SetVerticalAlignment(cppui::layout::VerticalAlignment::Bottom);
+        alignBtn.Measure(cppui::core::Size(200.0f, 100.0f));
+        alignBtn.Arrange(slot);
+        assert(alignBtn.GetRenderBounds().x == 160.0f && alignBtn.GetRenderBounds().y == 80.0f);
+
+        alignBtn.SetHorizontalAlignment(cppui::layout::HorizontalAlignment::Left);
+        alignBtn.SetVerticalAlignment(cppui::layout::VerticalAlignment::Top);
+        alignBtn.Measure(cppui::core::Size(200.0f, 100.0f));
+        alignBtn.Arrange(slot);
+        assert(alignBtn.GetRenderBounds().x == 0.0f && alignBtn.GetRenderBounds().y == 0.0f);
     }
 
     compat::println("[PASS] TestNavigatorAndPageHostBranchCoverage");
