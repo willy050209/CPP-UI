@@ -2608,6 +2608,78 @@ static auto TestWave4BranchCoverage() -> void {
     }
 }
 
+/// <summary>
+/// Exercises FontManager alias resolution, default font overrides, and DirectWriteTextEngine
+/// formatting options before custom font files are registered.
+/// 在註冊自訂字型檔前測試 FontManager 別名解析、預設字型覆寫與 DirectWriteTextEngine 排版選項。
+/// </summary>
+static auto TestFontManagerAndDirectWriteExtraBranches() -> void {
+    namespace txt = cppui::text;
+    compat::println("[Coverage] TestFontManagerAndDirectWriteExtraBranches...");
+
+    txt::FontManager& fm = txt::FontManager::Get();
+    assert(!fm.HasFontFamily(""));
+    assert(!fm.HasFontFamily("CppUINonExistentFamilyXYZ"));
+
+    const char* const aliases[] = {
+        "PMingLiU", "MingLiU", "新細明體", "細明體",
+        "Microsoft JhengHei UI", "Microsoft JhengHei", "微軟正黑體",
+        "Noto Sans CJK TC", "Noto Sans CJK", "Noto Sans", "Noto Serif CJK TC",
+        "WenQuanYi Micro Hei", "文泉驛微米黑", "文泉驿微米黑",
+        "CppUINonExistentFamilyXYZ", ""
+    };
+    for (const char* const alias : aliases) {
+        (void)fm.ResolveFontFilePath(alias);
+    }
+
+    fm.SetDefaultFontFamily("Arial");
+    fm.SetDefaultChineseFontFamily("PMingLiU");
+    fm.SetDefaultMonospaceFontFamily("Consolas");
+    assert(fm.GetDefaultFont(12.0f).GetFamily() == "Arial");
+    assert(fm.GetDefaultChineseFont(12.0f).GetFamily() == "PMingLiU");
+    assert(fm.GetDefaultMonospaceFont(12.0f).GetFamily() == "Consolas");
+    fm.ResetDefaultFonts();
+    (void)fm.GetDefaultFont(12.0f);
+    (void)fm.GetDefaultChineseFont(12.0f);
+    (void)fm.GetDefaultMonospaceFont(12.0f);
+
+#ifdef _WIN32
+    txt::DirectWriteTextEngine& dw = txt::DirectWriteTextEngine::Get();
+    assert(txt::DirectWriteTextEngine::Utf8ToUtf16("").empty());
+    assert(txt::DirectWriteTextEngine::Utf16ToUtf8(compat::span<const wchar_t>{}).empty());
+
+    const txt::FontDescriptor italicFont("Segoe UI", 14.0f, txt::FontWeight::Normal, txt::FontStyle::Italic);
+    const txt::FontDescriptor obliqueFont("Segoe UI", 14.0f, txt::FontWeight::Normal, txt::FontStyle::Oblique);
+    (void)dw.GetOrCreateTextFormat(italicFont);
+    (void)dw.GetOrCreateTextFormat(italicFont); // cache hit
+    (void)dw.GetOrCreateTextFormat(obliqueFont);
+
+    const txt::TextAlignment aligns[] = {
+        txt::TextAlignment::Left, txt::TextAlignment::Center, txt::TextAlignment::Right, txt::TextAlignment::Justify
+    };
+    const txt::TextWrapping wraps[] = {
+        txt::TextWrapping::NoWrap, txt::TextWrapping::WordWrap, txt::TextWrapping::CharacterWrap
+    };
+    const txt::TextTrimming trims[] = {
+        txt::TextTrimming::None, txt::TextTrimming::CharacterEllipsis, txt::TextTrimming::WordEllipsis
+    };
+    for (std::size_t i = 0U; i < 4U; ++i) {
+        IDWriteTextLayout* const pLayout = dw.CreateNativeTextLayout(
+            "Sample text for formatting",
+            italicFont,
+            (i == 0U) ? 0.0f : 120.0f,
+            (i == 0U) ? 0.0f : 40.0f,
+            aligns[i],
+            wraps[i % 3U],
+            trims[i % 3U]
+        );
+        if (pLayout != nullptr) {
+            pLayout->Release();
+        }
+    }
+#endif
+}
+
 } // anonymous namespace
 
 /// <summary>
@@ -2644,6 +2716,8 @@ int main() {
     TestTextPipelineCoverage();
     compat::println("  [9/10] Wave 3 Extra Coverage...");
     TestWave3ExtraCoverage();
+    compat::println("  [9b/10] FontManager & DirectWrite Extra Branches...");
+    TestFontManagerAndDirectWriteExtraBranches();
     compat::println("  [10/10] Wave 4 Branch Coverage...");
     TestWave4BranchCoverage();
 

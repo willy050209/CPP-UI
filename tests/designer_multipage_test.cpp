@@ -333,6 +333,129 @@ static auto TestCodegenInspectorPreviewAndExporter() -> void {
     compat::println("[PASS] TestCodegenInspectorPreviewAndExporter");
 }
 
+/// <summary>
+/// Exercises remaining branches across ProjectExporter (single & multi-page, asset collisions,
+/// legacy repair, malformed MergeUserSource stubs, and empty namespaces).
+/// 補齊 ProjectExporter 單頁/多頁匯出、資源檔名衝突、舊檔自動修復與合併異常 Stub 之分支。
+/// </summary>
+static auto TestProjectExporterAllBranches() -> void {
+    TempDirGuard tmpDir("cppui_exporter_branches_test");
+
+    // 1. Create two distinct image files with the SAME leaf filename to trigger collision suffixing
+    const auto dirA = tmpDir.path / "dirA";
+    const auto dirB = tmpDir.path / "dirB";
+    std::error_code ec;
+    compat::filesystem::create_directories(dirA, ec);
+    compat::filesystem::create_directories(dirB, ec);
+    const auto imgA = dirA / "logo.png";
+    const auto imgB = dirB / "logo.png";
+    {
+        std::ofstream(imgA.string(), std::ios::binary) << "PNG_A";
+        std::ofstream(imgB.string(), std::ios::binary) << "PNG_B";
+    }
+
+    FormDocumentNode doc;
+    doc.SetRoot(std::make_unique<WidgetNode>(NodeType::Canvas, "RootCanvas"));
+    auto picA = std::make_unique<WidgetNode>(NodeType::PictureBox, "picA");
+    picA->SetProperty("Source", PropertyValue(imgA.string()));
+    auto picADup = std::make_unique<WidgetNode>(NodeType::PictureBox, "picADup");
+    picADup->SetProperty("Source", PropertyValue(imgA.string()));
+    auto picB = std::make_unique<WidgetNode>(NodeType::PictureBox, "picB");
+    picB->SetProperty("Source", PropertyValue(imgB.string()));
+    auto picMissing = std::make_unique<WidgetNode>(NodeType::PictureBox, "picMissing");
+    picMissing->SetProperty("Source", PropertyValue((tmpDir.path / "does_not_exist.png").string()));
+    auto picEmpty = std::make_unique<WidgetNode>(NodeType::PictureBox, "picEmpty");
+    picEmpty->SetProperty("Source", PropertyValue(std::string("")));
+    assert(doc.GetRoot()->AddChild(std::move(picA)).has_value());
+    assert(doc.GetRoot()->AddChild(std::move(picADup)).has_value());
+    assert(doc.GetRoot()->AddChild(std::move(picB)).has_value());
+    assert(doc.GetRoot()->AddChild(std::move(picMissing)).has_value());
+    assert(doc.GetRoot()->AddChild(std::move(picEmpty)).has_value());
+
+    // 2. Single-page ExportProject with options disabled + asset copy + collision handling
+    const auto singleOut = tmpDir.path / "single";
+    ProjectExportOptions sOpts;
+    sOpts.outputDirectory = singleOut.string();
+    sOpts.projectName = "SingleApp";
+    sOpts.targetNamespace = "";
+    sOpts.formClassName = "ExportForm";
+    sOpts.generateCMakeLists = false;
+    sOpts.generateGitignore = false;
+    sOpts.generateMainCpp = false;
+    const auto sRes1 = ProjectExporter::ExportProject(doc, sOpts);
+    assert(sRes1.success);
+    assert(compat::filesystem::exists(singleOut / "assets" / "logo.png"));
+    assert(compat::filesystem::exists(singleOut / "assets" / "logo_1.png"));
+
+    // 3. Re-export with legacy broken CMakeLists.txt & main.cpp -> auto-repair triggered
+    {
+        std::ofstream((singleOut / "CMakeLists.txt").string()) << "target_link_libraries(app PRIVATE cppui)\n";
+        std::ofstream((singleOut / "src" / "main.cpp").string())
+            << "int main() { cppui::app::Application app; return app.Run(nullptr); }\n";
+    }
+    sOpts.generateCMakeLists = true;
+    sOpts.generateGitignore = true;
+    sOpts.generateMainCpp = true;
+    sOpts.overwriteBuildFiles = false;
+    sOpts.incrementalUserCode = false;
+    const auto sRes2 = ProjectExporter::ExportProject(doc, sOpts);
+    assert(sRes2.success);
+    assert(sRes2.updatedFiles.size() >= 2U);
+
+    // Re-export again when files are already repaired and gitignore exists
+    const auto sRes3 = ProjectExporter::ExportProject(doc, sOpts);
+    assert(sRes3.success);
+
+    // 4. Multi-page export with empty namespace, fallback projectName/targetNamespace,
+    //    overwriteDesignerHpp=false, incrementalUserCode=false, generate*=false
+    ProjectDocument emptyNsProj("FallbackProj", "");
+    assert(emptyNsProj.CreateDocument(DocumentKind::Form, "HomeForm").has_value());
+    const auto mpOut = tmpDir.path / "mp_empty_ns";
+    ProjectExportOptions mpOpts;
+    mpOpts.outputDirectory = mpOut.string();
+    mpOpts.projectName = "";
+    mpOpts.targetNamespace = "";
+    mpOpts.overwriteDesignerHpp = false;
+    mpOpts.overwriteBuildFiles = false;
+    mpOpts.incrementalUserCode = false;
+    assert(ProjectExporter::ExportMultiPageProject(emptyNsProj, mpOpts).success);
+    assert(compat::filesystem::exists(mpOut / "include" / "HomeForm.hpp"));
+
+    // Re-export same dir with generateCMakeLists/generateMainCpp=false
+    mpOpts.generateCMakeLists = false;
+    mpOpts.generateMainCpp = false;
+    assert(ProjectExporter::ExportMultiPageProject(emptyNsProj, mpOpts).success);
+
+    // Re-export with overwriteBuildFiles=true and generate*=true
+    mpOpts.generateCMakeLists = true;
+    mpOpts.generateMainCpp = true;
+    mpOpts.overwriteBuildFiles = true;
+    assert(ProjectExporter::ExportMultiPageProject(emptyNsProj, mpOpts).success);
+
+    // 5. MergeUserSource edge cases: malformed stubs, constructor skip, brace fallback, EOF fallback
+    assert(ProjectExporter::MergeUserSource("", "void MyForm::NoParen", "MyForm").empty());
+    assert(ProjectExporter::MergeUserSource("", "void MyForm::NoBrace(int x)", "MyForm").empty());
+    assert(ProjectExporter::MergeUserSource("", "void MyForm::NoCloseBrace(int x) {", "MyForm").empty());
+    const std::string generated =
+        "MyForm::MyForm() {}\n"
+        "void MyForm::ValidNew(int x) {\n    return;\n}\n";
+    const std::string existingWithBrace = "class Dummy {\n};";
+    const std::string mergedBrace = ProjectExporter::MergeUserSource(existingWithBrace, generated, "MyForm");
+    assert(mergedBrace.find("MyForm::ValidNew") != std::string::npos);
+
+    const std::string existingNoBrace = "// no closing brace at all";
+    const std::string mergedEof = ProjectExporter::MergeUserSource(existingNoBrace, generated, "MyForm");
+    assert(mergedEof.find("MyForm::ValidNew") != std::string::npos);
+
+    const std::string existingSame = "void MyForm::ValidNew(int x) {}";
+    assert(ProjectExporter::MergeUserSource(existingSame, generated, "MyForm") == existingSame);
+
+    // 6. Save/Load single-page project JSON failure on missing file
+    assert(!ProjectExporter::LoadProjectJson((tmpDir.path / "missing_single.json").string()).has_value());
+
+    compat::println("[PASS] TestProjectExporterAllBranches");
+}
+
 } // namespace
 
 /// <summary>
@@ -347,6 +470,7 @@ int main() {
     TestProjectDocumentLifecycle();
     TestProjectSerializerRoundTripAndCompat();
     TestCodegenInspectorPreviewAndExporter();
+    TestProjectExporterAllBranches();
 
     compat::println("==========================================================");
     compat::println(" ALL MULTI-PAGE DESIGNER TESTS PASSED!                    ");
